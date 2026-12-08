@@ -165,7 +165,7 @@ class ConfiguredAccountTests(AccountTestCase):
         old_session = self.app(email="old@example.test").test_client()
         login(old_session, email="old@example.test", password=PASSWORD)
         self.app()
-        self.assertEqual(sorted(self.users()), ["other@example.test", EMAIL.lower()])
+        self.assertEqual(sorted(self.users()), [EMAIL.lower(), "other@example.test"])
         self.assertEqual(self.users()[EMAIL.lower()]["workspace_id"], origin)
         self.assertEqual(old_session.get("/").status_code, 302)
 
