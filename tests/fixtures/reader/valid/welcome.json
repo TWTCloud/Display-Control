@@ -1,0 +1,31 @@
+{
+  "protocol_version": 2,
+  "type": "welcome",
+  "protocol_minor": 0,
+  "server_time": 1791600000,
+  "heartbeat_seconds": 20,
+  "silence_seconds": 60,
+  "admin_origin": "https://admin.example.org",
+  "surfaces": [
+    {
+      "output": "HDMI-A-1",
+      "surface_id": "0b6e4f8a-2c1d-4a97-8e35-1d7f9a3c5b60",
+      "generation": 3,
+      "capabilities": [
+        "content.navigate",
+        "content.reload",
+        "display.power.on",
+        "display.power.off"
+      ]
+    },
+    {
+      "output": "HDMI-A-2",
+      "surface_id": "c41e8d27-6a0b-4b39-9f52-83a7d1e06c48",
+      "generation": 1,
+      "capabilities": [
+        "content.navigate",
+        "content.reload"
+      ]
+    }
+  ]
+}

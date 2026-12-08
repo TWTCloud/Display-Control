@@ -1,0 +1,23 @@
+{
+  "protocol_version": 2,
+  "type": "snapshot",
+  "surfaces": [
+    {
+      "output": "HDMI-A-1",
+      "generation": 3,
+      "revision": 5,
+      "content": {
+        "kind": "web_url",
+        "url": "https://example.org/tableau-de-bord"
+      },
+      "power": "on"
+    },
+    {
+      "output": "HDMI-A-2",
+      "generation": 1,
+      "revision": 0,
+      "content": null,
+      "power": "on"
+    }
+  ]
+}

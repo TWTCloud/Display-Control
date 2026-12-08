@@ -1,0 +1,12 @@
+{
+  "protocol_version": 2,
+  "type": "snapshot",
+  "surfaces": [
+    {
+      "output": "web",
+      "generation": 1,
+      "revision": 0,
+      "content": null
+    }
+  ]
+}

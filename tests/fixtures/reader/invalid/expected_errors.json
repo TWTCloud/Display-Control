@@ -1,0 +1,86 @@
+{
+  "hello_major_unknown.json": {
+    "rejected_by": "controller", "code": "unsupported_version",
+    "rule": "§5.1 : majeure 3 inconnue, aucune commande exécutée"
+  },
+  "hello_version_string.json": {
+    "rejected_by": "controller", "code": "unsupported_version",
+    "rule": "§5.1 : protocol_version n'est pas un entier ; le v1 répond de même (remote.py:96-97)"
+  },
+  "type_unknown.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.3 : type absent du tableau du §5.2"
+  },
+  "type_wrong_direction.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : welcome est un message du contrôleur ; le v1 filtre par sens (remote.py:30-32)"
+  },
+  "type_not_a_string.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : type est une chaîne (remote.py:58-60)"
+  },
+  "hello_surfaces_not_array.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : surfaces est un tableau"
+  },
+  "hello_docker_17_surfaces.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : 16 surfaces au plus pour un Docker (MAX_OUTPUTS, remote.py:26)"
+  },
+  "hello_web_two_surfaces.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : le navigateur annonce exactement une surface"
+  },
+  "hello_docker_no_surface.json": {
+    "rejected_by": "controller", "code": "nothing_to_serve",
+    "rule": "§5.4 : un Docker sans surface ne sert rien (v1 : remote_socket.py:95-96)"
+  },
+  "hello_client_kind_unknown.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : client_kind vaut web ou docker"
+  },
+  "hello_33_capabilities.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : 32 capacités au plus par surface"
+  },
+  "hello_capability_65_characters.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : nom de capacité de 64 caractères au plus"
+  },
+  "hello_capability_not_ascii.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : nom de capacité en ASCII"
+  },
+  "hello_build_id_multibyte_over_100_bytes.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : version et build bornés à 100 octets UTF-8 (51 caractères de 2 octets font 102)"
+  },
+  "hello_applied_revision_boolean.json": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : type ambigu refusé, true n'est pas un entier (v1 : _is_int, remote.py:80-81)"
+  },
+  "hello_surface_over_3kib.json": {
+    "rejected_by": "controller", "code": "message_too_large",
+    "rule": "§5.2 : annonce de surface de 3 KiB au plus, champs inconnus compris"
+  },
+  "snapshot_surface_over_5kib.json": {
+    "rejected_by": "client", "code": "message_too_large",
+    "rule": "§5.2 : état de surface de 5 KiB au plus, champs inconnus compris"
+  },
+  "state_url_over_4096_bytes.json": {
+    "rejected_by": "client", "code": "invalid_message",
+    "rule": "§5.2 : URL de 4096 octets UTF-8 au plus (une affectation du tableau de bord reçoit invalid_url, §10.5)"
+  },
+  "json_nan.raw": {
+    "rejected_by": "client", "code": "invalid_message",
+    "rule": "§5.2 : NaN refusé (remote.py:45-46,55)"
+  },
+  "json_infinity.raw": {
+    "rejected_by": "client", "code": "invalid_message",
+    "rule": "§5.2 : Infinity refusé (remote.py:45-46,55)"
+  },
+  "json_truncated.raw": {
+    "rejected_by": "controller", "code": "invalid_message",
+    "rule": "§5.2 : JSON non terminé (remote.py:56-57)"
+  }
+}

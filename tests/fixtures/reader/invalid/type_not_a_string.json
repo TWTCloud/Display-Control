@@ -1,0 +1,24 @@
+{
+  "protocol_version": 2,
+  "type": [
+    "hello"
+  ],
+  "protocol_minor": 0,
+  "client_kind": "web",
+  "application_version": "0.0.0-fixture",
+  "build_id": "fixture-build-0001",
+  "instance": "3f2b8c1e-5d4a-4e7b-9a10-6c2d8e4f1a01",
+  "ticket": "fixture-ticket-0001",
+  "surfaces": [
+    {
+      "output": "web",
+      "capabilities": [
+        "content.navigate",
+        "content.reload",
+        "player.reload",
+        "render.cooperative-report"
+      ],
+      "applied_revision": 0
+    }
+  ]
+}

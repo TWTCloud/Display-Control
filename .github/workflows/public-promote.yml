@@ -1,0 +1,67 @@
+name: Promote exact public historical image
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Exact entry in release/public-promotions.json
+        required: true
+        type: string
+        default: v0.8.3-beta1
+permissions: {}
+concurrency:
+  group: public-ghcr-promotion
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.receipt.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check immutable run admission
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: python3 scripts/public/promote.py admission "$RELEASE"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Qualify exact source before package credentials
+        shell: bash
+        run: bash scripts/public/qualify.sh
+      - name: Record qualified checkout
+        id: receipt
+        shell: bash
+        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: qualify
+    if: github.event_name == 'workflow_dispatch' && needs.qualify.result == 'success' && needs.qualify.outputs.sha == github.sha && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install distribution copy client
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y skopeo
+          skopeo --version
+      - name: Copy without rebuilding or changing manifest bytes
+        env:
+          RELEASE: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/public/promote.py publish "$RELEASE"

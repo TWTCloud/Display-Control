@@ -1,0 +1,11 @@
+{
+  "protocol_version": 2,
+  "type": "state",
+  "output": "web",
+  "generation": 2,
+  "revision": 6,
+  "content": {
+    "kind": "web_url",
+    "url": "https://example.org/autre-page"
+  }
+}

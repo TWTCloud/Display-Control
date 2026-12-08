@@ -1,0 +1,9 @@
+{
+  "protocol_version": 2,
+  "type": "state_ack",
+  "output": "web",
+  "generation": 2,
+  "revision": 6,
+  "status": "applied",
+  "render": "unknown"
+}

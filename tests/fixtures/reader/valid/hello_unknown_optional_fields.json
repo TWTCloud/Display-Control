@@ -1,0 +1,25 @@
+{
+  "protocol_version": 2,
+  "type": "hello",
+  "protocol_minor": 3,
+  "client_kind": "web",
+  "application_version": "0.0.0-fixture",
+  "build_id": "fixture-build-0001",
+  "instance": "3f2b8c1e-5d4a-4e7b-9a10-6c2d8e4f1a01",
+  "ticket": "fixture-ticket-0001",
+  "future_envelope_field": {
+    "ignored": true
+  },
+  "surfaces": [
+    {
+      "output": "web",
+      "capabilities": [
+        "content.navigate",
+        "content.reload",
+        "future.unknown-capability"
+      ],
+      "applied_revision": 0,
+      "future_surface_field": "ignored"
+    }
+  ]
+}

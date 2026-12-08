@@ -1,0 +1,9 @@
+{
+  "protocol_version": 2,
+  "type": "state_ack",
+  "output": "HDMI-A-1",
+  "generation": 3,
+  "revision": 5,
+  "status": "failed",
+  "error": "display_command_failed"
+}

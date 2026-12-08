@@ -1,0 +1,9 @@
+{
+  "protocol_version": 2,
+  "type": "welcome",
+  "protocol_minor": 0,
+  "server_time": 1791600000,
+  "heartbeat_seconds": 20,
+  "silence_seconds": 60,
+  "surfaces": []
+}

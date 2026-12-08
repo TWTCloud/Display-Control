@@ -1,0 +1,11 @@
+{
+  "protocol_version": 2,
+  "type": "enrolled",
+  "screens": [
+    {
+      "output": "HDMI-A-1",
+      "screen_token": "fixture-screen-token-0001",
+      "success_url": "https://reader.example.org/pairing/success/fixtureticket0001"
+    }
+  ]
+}

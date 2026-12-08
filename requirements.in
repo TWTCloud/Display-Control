@@ -1,0 +1,27 @@
+# Dépendances Python du contrôleur et des tests, alignées sur les versions des
+# paquets Debian 13 que l'image Docker installe (voir THIRD_PARTY_NOTICES.md).
+# Régénérer le verrou : voir l'en-tête de requirements.lock.
+#
+# Hors verrou : PyQt6 et PyQt6-WebEngine (agent kiosque), fournis par APT dans
+# l'image ; aucun test ne les importe.
+
+# Directs (importés par display_control/)
+flask==3.1.1
+werkzeug==3.1.3
+cryptography==43.0.0
+paho-mqtt==2.1.0
+segno==1.6.6
+simple-websocket==1.1.0
+wsproto==1.2.0
+zeroconf==0.147.0
+
+# Transitifs épinglés sur la version Debian (python3-click est un click 8.1.8
+# publié sous la version Debian 8.2.0+0.really.8.1.8)
+h11==0.14.0
+ifaddr==0.2.0
+blinker==1.9.0
+click==8.1.8
+itsdangerous==2.2.0
+jinja2==3.1.6
+markupsafe==2.1.5
+cffi==1.17.1

@@ -1,0 +1,23 @@
+{
+  "protocol_version": 2,
+  "type": "hello",
+  "protocol_minor": 0,
+  "client_kind": "docker",
+  "application_version": "0.0.0-fixture",
+  "build_id": "fixture-build-0001",
+  "instance": "7a9c2d14-8b3e-4f65-a1d0-52e8c9b04f12",
+  "agent_id": "5d1f0b3a-92c4-4e68-b7a3-0c6e8d2f4a19",
+  "hostname": "hote-de-recette",
+  "surfaces": [
+    {
+      "output": "HDMI-A-1",
+      "capabilities": [
+        "content.navigate",
+        "content.reload",
+        "display.power.on",
+        "display.power.off"
+      ],
+      "applied_revision": true
+    }
+  ]
+}
