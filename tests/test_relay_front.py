@@ -305,7 +305,7 @@ class AuthorizationTests(RelayFrontCase):
     def test_invalid_trusted_proxy_header_is_never_logged(self):
         app = front.create_relay_app(self.controller, "relay.example.test",
                                     public_url="https://control.example.test", clock=self.cookie_clock,
-                                    trusted_proxies=[ipaddress.ip_network("192.0.2.0/16")])
+                                    trusted_proxies=[ipaddress.ip_network("192.0.2.0/24")])
         with self.assertNoLogs(level="WARNING"):
             result = app.test_client(use_cookies=False).get(
                 "/PRIVATE_PATH?api_key=PRIVATE_QUERY", base_url=self.origin,

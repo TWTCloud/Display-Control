@@ -408,6 +408,11 @@
       "sha256": "e55d37e6d2c99ff314e4908dff8c95622be09b1debd4b605006ed84c384e0a4d"
     },
     {
+      "path": "scripts/check-workspace-integrity.py",
+      "bytes": 5296,
+      "sha256": "d4b57140fdb37814f7f697ce724050c214509ea04329bb81fe529afc467dcfd9"
+    },
+    {
       "path": "tests/fixtures/reader/invalid/expected_errors.json",
       "bytes": 3654,
       "sha256": "4876744b99fe5a756134ff03c02ef288554ac7354c6cd3edc6d0b6ddd9c43c2d"
@@ -670,7 +675,7 @@
     {
       "path": "tests/test_accounts.py",
       "bytes": 22211,
-      "sha256": "8218f64e434317addb891bee618fb5ffe7917fe504127ed214eade20015e4b3d"
+      "sha256": "fede1de611c53e9453e5060ebe389e2aad5f1f2a7f89e8d2f19628ed863f35c9"
     },
     {
       "path": "tests/test_agent_pairing_access.py",
@@ -905,7 +910,7 @@
     {
       "path": "tests/test_relay_front.py",
       "bytes": 21525,
-      "sha256": "078fa196e2ae3d20f555c94a9e423bb598394a72ffbc1ac9c70cccfbf84f200e"
+      "sha256": "ae13408bf40029db859900e1a30008406e50628a87536c79fdd3ffcd39a3d374"
     },
     {
       "path": "tests/test_relay_front_network.py",
@@ -1117,6 +1122,18 @@
     {
       "path": "tests/test_design.py",
       "classification": "anonymize reserved-domain test identity only"
+    },
+    {
+      "path": "tests/test_accounts.py",
+      "classification": "preserve ordered expectation after anonymizing the fixture identity"
+    },
+    {
+      "path": "tests/test_relay_front.py",
+      "classification": "use aligned reserved documentation CIDR for synthetic trusted proxy"
+    },
+    {
+      "path": "scripts/check-workspace-integrity.py",
+      "classification": "include unchanged generic SQLite copy diagnostic required by existing public tests; no private operations"
     }
   ]
 }
