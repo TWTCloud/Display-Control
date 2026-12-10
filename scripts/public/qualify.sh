@@ -36,3 +36,4 @@ docker run --rm --platform linux/amd64 --network none --read-only \
   --mount "type=bind,source=$PWD/tests,target=/qualification-tests,readonly" \
   --entrypoint python3 "$image" \
   -W default -m unittest discover -s /qualification-tests -p 'test_relay_*.py' -v
+bash packaging/public-debian/qualify.sh

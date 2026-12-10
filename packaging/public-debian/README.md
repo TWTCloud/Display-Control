@@ -76,7 +76,7 @@ Il assemble deux fois, utilise des conteneurs Debian 13 natifs sans port publié
 puis teste le serveur non privilégié sans réseau et les dépendances du client.
 Les images de qualification sont locales au job et supprimées ; rien ne part
 dans un registre. Le manifeste et les empreintes exactes figurent dans les logs.
-Le raccord à l'appel déjà présent dans `scripts/public/qualify.sh` doit être fait
+Le script est raccordé à l'appel déjà présent dans `scripts/public/qualify.sh`,
 après réception du lot Docker distinct, sans changement du YAML ni permission.
 
 1. Assembler deux fois et comparer les SHA-256, puis exécuter Lintian et examiner
