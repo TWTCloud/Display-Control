@@ -29,8 +29,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 2559,
-      "sha256": "aff205234e4c0e2fe0de5e70fe3396c9d14333b6fa1c93bee249474e12375b0e"
+      "bytes": 3478,
+      "sha256": "523dd8caa957fb9239455bae289eb80ca9ad051414ee5cd3ee373fee71cd5f52"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
@@ -46,6 +46,11 @@
       "path": "compose/compose.yaml",
       "bytes": 3022,
       "sha256": "face625026c9640ba976fe3edf8ceb4237acc4224b25669ef246ebf97c985d04"
+    },
+    {
+      "path": "compose/controller.yaml",
+      "bytes": 605,
+      "sha256": "d77a6742d88996581241adbd6cacddee0fccc73e09e9c429bdf8f9fd373d2a5c"
     },
     {
       "path": "contracts/reader-v2-tables.md",
@@ -384,8 +389,8 @@
     },
     {
       "path": "docs/installation.fr.md",
-      "bytes": 1579,
-      "sha256": "8ae20f8330e2df3b88ed8f4182db1d9ad674709fcc1b5f1d82d02f4e2fd62f3c"
+      "bytes": 4537,
+      "sha256": "da0afe91a1108a06ee1c2937993c63da20cb380fba1e19cc6640d9d24767a539"
     },
     {
       "path": "docs/relay-operations.md",
