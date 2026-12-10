@@ -1,5 +1,7 @@
 # Display Control v0.8.3-beta.1
 
+Dépôt public : [TWTCloud/Display-Control](https://github.com/TWTCloud/Display-Control).
+
 Source de l’image `ghcr.io/twtcloud/display-control-preview@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917` (`linux/amd64`) au commit `3481a9e7540c719580bd4fde0f2e7684e5911e64`.
 Les fichiers de l’application, le Dockerfile, le contexte Docker et le texte
 de licence proviennent de ce commit. L’inventaire des paquets et la notice
