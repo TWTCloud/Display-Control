@@ -26,6 +26,10 @@ for attempt in {1..30}; do
   if docker exec "$cid" cat /var/lib/display-control/server.pem > "$receipt_dir/server.pem" 2>/dev/null; then
     break
   fi
+  if [[ "$attempt" == 30 ]]; then
+    printf '%s\n' 'Controller certificate was not created in time' >&2
+    exit 1
+  fi
   sleep 1
 done
 python3 - "$receipt_dir/server.pem" <<'PY'
