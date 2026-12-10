@@ -10,6 +10,7 @@ test -f scripts/public/verify_snapshot.py
 test -f requirements.lock
 test -d tests
 python3 scripts/public/verify_snapshot.py
+python3 -B -m unittest discover -s scripts/public -p 'test_promote_admission.py' -v
 ci_env="${RUNNER_TEMP:?}/public-source-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 python3 -m venv "$ci_env"
 image="display-control-qualification:${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
