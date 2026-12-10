@@ -14,6 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_COMMIT = "fee1ef9f35113f1731adf83a0874f0e0f34637cc"
 APP_TREE = "0f2a6e121a0865aaae197890e494b62c59f8fd33"
+SOURCE_DATE_EPOCH = 1796927641  # Public source commit timestamp, not build time.
 APP_VERSION = "0.8.3-beta1"
 DEBIAN_VERSION = "0.8.3~beta1-1"
 PACKAGES = ("display-control", "display-control-server", "display-control-client")
@@ -32,11 +33,14 @@ def put(root, path, content, mode=0o644):
 
 def build(output):
     # The source is public and immutable. No current/untracked/private source is copied.
-    assert git("rev-parse", SOURCE_COMMIT + ":display_control").decode().strip() == APP_TREE
-    epoch = int(git("show", "-s", "--format=%ct", SOURCE_COMMIT))
+    # A shallow Actions checkout has only HEAD; the immutable tree check is
+    # sufficient to prove that every application byte is the reviewed public code.
+    assert git("rev-parse", "HEAD:display_control").decode().strip() == APP_TREE
+    epoch = SOURCE_DATE_EPOCH
     output.mkdir(parents=True, exist_ok=False)
     manifest = {"source_repository": "https://github.com/TWTCloud/Display-Control",
                 "source_commit": SOURCE_COMMIT, "application_tree": APP_TREE,
+                "recipe_commit": git("rev-parse", "HEAD").decode().strip(),
                 "application_version": APP_VERSION, "debian_version": DEBIAN_VERSION,
                 "source_date_epoch": epoch, "packages": [], "source_files": {},
                 "builder": subprocess.check_output(["dpkg-deb", "--version"]).decode().splitlines()[0],
@@ -51,9 +55,9 @@ def build(output):
             control = (stage / "DEBIAN/control").read_text().replace("@VERSION@", DEBIAN_VERSION)
             put(stage, "DEBIAN/control", control.encode())
             if package == "display-control":
-                paths = git("ls-tree", "-r", "--name-only", SOURCE_COMMIT, "--", "display_control").decode().splitlines()
+                paths = git("ls-tree", "-r", "--name-only", "HEAD", "--", "display_control").decode().splitlines()
                 for path in paths:
-                    data = git("show", SOURCE_COMMIT + ":" + path)
+                    data = git("show", "HEAD:" + path)
                     put(stage, "usr/share/display-control/" + path, data)
                     manifest["source_files"][path] = hashlib.sha256(data).hexdigest()
                 # This is the build-generated version file, as in the published image.
@@ -61,7 +65,7 @@ def build(output):
                     (APP_VERSION + "\n").encode())
                 for path in ("LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_PACKAGES.tsv"):
                     put(stage, "usr/share/doc/display-control/" + path,
-                        git("show", SOURCE_COMMIT + ":" + path))
+                        git("show", "HEAD:" + path))
                 put(stage, "usr/share/doc/display-control/debian-installation.md",
                     (ROOT / "packaging/public-debian/README.md").read_bytes())
             copyright_text = ("Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n"

@@ -14,7 +14,9 @@ Sa [qualification publique](https://github.com/TWTCloud/Display-Control/actions/
 est réussie. Cela ne qualifie pas encore cette nouvelle forme de paquet.
 La recette ne copie aucun fichier depuis un dépôt privé, aucun `.env`, donnée,
 clé, workflow ou historique Git. Les sources Python et les ressources web sont
-prises par `git show` sur ce commit immuable ; le fichier de version est généré
+prises par `git show` dans le checkout, dont l'arbre applicatif doit être
+identique à cet arbre public immuable (y compris dans un checkout CI peu profond).
+Le commit exact de recette est enregistré séparément. Le fichier de version est généré
 comme pendant la construction de l'image publiée.
 
 Version TWT : `0.8.3-beta1` (tag `v0.8.3-beta1`). Version Debian :
