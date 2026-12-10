@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+case "$1" in
+    remove|deconfigure|upgrade)
+        if [[ -d /run/systemd/system ]]; then
+            deb-systemd-invoke stop display-control-server.service
+        fi
+        ;;
+esac
+# State and operator configuration are preserved, including on upgrade/removal.

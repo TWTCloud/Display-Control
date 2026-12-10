@@ -1,0 +1,12 @@
+#!/usr/bin/python3
+"""Start the kiosk in the existing user's graphical session, never as root."""
+import os
+from pathlib import Path
+
+if os.geteuid() == 0:
+    raise SystemExit("Launch display-control-client as the graphical session user, not root")
+os.umask(0o077)
+os.environ["DISPLAY_ROLE"] = "client"
+state = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+os.environ.setdefault("DISPLAY_DATA_DIR", str(state / "display-control"))
+os.execv("/usr/bin/display-control", ["display-control"])
