@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Display Control Client
+Comment=Start the kiosk agent in this graphical session
+Exec=display-control-client
+Terminal=false
+Categories=Network;

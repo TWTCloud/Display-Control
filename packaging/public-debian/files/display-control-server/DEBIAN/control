@@ -1,0 +1,11 @@
+Package: display-control-server
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: TWT Cloud <98914022+williamboglietti@users.noreply.github.com>
+Homepage: https://github.com/TWTCloud/Display-Control
+Depends: display-control (= @VERSION@), systemd, init-system-helpers
+Description: Display Control HTTPS controller service
+ Controller role, without Qt or a graphical stack. Installation does not
+ enable or start the service; configuration and activation are explicit.

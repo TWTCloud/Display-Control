@@ -1,0 +1,12 @@
+#!/usr/bin/python3
+"""Run the packaged public application, without a working-directory dependency."""
+import runpy
+import sys
+from pathlib import Path
+
+ROOT = Path("/usr/share/display-control")
+if sys.argv[1:] == ["--version"]:
+    print((ROOT / "display_control/build_version.txt").read_text().strip())
+else:
+    sys.path.insert(0, str(ROOT))
+    runpy.run_module("display_control", run_name="__main__", alter_sys=True)

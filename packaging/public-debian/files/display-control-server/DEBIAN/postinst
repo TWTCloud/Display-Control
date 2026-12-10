@@ -1,0 +1,6 @@
+#!/bin/bash
+set -e
+if [[ "$1" == configure && -d /run/systemd/system ]]; then
+    systemctl daemon-reload
+fi
+# Deliberately no enable/start/restart: the operator activates the controller.
