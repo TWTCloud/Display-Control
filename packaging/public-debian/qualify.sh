@@ -46,6 +46,8 @@ docker run --rm --platform linux/amd64 --network none --cap-drop ALL \
 echo 'DEBIAN_PACKAGE_QUALIFICATION_MANIFEST_BEGIN'
 cat "$work/a/build-manifest.json"
 echo 'DEBIAN_PACKAGE_QUALIFICATION_MANIFEST_END'
+# One-off QA branch only: export the exact already-qualified public archives.
+python3 "$root/packaging/public-debian/export-qualification.py" "$work/a"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
     printf '\n### Debian package qualification\n\n'
