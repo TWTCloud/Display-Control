@@ -71,17 +71,22 @@ def build(output):
             copyright_text = ("Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n"
                 "Upstream-Name: Display Control\n"
                 "Source: https://github.com/TWTCloud/Display-Control\n\n"
-                "Files: *\nCopyright: Display Control contributors\nLicense: AGPL-3\n"
+                "Files: *\nCopyright: 2026 Display Control contributors\nLicense: AGPL-3\n"
                 " The complete license is provided in /usr/share/doc/display-control/LICENSE.\n"
                 " See THIRD_PARTY_NOTICES.md in the same directory for third-party notices.\n")
             put(stage, f"usr/share/doc/{package}/copyright", copyright_text.encode())
             changelog = (f"display-control ({DEBIAN_VERSION}) unstable; urgency=medium\n\n"
-                "  * Package the qualified public 0.8.3-beta1 application without private sources.\n"
+                "  * Package the public 0.8.3-beta1 application.\n"
+                "    No private source is included.\n"
                 "  * No automatic service activation, signing or repository publication.\n\n"
                 " -- TWT Cloud <98914022+williamboglietti@users.noreply.github.com>"
                 "  Thu, 10 Dec 2026 18:34:01 +0000\n")
             put(stage, f"usr/share/doc/{package}/changelog.Debian.gz",
                 gzip.compress(changelog.encode(), mtime=epoch))
+            if package in ("display-control", "display-control-client"):
+                manual = ROOT / "packaging/public-debian/man" / f"{package}.1"
+                put(stage, f"usr/share/man/man1/{package}.1.gz",
+                    gzip.compress(manual.read_bytes(), mtime=epoch))
             payload = sorted(p for p in stage.rglob("*") if p.is_file()
                              and "DEBIAN" not in p.relative_to(stage).parts)
             control += f"Installed-Size: {sum((p.stat().st_size + 1023) // 1024 for p in payload)}\n"

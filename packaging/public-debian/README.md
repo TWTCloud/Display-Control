@@ -11,7 +11,8 @@ La seule source applicative est le dépôt public
 `fee1ef9f35113f1731adf83a0874f0e0f34637cc`, arbre applicatif
 `0f2a6e121a0865aaae197890e494b62c59f8fd33`.
 Sa [qualification publique](https://github.com/TWTCloud/Display-Control/actions/runs/48617711782)
-est réussie. Cela ne qualifie pas encore cette nouvelle forme de paquet.
+est réussie. Cela ne qualifie pas à elle seule cette forme de paquet : les
+preuves du run Linux correspondant et son manifeste restent nécessaires.
 La recette ne copie aucun fichier depuis un dépôt privé, aucun `.env`, donnée,
 clé, workflow ou historique Git. Les sources Python et les ressources web sont
 prises par `git show` dans le checkout, dont l'arbre applicatif doit être
@@ -38,7 +39,8 @@ Les archives portent `Architecture: all` parce que leur contenu est Python et
 données. Cela ne prouve pas une compatibilité testée sur toutes les machines.
 La première cible de recette est **Debian 13, Linux amd64 natif**, Python 3.13.
 La qualification existante de l'application porte sur le contexte public décrit
-par ses preuves ; aucune installation de ces `.deb` n'a encore été validée.
+par ses preuves ; la qualification des `.deb` est liée séparément au run exact
+et au manifeste de la recette Debian.
 ARM64, ARMv5, Debian 12, Ubuntu, Wayland et la recette physique du kiosque restent
 hors des plateformes qualifiées par cette recette. Aucun QEMU n'est prévu.
 

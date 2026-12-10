@@ -1,0 +1,22 @@
+.TH DISPLAY-CONTROL-CLIENT 1 "2026-12-10" "Display Control 0.8.3-beta1"
+.SH NAME
+display-control-client \- launch the Display Control graphical agent
+.SH SYNOPSIS
+.B display-control-client
+.SH DESCRIPTION
+Starts the agent and Qt WebEngine viewer in the existing X11 session.
+Run as the graphical session user. The launcher refuses root and does not
+configure automatic login, automatic startup or the desktop.
+.SH ENVIRONMENT
+.TP
+.B DISPLAY_DATA_DIR
+Private agent state. Defaults to display-control under XDG_STATE_HOME,
+or ~/.local/state when XDG_STATE_HOME is absent.
+.TP
+.B DISPLAY_AGENT_HOST
+Advertised agent address; configure it for the intended network.
+.SH FILES
+.I /usr/share/doc/display-control/debian-installation.md
+describes the installation and the separate graphical qualification.
+.SH SEE ALSO
+.BR display-control (1)
