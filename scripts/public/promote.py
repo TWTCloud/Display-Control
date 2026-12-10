@@ -72,11 +72,13 @@ def admission(release):
     default_ref = "refs/heads/" + repo["default_branch"]
     require(config["repository_id"] != "0", "Public repository identity has not been received")
     require(str(repo["id"]) == str(config["repository_id"]), "Wrong repository ID")
-    require(repo["full_name"] == config["repository"] == os.environ.get("GITHUB_REPOSITORY"), "Wrong repository")
+    admitted_names = {config["repository"], *config.get("repository_aliases", [])}
+    require(admitted_names == {"TWTCloud/Display-Control", "TWTCloud/Display-Control-Public"}, "Unexpected repository names")
+    require(repo["full_name"] in admitted_names and repo["full_name"] == os.environ.get("GITHUB_REPOSITORY"), "Wrong repository")
     require(repo["private"] is False, "Only a public repository is admitted")
     require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch", "Manual dispatch only")
     require(os.environ.get("GITHUB_REF") == default_ref, "Default branch only")
-    expected_workflow = config["repository"] + "/.github/workflows/public-promote.yml@" + default_ref
+    expected_workflow = repo["full_name"] + "/.github/workflows/public-promote.yml@" + default_ref
     require(os.environ.get("GITHUB_WORKFLOW_REF") == expected_workflow, "Wrong workflow reference")
     sha = os.environ["GITHUB_SHA"]
     require(os.environ.get("GITHUB_WORKFLOW_SHA") == sha, "Workflow/source SHA mismatch")
@@ -110,11 +112,11 @@ def publish(release):
     token = os.environ["GH_TOKEN"]
     # Recheck the live public repo identity and branch head before writing.
     headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
-    live = json.loads(request("https://api.github.com/repos/" + config["repository"], headers))
+    live = json.loads(request("https://api.github.com/repos/" + repo["full_name"], headers))
     require(live["id"] == repo["id"] and live["private"] is False, "Live repository identity/visibility changed")
     require(live["default_branch"] == repo["default_branch"], "Default branch changed")
     branch = urllib.parse.quote(live["default_branch"], safe="")
-    head = json.loads(request("https://api.github.com/repos/" + config["repository"] + "/branches/" + branch, headers))
+    head = json.loads(request("https://api.github.com/repos/" + repo["full_name"] + "/branches/" + branch, headers))
     require(head["commit"]["sha"] == sha, "Default branch advanced; qualify a new manual run")
     before = verify_image(entry["source_tag"], entry)
     verify_image(entry["digest"], entry)
