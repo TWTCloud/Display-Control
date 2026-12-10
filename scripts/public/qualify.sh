@@ -24,6 +24,8 @@ export PYTHONNOUSERSITE=1 PYTHONPATH='' PYTHONDONTWRITEBYTECODE=1
 "$ci_env/bin/python" -W default -m unittest discover -s tests -v
 node --test tests/reader_frontend_checks.mjs
 docker compose -f compose/compose.yaml config --quiet
+docker compose -f compose/controller.yaml config --quiet
+bash scripts/public/smoke_controller.sh
 python3 scripts/public/verify_snapshot.py
 docker build --platform linux/amd64 --pull \
   --build-arg APP_VERSION=0.8.3-beta.1 -f Dockerfile -t "$image" .

@@ -1,26 +1,41 @@
-# Display Control v0.8.3-beta.1
+# Display Control
 
-Dépôt public : [TWTCloud/Display-Control](https://github.com/TWTCloud/Display-Control).
+Contrôleur web et agent Linux pour des écrans d’affichage dynamique.
 
-Source de l’image `ghcr.io/twtcloud/display-control-preview@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917` (`linux/amd64`) au commit `3481a9e7540c719580bd4fde0f2e7684e5911e64`.
-Les fichiers de l’application, le Dockerfile, le contexte Docker et le texte
-de licence proviennent de ce commit. L’inventaire des paquets et la notice
-de distribution sont générés pour cette image. Dans l’image, le fichier
-`display_control/build_version.txt` est généré durant le build.
+**[Télécharger v0.8.3-beta1](https://github.com/TWTCloud/Display-Control/releases/tag/v0.8.3-beta1)** · **[Installer avec Docker](docs/installation.fr.md)** · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/display-control)
 
-Depuis la racine de l’archive, construire le conteneur avec les paramètres
-de cette version.
+## Installation Docker
 
-```sh
-docker build --platform linux/amd64 --build-arg APP_VERSION=0.8.3-beta.1 \
-  -t display-control:v0.8.3-beta.1 .
+La bêta publique est disponible pour **Linux x86-64 (`linux/amd64`)** :
+
+```bash
+docker pull --platform linux/amd64 ghcr.io/twtcloud/display-control:v0.8.3-beta1
 ```
 
-Les [archives Debian correspondantes](https://github.com/TWTCloud/.github/releases/tag/display-control-dev-v26.48.1) comprennent
-l’index et les textes de licence. Voir aussi la [page de cette version](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1).
-Voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Pour démarrer le contrôleur web avec stockage persistant :
 
-Display Control est sous GNU AGPLv3. Voir [LICENSE](LICENSE).
+```bash
+git clone --branch v0.8.3-beta1 --depth 1 https://github.com/TWTCloud/Display-Control.git
+cd Display-Control
+docker compose -f compose/controller.yaml pull
+docker compose -f compose/controller.yaml up -d
+```
+
+Ouvrir **https://127.0.0.1:8780/setup** sur l’hôte Linux. Le [guide d’installation](docs/installation.fr.md) explique le certificat auto-signé, le code privé du premier compte, les données persistantes et l’agent d’affichage X11. L’exemple démarre uniquement le contrôleur, accessible sur la boucle locale.
+
+L’image contient l’application Python, son interface web et l’agent dans Debian 13. Cette installation Docker n’installe pas de paquet APT ni de service natif sur l’hôte.
+
+## Version et provenance
+
+Le tag de distribution **v0.8.3-beta1** désigne l’image historique **0.8.3-beta.1**, sans reconstruction. Le Compose utilise son digest immuable :
+
+```text
+ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917
+```
+
+Les sources applicatives et le Dockerfile correspondent à la révision historique `3481a9e7540c719580bd4fde0f2e7684e5911e64`. La [publication historique](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1) conserve son archive source. Les métadonnées OCI historiques pointent toujours vers le catalogue TWTCloud. La Release de ce dépôt fournit également les guides, Compose et tests publics qualifiés.
+
+Display Control est sous [GNU AGPLv3](LICENSE). Voir les [notices et licences tierces](THIRD_PARTY_NOTICES.md).
 
 ## Développer et vérifier ce snapshot
 
