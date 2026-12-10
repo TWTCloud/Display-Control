@@ -10,5 +10,8 @@
       "revision": "3481a9e7540c719580bd4fde0f2e7684e5911e64",
       "platform": "linux/amd64"
     }
-  }
+  },
+  "repository_aliases": [
+    "TWTCloud/Display-Control-Public"
+  ]
 }
