@@ -41,9 +41,9 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.invoke(name)[2]["id"], 1488884945)
 
-    def test_private_archive_id_is_refused_even_under_an_admitted_name(self):
+    def test_another_repository_id_is_refused_even_under_an_admitted_name(self):
         with self.assertRaises(RuntimeError):
-            self.invoke(repo_id=1377949415)
+            self.invoke(repo_id=1)
 
     def test_another_name_is_refused_even_with_the_received_id(self):
         with self.assertRaises(RuntimeError):
