@@ -33,7 +33,7 @@ jobs:
           python-version: '3.13'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '22'
+          node-version: '26.15.0'
       - name: Qualify exact source before package credentials
         shell: bash
         run: bash scripts/public/qualify.sh
