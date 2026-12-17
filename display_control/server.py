@@ -1418,7 +1418,7 @@ Une adresse e-mail et un mot de passe d’au moins {MIN_EMAIL_MODE_PASSWORD} car
         def remember_codes(codes):
             session["recovery_codes_once"] = account_security.disclose(g.account, session["sid"], codes)
 
-        def recovery_section(user):
+        def recovery_section(user, failure):
             if user["totp_secret"] is None:
                 session.pop("recovery_codes_once", None)
                 return ""
@@ -1436,17 +1436,19 @@ Une adresse e-mail et un mot de passe d’au moins {MIN_EMAIL_MODE_PASSWORD} car
             warning = (f'<p class="notice" role="status">{remaining} codes de secours restants. '
                        'Générez une nouvelle liste avant de les épuiser.</p>' if remaining <= 2 else
                        f'<p class="card-note">{remaining} codes de secours disponibles.</p>')
+            alert = f'<p class="notice notice-error" role="alert">{failure}</p>' if failure else ''
             return f'''<section class="pair-card form-card" aria-labelledby="recovery-title">
 <div class="card-head"><h2 class="card-title" id="recovery-title">Codes de secours</h2></div>
 {shown}{warning}<p class="card-note">Chaque code remplace un code de l’application une seule fois.
-Une nouvelle liste invalide tous les codes précédents.</p>
+Une nouvelle liste invalide tous les codes précédents.</p>{alert}
 <form method="post" action="/account/recovery-codes">{csrf()}
 <div><label for="recovery-password">Mot de passe</label>
 <input id="recovery-password" type="password" name="password" autocomplete="current-password" required></div>
 {factor_field("recovery")}
 <button class="button" type="submit">Générer de nouveaux codes</button></form></section>'''
 
-        def account_page(failure: str = "", password_failure: str = "", delete_failure: str = "") -> str:
+        def account_page(failure: str = "", password_failure: str = "", delete_failure: str = "",
+                         recovery_failure: str = "") -> str:
             user = controller.user(g.account)
             alert = f'<p class="notice notice-error" role="alert">{failure}</p>' if failure else ''
             code_field = """<div><label for="totp-code">Code de l’application</label>
@@ -1486,7 +1488,7 @@ d’authentification sur votre téléphone. Un mot de passe volé ne suffira plu
 <div class="card-stack"><section class="pair-card form-card" aria-labelledby="totp-title">
 <div class="card-head"><h2 class="card-title" id="totp-title">Second facteur (TOTP)</h2>{pill}</div>
 {body}</section>
-{recovery_section(user)}{password_section(password_failure)}{delete_section(user, delete_failure)}</div></div>""",
+{recovery_section(user, recovery_failure)}{password_section(password_failure)}{delete_section(user, delete_failure)}</div></div>""",
                         footer=nav(), show_clock=False, show_status=False)
 
         def delete_section(user, failure):
@@ -1587,7 +1589,7 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
                                                   request.form.get("code", ""), keep_sid=session["sid"])
             if codes is None:
                 limiter.record_failure(ip, account)
-                return account_page("Mot de passe ou code incorrect."), 401
+                return account_page(recovery_failure="Mot de passe ou code incorrect."), 401
             remember_codes(codes)
             limiter.record_success(account, ip)
             AUTH_LOG.info("auth event=recovery_codes_regenerated ip=%s user=%s", ip, account)
