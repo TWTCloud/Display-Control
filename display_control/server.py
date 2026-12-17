@@ -166,10 +166,12 @@ class Feedback:
     """The dashboard's answer to one of its own forms, shown in that form or that card."""
     place: str
     text: str
+    error: bool = False
 
     def html(self) -> str:
-        return ('<p class="notice notice-error" role="alert" tabindex="-1" data-feedback>'
-                f'{html.escape(self.text)}</p>')
+        kind = ('class="notice notice-error" role="alert"' if self.error else
+                'class="notice" role="status"')
+        return f'<p {kind} tabindex="-1" data-feedback>{html.escape(self.text)}</p>'
 
 
 class TooManyAttempts(DisplayError):
@@ -1028,7 +1030,8 @@ def create_server_app(controller: Controller, admin_password: str,
             if place == "reader":
                 response = Response(reader_page(request.form, f"{heading}. {message}"))
             elif place:
-                response = Response(dashboard(feedback=Feedback(place, f"{heading}. {message}")))
+                response = Response(dashboard(feedback=Feedback(
+                    place, f"{heading}. {message}", error=True)))
             else:
                 response = error_page(heading, message)
         response.status_code = error.status
@@ -1715,8 +1718,15 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
             AUTH_LOG.info("auth event=account_deleted ip=%s user=%s", ip, account)
             return redirect(url_for("login"), 303)
 
+    def done(place: str, text: str, *, queued: bool = False, status: int = 302) -> Response:
+        """Back to the dashboard, which says once what was done, next to what it was done to."""
+        if queued:
+            text += " Cet écran est hors ligne : la commande sera appliquée à son retour."
+        session["feedback"] = (place, text)
+        return redirect(url_for("index"), status)
+
     from .relay_dashboard import RelayDashboard
-    relay_dashboard = RelayDashboard(controller, check_admin, csrf)
+    relay_dashboard = RelayDashboard(controller, check_admin, csrf, done)
     relay_dashboard.register(app)
 
     @app.get("/")
@@ -1732,7 +1742,9 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
             return redirect(url_for("index"), 303)
         if not logged_in():
             return redirect(url_for("login"))
+        done_before = session.pop("feedback", None)
         return dashboard(
+            feedback=Feedback(*done_before) if done_before else None,
             prefill=(session.pop("pair_prefill", {}) if controller.lan_access(g.workspace_id) else {}),
             claim=session.pop("claim_prefill", ""))
 
@@ -1747,7 +1759,7 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
 
         def typed(place: str, key: str, default: str = "") -> str:
             """What was just refused in this form, otherwise its usual value."""
-            refused = feedback is not None and feedback.place == place
+            refused = feedback is not None and feedback.error and feedback.place == place
             return html.escape(request.form.get(key, "") if refused else default, quote=True)
 
         def filled(key: str) -> str:
@@ -1960,17 +1972,17 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
         if not controller.lan_access(g.workspace_id):
             raise DisplayError("lan_pairing_unavailable", 403)
 
+    def paired(row: Mapping) -> Response:
+        return done(f"display:{row['id']}", f"« {row['label']} » est appairé.")
+
     @app.post("/pair")
     def pair():
         check_admin()
         check_lan_access()
-        pair_limited(lambda: controller.pair(g.workspace_id,
-                                             request.form.get("agent_url", ""),
-                                             request.form.get("agent_fingerprint", ""),
-                                             request.form.get("display_id", ""),
-                                             request.form.get("code", ""),
-                                             request.form.get("label", "")))
-        return redirect(url_for("index"))
+        return paired(pair_limited(lambda: controller.pair(
+            g.workspace_id, request.form.get("agent_url", ""),
+            request.form.get("agent_fingerprint", ""), request.form.get("display_id", ""),
+            request.form.get("code", ""), request.form.get("label", ""))))
 
     @app.post("/pair/discovered")
     def pair_discovered():
@@ -1983,11 +1995,9 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
             raise DisplayError("discovered_display_expired", 409)
         if display.paired:
             raise DisplayError("already_paired", 409)
-        pair_limited(lambda: controller.pair(g.workspace_id, display.agent_url,
-                                             display.fingerprint, display.display_id,
-                                             request.form.get("code", ""),
-                                             f"{display.host_name} · {display.display_id}"))
-        return redirect(url_for("index"))
+        return paired(pair_limited(lambda: controller.pair(
+            g.workspace_id, display.agent_url, display.fingerprint, display.display_id,
+            request.form.get("code", ""), f"{display.host_name} · {display.display_id}")))
 
     @app.post("/remote/tokens")
     def remote_token():
@@ -2033,8 +2043,8 @@ DISPLAY_ENROLMENT_TOKEN={html.escape(token)}</pre>
     @app.post("/remote/claim/confirm")
     def remote_claim_confirm():
         check_admin()
-        pair_limited(lambda: remote_hub.claim(g.workspace_id, request.form.get("code", "")))
-        return redirect(url_for("index"))
+        return paired(pair_limited(
+            lambda: remote_hub.claim(g.workspace_id, request.form.get("code", ""))))
 
     if reader_url:
         @app.get("/claim")
@@ -2127,19 +2137,28 @@ DISPLAY_ENROLMENT_TOKEN={html.escape(token)}</pre>
         @app.post("/reader/claim/confirm")
         def web_claim_confirm():
             check_admin()
-            pair_limited(lambda: controller.reader_service.claim(
+            return paired(pair_limited(lambda: controller.reader_service.claim(
                 g.workspace_id, request.form.get("code", ""), request.form.get("name", ""),
-                replace_surface_id=request.form.get("replace_surface_id", "")))
-            return redirect(url_for("index"))
+                replace_surface_id=request.form.get("replace_surface_id", ""))))
 
     @app.post("/displays/<ident>/<action>")
     def display_action(ident, action):
         check_admin()
+        row = controller.row(g.workspace_id, ident)
+        name = f"« {row['label']} »"
         if action == "revoke":
             controller.revoke(g.workspace_id, ident)
-        else:
-            controller.command(g.workspace_id, ident, action, request.form.get("value", ""))
-        return redirect(url_for("index"))
+            return done("", f"{name} est dissocié.")
+        value = request.form.get("value", "")
+        controller.command(g.workspace_id, ident, action, value)
+        text = {"url": f"Page envoyée à {name}.",
+                "refresh": f"Rafraîchissement demandé pour {name}.",
+                "power": f"{'Extinction demandée' if value == 'off' else 'Allumage demandé'} pour {name}.",
+                }.get(action, f"Commande envoyée à {name}.")
+        offline = (row["transport"] == "remote" and not remote_hub.online(ident)
+                   or row["transport"] == "web" and controller.reader_hub.observation(
+                       g.workspace_id, ident)["presence"] != "online")
+        return done(f"display:{ident}", text, queued=offline)
 
     if simple_websocket is not None:
         from simple_websocket.errors import SimpleWebsocketError

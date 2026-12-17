@@ -6,7 +6,7 @@ import uuid
 from dataclasses import replace
 from unittest.mock import patch
 
-from flask import Flask, g, request
+from flask import Flask, g, redirect, request
 
 from display_control.common import DisplayError
 from display_control.relay_dashboard import RelayDashboard
@@ -32,7 +32,7 @@ class RelayDashboardCase(RelayServiceCase):
 
         self.dashboard = RelayDashboard(
             self.controller, check_admin,
-            lambda: '<input type="hidden" name="csrf" value="synthetic-csrf">')
+            lambda: '<input type="hidden" name="csrf" value="synthetic-csrf">', self.done)
         self.dashboard.register(self.app)
 
         @self.app.get("/")
@@ -44,6 +44,10 @@ class RelayDashboardCase(RelayServiceCase):
             return exc.code, exc.status
 
         self.client = self.app.test_client()
+
+    def done(self, place, text, *, queued=False, status=302):
+        self.feedback = (place, text, queued)
+        return redirect("/", status)
 
     def view(self):
         return self.dashboard.view(self.workspace, self.controller.rows(self.workspace))
@@ -227,6 +231,8 @@ class RelayActionTests(RelayDashboardCase):
         enabled = self.post(row, "enable", digest=entry["digest"], workspace_id="dashboard-other")
         self.assertEqual(enabled.status_code, 303)
         self.assertEqual(enabled.headers["Location"], "/")
+        label = self.row()["definition"]["label"]
+        self.assertEqual(self.feedback, (f'relay:{row["id"]}', f"La ressource « {label} » est activée.", False))
         self.assertEqual(self.row()["enabled"], 1)
         self.workspace = "dashboard-other"
         for key in (row["id"], str(uuid.uuid4())):
@@ -263,6 +269,10 @@ class RelayActionTests(RelayDashboardCase):
         revision = self.controller.row(self.workspace, screen)["revision"]
         self.assertEqual(self.post(row, "assign", screen_id=screen).status_code, 303)
         self.assertGreater(self.controller.row(self.workspace, screen)["revision"], revision)
+        _, text, queued = self.feedback
+        self.assertIn("est envoyée à « ", text)
+        self.assertNotIn("_relay/enter", text)
+        self.assertTrue(queued)
 
     def test_v1_remote_consumer_can_navigate_without_a_v2_capability_list(self):
         _, _, row = self.announced()
