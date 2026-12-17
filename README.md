@@ -33,27 +33,31 @@ Le tag de distribution **v0.8.3-beta1** désigne l’image historique **0.8.3-be
 ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917
 ```
 
-Les sources applicatives et le Dockerfile correspondent à la révision historique `3481a9e7540c719580bd4fde0f2e7684e5911e64`. La [publication historique](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1) conserve son archive source. Les métadonnées OCI historiques pointent toujours vers le catalogue TWTCloud. La Release de ce dépôt fournit également les guides, Compose et tests publics qualifiés.
+Les sources exactes de cette image (révision historique `3481a9e7540c719580bd4fde0f2e7684e5911e64`) sont sous le tag Git [`v0.8.3-beta1`](https://github.com/TWTCloud/Display-Control/tree/v0.8.3-beta1) de ce dépôt et dans l’archive source de la [publication historique](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1). La branche `main` continue le développement : elle peut différer de l’image publiée. Les métadonnées OCI historiques pointent toujours vers le catalogue TWTCloud. La Release de ce dépôt fournit également les guides, Compose et tests publics qualifiés.
 
 Display Control est sous [GNU AGPLv3](LICENSE). Voir les [notices et licences tierces](THIRD_PARTY_NOTICES.md).
 
-## Développer et vérifier ce snapshot
+## Développer
 
-Ce dépôt contient le contrôleur et l’agent Python de la bêta publique historique
-`0.8.3-beta.1`, avec ses fichiers web embarqués, sa licence et les notices de
-sa distribution. Il ne contient aucun historique Git ni procédure d’exploitation.
-Les sources de l’application et le Dockerfile sont inchangés par rapport à
-l’archive publique de cette édition. Les exemples Compose utilisent son digest.
+Ce dépôt est la ligne de développement de Display Control : contrôleur et agent
+Python, fichiers web embarqués, tests et recettes Docker et Debian. Son historique
+Git commence à la bêta publique `0.8.3-beta.1`. Les exemples Compose utilisent le
+digest de la dernière image publiée, pas le code de `main`.
 
 Voir le [guide public](docs/installation.fr.md), l’exemple [.env.example](.env.example)
 et le [contrat lecteur](contracts/reader-v2-tables.md).
 Ne pas enregistrer les fichiers `.env`, les données ni les identifiants réels.
 
-Les tests doivent tourner sur un runner Linux isolé. Dans un environnement Python
-3.13 jetable, installer `requirements.lock` avec `pip --require-hashes`, puis lancer
-`python -W default -m unittest discover -s tests -v`. Le contrat frontend se vérifie
-avec `node tests/reader_frontend_checks.mjs`. La compilation et les essais du
-conteneur amd64, les vérifications Qt/agent et les scans d’image restent des
-qualifications distinctes sur runner ; un contrôle statique ne les remplace pas.
-Les anciens tests du système privé de livraison, d’APT et de gouvernance CI ne
-font pas partie de cette sélection autonome.
+Dans un environnement Python 3.13 jetable :
+
+```bash
+python -m pip install --require-hashes -r requirements.lock
+python -W default -m unittest discover -s tests -v
+node --test tests/reader_frontend_checks.mjs
+```
+
+Chaque PR passe par le workflow `Public source qualification`, sur un runner Linux
+x86-64 : tests Python et frontend, essai du contrôleur avec l’image publiée puis avec
+l’image construite depuis le commit, tests du relais dans cette image, assemblage et
+installation des paquets Debian. Le rendu graphique de l’agent, un écran physique et
+les scans d’image restent des vérifications séparées.

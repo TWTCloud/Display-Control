@@ -6,24 +6,21 @@ Cette recette prépare des fichiers `.deb` locaux. Elle n'installe rien, ne dém
 aucun service, ne signe rien et ne publie aucun dépôt. Un fichier `.deb` et ses
 sommes de contrôle ne prouvent pas qu'un canal APT existe ou est authentifié.
 
-La seule source applicative est le dépôt public
-<https://github.com/TWTCloud/Display-Control>, commit
-`fee1ef9f35113f1731adf83a0874f0e0f34637cc`, arbre applicatif
-`0f2a6e121a0865aaae197890e494b62c59f8fd33`.
-Sa [qualification publique](https://github.com/TWTCloud/Display-Control/actions/runs/48617711782)
-est réussie. Cela ne qualifie pas à elle seule cette forme de paquet : les
-preuves du run Linux correspondant et son manifeste restent nécessaires.
-La recette ne copie aucun fichier depuis un dépôt privé, aucun `.env`, donnée,
-clé, workflow ou historique Git. Les sources Python et les ressources web sont
-prises par `git show` dans le checkout, dont l'arbre applicatif doit être
-identique à cet arbre public immuable (y compris dans un checkout CI peu profond).
-Le commit exact de recette est enregistré séparément. Le fichier de version est généré
-comme pendant la construction de l'image publiée.
+Les paquets contiennent le code du commit présent dans le checkout. Les sources
+Python et les ressources web sont prises par `git show HEAD`, jamais parmi des
+fichiers non commités. Aucun `.env`, donnée, clé, workflow ou historique Git n'est
+copié. Le manifeste enregistre le commit, l'arbre applicatif et les empreintes.
 
-Version TWT : `0.8.3-beta1` (tag `v0.8.3-beta1`). Version Debian :
-`0.8.3~beta1-1`, où `~beta1` précède la version finale `0.8.3` et `-1` désigne la
-révision de paquet. L'ancien alias `0.8.3-beta.1` désigne la même bêta historique,
-pas une nouvelle édition applicative. Le mainteneur utilise l'adresse GitHub
+Un paquet de développement porte la date et le commit de ses sources :
+`0.8.3~beta1+git20261217.g1a2b3c4-1` pour Debian, `0.8.3-beta1.git20261217.g1a2b3c4`
+pour l'application. Cette version se classe après la dernière édition publiée
+(`0.8.3~beta1-1`) et avant la suivante. Une nouvelle édition demandera de fixer sa
+version exacte dans `build.py`.
+
+Les paquets joints à la release `v0.8.3-beta1` viennent de la recette du commit
+`6cf442baf9a0bc7ca07fdbd54dbbda443bf3182a`, indiqué dans leur manifeste. Pour les
+reproduire, utiliser ce commit. L'ancien alias `0.8.3-beta.1` désigne la même bêta
+historique. Le mainteneur utilise l'adresse GitHub
 noreply déjà publique dans le commit source ; aucune nouvelle boîte de contact
 n'est supposée.
 
@@ -54,14 +51,14 @@ l'assemblage. Le répertoire de sortie doit être nouveau.
 python3 packaging/public-debian/build.py /chemin/nouveau-sortie
 cd /chemin/nouveau-sortie
 sha256sum --check SHA256SUMS
-dpkg-deb --info display-control_0.8.3~beta1-1_all.deb
-dpkg-deb --contents display-control_0.8.3~beta1-1_all.deb
+dpkg-deb --info display-control_*_all.deb
+dpkg-deb --contents display-control_*_all.deb
 ```
 
 Construire une seconde fois dans un autre répertoire et comparer les trois
-SHA-256 vérifie la reproductibilité de l'assemblage avec la même version de
-`dpkg-deb`/XZ. Le manifeste lie les empreintes des fichiers source, le commit,
-la version et les archives. `SOURCE_DATE_EPOCH`, les dates des fichiers et des
+SHA-256 vérifie la reproductibilité de l'assemblage, pour un même commit et la même
+version de `dpkg-deb`/XZ. Le manifeste lie les empreintes des fichiers source, le commit,
+la version et les archives. `SOURCE_DATE_EPOCH` (date du commit), les dates des fichiers et des
 changelogs, les propriétaires root et la compression sont fixés. Une autre
 version du compresseur doit être qualifiée avant d'affirmer une identité binaire
 entre deux environnements.
@@ -146,7 +143,7 @@ Avant toute annonce d'un canal, vérifier sur une machine jetable :
 - les index `Packages` et leurs empreintes attestées par `Release`, puis le
   SHA-256, la version et les dépendances de chaque `.deb` ;
 - `apt update` sans avertissement d'authenticité et `apt-cache policy` montrant
-  l'origine/suite/composant et la sélection exacte de `0.8.3~beta1-1` ;
+  l'origine/suite/composant et la sélection exacte de la version publiée ;
 - installation par nom des deux rôles, mise à niveau depuis la bêta, rejet d'un
   index altéré et absence de sélection d'une édition privée ou de préproduction.
 

@@ -41,7 +41,7 @@ Le Compose du contrôleur utilise directement la référence immuable :
 ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917
 ```
 
-`v0.8.3-beta1` et l’ancien tag `0.8.3-beta.1` désignent ce même manifeste `linux/amd64`. La version embarquée reste `0.8.3-beta.1`. Il s’agit d’un alias de distribution de l’image historique, sans reconstruction. Les sources de l’application et le Dockerfile correspondent à la révision historique `3481a9e7540c719580bd4fde0f2e7684e5911e64`, vérifiée par la qualification publique. Les métadonnées OCI historiques pointent toujours vers le catalogue TWTCloud. Le tag Git de cette préversion inclut aussi les tests, les guides et les fichiers Compose publics.
+`v0.8.3-beta1` et l’ancien tag `0.8.3-beta.1` désignent ce même manifeste `linux/amd64`. La version embarquée reste `0.8.3-beta.1`. Il s’agit d’un alias de distribution de l’image historique, sans reconstruction. Ses sources exactes (révision historique `3481a9e7540c719580bd4fde0f2e7684e5911e64`) sont sous le tag Git `v0.8.3-beta1` et dans l’archive source historique ; la branche `main` continue le développement et peut en différer. Les métadonnées OCI historiques pointent toujours vers le catalogue TWTCloud. Le tag Git de cette préversion inclut aussi les tests, les guides et les fichiers Compose publics.
 
 ## Installer un agent d’affichage
 
