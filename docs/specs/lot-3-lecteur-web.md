@@ -17,21 +17,21 @@ Choix techniques de référence :
 Hypothèses de conception (§13) : origine HTTPS lecteur distincte, contrat v2
 partagé et durée de support de l’adaptateur Docker v1.
 
-**Revue de contrat indépendante du 9 octobre 2026** (la preuve exigée par la
-tranche T0 du plan). Chaque constat portant sur du code
+**Revue de contrat indépendante du 9 octobre 2026.** Chaque constat portant sur du code
 existant a été revérifié dans `display_control/` à cette date avant d’être intégré :
 les références `fichier:ligne` des passages amendés sont celles de cette
 vérification. La table de traçabilité est en §13.4 ; les points que la revue laisse
 ouverts sont les questions Q1 à Q13 du §13.3.
 
-Statuts utilisés dans les passages amendés, comme dans la vision
-(§0) : **[Existant]** vérifié dans le code (fichier et ligne cités) ;
+Statuts utilisés dans les passages amendés : **[Existant]** vérifié dans le code (fichier et ligne cités) ;
 **[Proposition]** avis modifiable, non accepté ; **[Non vérifié]** fait ou
 hypothèse non contrôlé ; **[À trancher]** question ouverte, numérotée en §13.3.
 
-Sources : vision produit, spec du lot 2,
-ADR de convergence, étude et
-prototype SaaS conservés sur de référence à `8e25cf3`.
+Sources : [spec du lot 2](lot-2-canal-sortant.md), code de `display_control/` et un
+prototype séparé, dont le code n’est pas repris. Les numéros de ligne et les chemins
+`apps/…` et `cloud_api/…` décrivent le code lu à l’époque : ils ne correspondent plus au
+code actuel ou n’existent pas dans ce dépôt. Le « plan » et ses tranches (T0 à T9) désignent
+le découpage de réalisation, qui n’est pas publié.
 
 ## 1. Objectif
 
@@ -48,13 +48,11 @@ pages autorisant son intégration.
 ## 2. Vocabulaire et limites de statut
 
 - **Lot 3** est la livraison décrite par cette spec.
-- **P0–P8** sont les phases du plan SaaS historique, pas des numéros de lot.
-- Les parcours A1–A6 de `docs/vision.md` décrivent les usages cibles. Les critères
+- Les critères
   ci-dessous portent des identifiants `L3-Axx`; les preuves D1–D6 du lot 2 sont
   suivies à part.
 - La pile est celle décidée le 8 octobre 2026 (Flask/SQLite, lecteur en
-  JavaScript vanilla). Le contrat reste décrit au niveau fonctionnel; un
-  changement de pile relèverait des conditions de réexamen de l’ADR.
+  JavaScript vanilla). Le contrat reste décrit au niveau fonctionnel.
 
 ## 3. Périmètre
 
@@ -112,7 +110,7 @@ champ LAN existant n’est supprimé.
 
 ### 4.1 Schéma proposé et migrations
 
-**[Existant, revérifié le 13 octobre 2026 sur `beta` à `bae5e73`]** Le lot 5a a
+**[Existant, vérifié le 13 octobre 2026]** Le lot 5a a
 livré l’exécuteur `schema.migrate` (`schema.py:135-164`), appelé au démarrage par
 `Controller` (`server.py:247`). `PRAGMA user_version` vaut actuellement **2** :
 l’étape 1 reprend les tables des lots 1–2, l’étape 2 ajoute les espaces du lot 5a
@@ -343,7 +341,7 @@ C’était incohérent avec le lot 2 : une socket à moitié morte derrière Clo
 aurait bloqué l’agent Docker v2 qui se reconnecte pendant 45 s, et un rechargement
 du navigateur aurait affiché « déjà ouvert » (le prototype génère un `clientId`
 neuf à chaque chargement et ne l’évite que par un message de libération sur
-`pagehide`, `apps/web-player/src/main.tsx:12,110-113` sur `8e25cf3`).
+`pagehide`, `apps/web-player/src/main.tsx:12,110-113`).
 
 **[Proposition]**
 
@@ -398,13 +396,10 @@ de L3-A04 retient « au plus 90 s » avec une détection à 45 s.
 (le contrôleur ne fournit que le chemin, `remote_link.py:188-198`); le lien du QR de
 son code vise aussi cette origine (`agent.py:387`). Le préfixe `/v1/agent/` est
 réservé pour pouvoir être exclu d’Access (lot 2, tableau des décisions) : les
-chemins `/v2/…` en sortent. Trois hôtes de recette exécutent 0.1.0 et sont mis à
-jour séparément (plan, §6). **[Existant]** Le canal sortant du lot 2 n’existe pas dans
-les versions 0.1.0 et 0.2.0 : le tag `v0.1.0` ne contient aucun module `remote*.py`, et
-la première version publiée qui l’embarque est `v0.3.0` (`cc01b3c`). « Agent v1 » désigne
-donc l’agent du lot 2 (≥ 0.3.0), pas l’image 0.1.0. **[Non vérifié]** Ce que contiennent
-les images 0.1.0 des hôtes de recette (le relevé infra du 2 octobre y constate un 404 sur
-la route WebSocket, ce qui est cohérent avec une image sans canal).
+chemins `/v2/…` en sortent. **[Existant]** Le canal sortant du lot 2 n’existe pas dans
+les versions 0.1.0 et 0.2.0, antérieures à ce dépôt ; la première qui l’embarque est la
+0.3.0. « Agent v1 » désigne
+donc l’agent du lot 2 (≥ 0.3.0), pas l’image 0.1.0.
 
 **[Proposition]** Le déploiement n’est pas simultané : la matrice couvre aussi un
 agent récent face à un contrôleur ancien.
@@ -482,7 +477,7 @@ contrôleur (§4.1).
   Règle appliquée dès l’upgrade : `Origin` présente ⇒ client web (un navigateur en
   envoie toujours une) : elle doit égaler l’origine lecteur configurée **et** la
   requête doit porter un cookie `__Host-reader` valide, comme le fait le prototype
-  (route `/player/socket` de `cloud_api/main.py` sur `8e25cf3`); `Origin` absente ⇒
+  (route `/player/socket` de `cloud_api/main.py`); `Origin` absente ⇒
   client Docker, qui s’authentifie par jeton d’écran ou d’enrôlement. Le `hello` est
   ensuite rapproché de l’upgrade : `client_kind=web` sans `Origin`, ou `docker` avec
   une `Origin`, est refusé (`origin_refused`). Le client web présente en plus un
@@ -517,7 +512,7 @@ contrôleur (§4.1).
 
 Point de départ. Le prototype fixe 90 jours à l’appairage et ne les renouvelle
 jamais (`PLAYER_TTL`, `apps/cloud-api/cloud_api/main.py:73` et `:624`;
-`player_identity`, `:182-205`, ne modifie pas l’échéance; commit `8e25cf3`).
+`player_identity`, `:182-205`, ne modifie pas l’échéance).
 Le contrôleur Flask applique déjà une expiration glissante à la session admin :
 `Controller.session_valid` (`display_control/server.py:305-316`) repousse
 l’échéance, avec au plus une écriture par `SESSION_REFRESH_SECONDS` = 60 s
@@ -953,7 +948,7 @@ et l’appairage LAN par adresse restent inchangés.
     lot 2 coupe la liaison à 60 s (`remote_socket.py:98`, `remote.py:16`).
   - **Repli HTTPS** : `online` jusqu’à 60 s après le dernier `sync`, `stale` jusqu’à
     120 s, puis `offline`. Les seuils 60 et 120 s viennent du prototype (`device_json`,
-    `cloud_api/main.py` sur `8e25cf3`), pas du lot 2 : le texte du 8 octobre les
+    `cloud_api/main.py`), pas du lot 2 : le texte du 8 octobre les
     appliquait à tous les transports.
   Cette présence ne prouve pas que l’écran est allumé.
 - Reconnexion avec backoff et dispersion aléatoire, de 1 à 30 s. **[Existant]** Le
@@ -1027,7 +1022,7 @@ Les changements d’URL et, pour Docker seulement, l’état d’alimentation so
 | `applied`, `failed`, `expired`, `unknown` | Tout événement | Inchangé : états terminaux |
 
 Le délai « reçu sans résultat → `unknown` » est de **120 s** (**[Proposition]**,
-`RECEIPT_TIMEOUT` du prototype, `cloud_api/main.py:76` sur `8e25cf3`) : il court à
+`RECEIPT_TIMEOUT` du prototype, `cloud_api/main.py:76`) : il court à
 partir de la réception et est distinct du TTL de 90 s, qui ne porte que sur l’attente
 d’un `pending`. Un résultat identique rejoué est sans effet; un résultat contradictoire
 est refusé (`command_conflict`). Une commande est identifiée par le couple (surface,
@@ -1054,7 +1049,7 @@ commandes) restent des horodatages murs qui survivent à un redémarrage.
 
 La page du lecteur est une coque locale en HTML, CSS et JavaScript vanilla, avec
 ses propres écrans d’appairage, d’attente, de connexion, d’erreur, d’expiration
-et de révocation. Le prototype (`apps/web-player/src/main.tsx` sur `8e25cf3`)
+et de révocation. Le prototype (`apps/web-player/src/main.tsx`)
 fournit les invariants et les scénarios à rejouer; son code React n’est pas
 repris.
 
@@ -1306,9 +1301,8 @@ ou d’URLs sensibles à Git.
   migrations lecteur conservent ce mécanisme ; T1.2 complète la procédure de
   restauration et son invalidation.
   La copie est dans le volume de données : elle ne protège pas d’une perte du
-  volume ; la copie hors hôte reste l’affaire de l’exploitation (mission infra).
-- **Invariant de restauration**, repris du prototype (`docs/saas/06-protocole-validation.md`
-  T25 et `docs/saas/10-preproduction.md` sur `8e25cf3`). Restaurer une sauvegarde
+  volume ; la copie hors hôte reste l’affaire de l’exploitation.
+- **Invariant de restauration**, repris du prototype. Restaurer une sauvegarde
   ressuscite les sessions lecteur révoquées depuis et fait régresser révisions et
   générations. **[Proposition]** Une restauration est suivie, avant de rouvrir le
   service, de `python3 -m display_control restore-invalidate` (sur le modèle de
@@ -1411,17 +1405,17 @@ pas une décision.
 | Q9 | Plafond absolu de la session lecteur (aucun, 180 ou 365 jours, configurable) et rotation du secret à chaque renouvellement de 24 h | Configurable, défaut à fixer; rotation oui | §6.1 |
 | Q10 | Backoff de l’agent Docker v2 : 30 s (aligné sur le web, reprise en 90 s au plus) ou 60 s (lot 2) | 30 s | §8 |
 | Q11 | Pages à connexion dans l’iframe si Safari iPad bloque les cookies tiers : limite documentée, lien à jeton, relais (lot 4b) ou plein cadre | Décider après le spike | §10.5 |
-| Q12 | Condition de recette du lot 2 avant le lot 3 (runbook : S entier, L2-D1 ou L2-D2, L2-D4) : la confirmer comme garde d’entrée de l’agent Docker v2 (plan T2.3) | Oui, pour T2.3 seulement | plan §2 |
+| Q12 | Condition de recette du lot 2 avant le lot 3 (L2-D1 ou L2-D2, L2-D4) : la confirmer comme garde d’entrée de l’agent Docker v2 (plan T2.3) | Oui, pour T2.3 seulement | plan §2 |
 | Q13 | Outil de test navigateur : le dépôt n’a aucun harnais (ni Playwright ni Selenium dans `requirements.in` ou `tests/`) et la CI est Python seule (`.github/workflows/ci.yml`); L3-A06 à A09 s’appuient sur des essais consignés | Pas d’outil, décision distincte | §11 |
 
 ### 13.4 Historique des amendements et traçabilité
 
 | Date | Fait |
 |---|---|
-| 2026-10-02 | Spec et ADR rédigés à partir de la comparaison Flask/SQLite et du prototype SaaS. |
-| 2026-10-11 | T0 et T0b produits sur la branche `feat/lot3-t0-contrat-spike`. Toutes les citations `fichier:ligne` des trois documents relues contre `beta` (`aa8aae2`) : exactes; corrections de cohérence (§5.4, §5.5, §7.1, L3-A04/A07/A09/A10). Champs et fixtures (§5.2.1, `tests/fixtures/reader/`), flux (§6.4). Suite de référence : `python -m unittest discover -s tests` sur `beta`, 359 tests, OK (87 s). Kit de spike dans `docs/spikes/t0b-safari-ipad/`. |
+| 2026-10-02 | Spec rédigée à partir de la comparaison Flask/SQLite et du prototype. |
+| 2026-10-11 | Contrat (T0) et essai jetable (T0b) produits ; corrections de cohérence (§5.4, §5.5, §7.1, L3-A04/A07/A09/A10). Champs et fixtures (§5.2.1, `tests/fixtures/reader/`), flux (§6.4). |
 | 2026-10-12 | Demandes transverses F1 à F13 du lot 7 consignées au §13.6, après R5 ; F11 distingue les fixtures T0 livrées de leur consommation JavaScript. Propositions non adoptées, aucun changement des fixtures ni du protocole de production |
-| 2026-10-13 | T0 actualisé contre `beta` à `bae5e73` : §4.1 et §12 distinguent les migrations, copies vérifiées et espaces déjà livrés par 5a du schéma lecteur et de `restore-invalidate` restant à faire. Le plan détaille les points d’extension et les changements d’hôtes/CSP de T1.1 ; aucune tranche T1+ n’est commencée ni autorisée par cette mise à jour. |
+| 2026-10-13 | T0 actualisé : §4.1 et §12 distinguent les migrations, copies vérifiées et espaces déjà livrés par 5a du schéma lecteur et de `restore-invalidate` restant à faire à cette date. |
 
 | Constats de la revue | Intégrés en |
 |---|---|
@@ -1436,7 +1430,7 @@ pas une décision.
 | I7 Safari iPad, I8 mise à jour des lecteurs | §6.1, §10.3, §10.5, L3-A08 |
 | I9 commandes, I10 critères testables | §9.1, §9.2, §11 |
 | I11 vol de cookie, I12 WebSocket | §6.1 points 5 à 8, §6.2, §6 |
-| Mineurs : tailles de frame, backoff, identifiant, journal d’accès | §5.2, §8, §4, §12 (les mineurs sur le plan et l’ADR sont traités dans ces documents) |
+| Mineurs : tailles de frame, backoff, identifiant, journal d’accès | §5.2, §8, §4, §12 |
 
 ### 13.5 Options techniques pour Q1 à Q13
 
@@ -1458,7 +1452,7 @@ marqués **[Proposition]**. Elle ne constitue pas une autorisation d’exploitat
 | Q10 | Backoff de l’agent Docker v2 : 1 à 30 s | 45 s de détection + 30 s + établissement tiennent en 90 s au plus (L3-A04, avec le minuteur de silence dédié du §5.5); avec 60 s on dépasse 105 s | Changement volontaire : le v1 plafonne à 60 s (`remote_link.py:94`). Porté par T2.3 |
 | Q11 | Pages à connexion dans l’iframe : décision reportée après le spike | Dépend du comportement des cookies tiers de Safari iPad, **[Non vérifié]** | Le spike T0b (hypothèse 3) fournit le constat. Aucune décision de produit avant |
 | Q12 | La recette du lot 2 (S entier, L2-D1 ou L2-D2, L2-D4) est la garde d’entrée de T2.3 seulement | T2.3 réutilise le canal et le chemin réseau du lot 2 (`docs/runbooks/recette-lots-1-2.md:1012-1015`) | Ne bloque ni T0b ni les tranches serveur testées en local |
-| Q13 | Aucun outil de test navigateur dans le dépôt; essais consignés | Un outil de test navigateur est une décision distincte (ADR, §6); la CI reste Python seule | L3-A06 à A09 s’appuient sur des fiches d’essai, y compris celles du spike |
+| Q13 | Aucun outil de test navigateur dans le dépôt; essais consignés | Un outil de test navigateur est une décision distincte; la CI reste Python seule | L3-A06 à A09 s’appuient sur des fiches d’essai, y compris celles du spike |
 
 Tant que cette spec n’est pas validée, ce document n’autorise aucune
 implémentation du lecteur ou changement du protocole de production.
