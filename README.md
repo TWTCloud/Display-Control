@@ -44,7 +44,7 @@ Python, fichiers web embarqués, tests et recettes Docker et Debian. Son histori
 Git commence à la bêta publique `0.8.3-beta.1`. Les exemples Compose utilisent le
 digest de la dernière image publiée, pas le code de `main`.
 
-Voir le [guide public](docs/installation.fr.md), l’exemple [.env.example](.env.example)
+Voir le [guide public](docs/installation.fr.md), la [mise à jour de l’image et des dépendances](docs/mise-a-jour-image.md), l’exemple [.env.example](.env.example)
 et le [contrat lecteur](contracts/reader-v2-tables.md).
 Ne pas enregistrer les fichiers `.env`, les données ni les identifiants réels.
 
