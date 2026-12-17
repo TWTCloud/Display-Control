@@ -11,6 +11,7 @@ from flask import Flask, g, redirect, request
 from display_control.common import DisplayError
 from display_control.relay_dashboard import RelayDashboard
 from display_control.remote import Hello
+from display_control.screens import SCREEN_CSS
 from support import FakeLink, control_names
 from test_relay_service import RelayServiceCase, announcement
 
@@ -122,6 +123,19 @@ class RelayResourceViewTests(RelayDashboardCase):
         self.assertNotIn("<bad", page)
         for char in "\x01\x7f\u061c\u200e\u202e\u2069":
             self.assertNotIn(char, page)
+
+    def test_the_definition_is_a_styled_grid_and_approval_comes_before_showing(self):
+        _, _, _, row, _ = self.approved()
+        page = self.view().html
+        self.assertIn('<dl class="resource-facts">', page)
+        self.assertRegex(SCREEN_CSS, r"\.resource-facts \{ display: grid; grid-template-columns:")
+        for name in ("resource", "resource-grant"):
+            self.assertIn(name, page)
+            self.assertIn(f".{name} {{", SCREEN_CSS)
+        self.assertLess(page.index("/assign"), page.index("/disable"))
+        self.service.disable(self.workspace, row["id"])
+        page = self.view().html
+        self.assertLess(page.index("/enable"), page.index("/assign"))
 
     def test_each_action_names_its_resource(self):
         provider, _ = self.enrolled()

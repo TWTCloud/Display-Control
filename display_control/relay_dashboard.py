@@ -293,11 +293,14 @@ class RelayDashboard:
             screen = screens.get(assignment["screen_id"])
             if screen is None:
                 continue
-            grants.append(f'<form method="post" action="{action}/unassign">{self.csrf()}'
+            grants.append(f'<form method="post" action="{action}/unassign" class="resource-grant">{self.csrf()}'
                           f'<input type="hidden" name="screen_id" value="{_escaped(screen["id"])}">'
                           f'<span>{_escaped(screen["label"])}</span> '
                           f'<button class="button" type="submit" aria-label="Retirer l’accès de {_escaped(screen["label"])} à {name}">'
                           'Retirer l’accès</button></form>')
-        return (f'<article class="display-card"><div class="panel-head"><h4>{name}</h4>'
-                f'<span class="pill {pill}">{state}</span></div>{feedback}<dl>{details}</dl>{warning}'
-                f'<div class="display-actions">{approval}{navigate}{"".join(grants)}</div></article>')
+        # Approval comes first until it is given: nothing can be shown before.
+        approve = f'<div class="display-actions">{approval}</div>'
+        controls = navigate + approve if enabled else approve + navigate
+        return (f'<article class="display-card resource"><div class="panel-head"><h4>{name}</h4>'
+                f'<span class="pill {pill}">{state}</span></div>{feedback}<dl class="resource-facts">{details}</dl>{warning}'
+                f'{controls}{"".join(grants)}</article>')
