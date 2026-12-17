@@ -113,6 +113,7 @@ a:hover { color: #e6efff; }
 .button-primary:hover { background: #c3d8fc; border-color: #c3d8fc; color: #0f1c33; }
 .button-danger { background: transparent; border-color: #7a4650; color: #f2b8bd; }
 .button-danger:hover { background: #3a222b; border-color: #a85c67; color: #ffd5d9; }
+.button:disabled { opacity: .5; cursor: not-allowed; }
 .button-wide { width: 100%; }
 .header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .header-actions form { margin: 0; }
@@ -174,6 +175,16 @@ a:hover { color: #e6efff; }
 .panel input::placeholder { color: #8e9bb0; }
 .panel input:focus-visible, .panel select:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .discovered-form input[name=code] { margin-top: 8px; font-size: max(16px, 1.1em); font-weight: 700; letter-spacing: .2em; font-variant-numeric: tabular-nums; }
+.resource { display: grid; gap: 16px; padding-top: 18px; border-top: 1px solid #2b3d57; }
+.resource h4 { margin: 0; font-size: 1.05em; font-weight: 500; }
+.resource .notice { margin: 0; }
+.resource-facts { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 8px 24px; margin: 0; font-size: max(12px, .8em); line-height: 1.45; }
+.resource-facts dt { color: var(--muted); }
+.resource-facts dd { margin: 0; overflow-wrap: anywhere; }
+.resource .display-url-form { align-items: flex-end; }
+.resource .display-url-form label { flex: 1; min-width: 0; }
+.resource select { margin-top: 6px; }
+.resource-grant { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; font-size: max(12px, .8em); }
 .empty-state { display: grid; gap: 6px; padding: 28px; border: 1px dashed #3b4f6d; border-radius: 20px; background: #0d1520; }
 .empty-state h3 { margin: 0; font-weight: 500; }
 .pair-section { align-items: start; }
@@ -272,6 +283,6 @@ body[data-low-power="true"] .pair-card { box-shadow: none; }
 @media (max-width: 700px) { .code.code-setup { font-size: 22px; white-space: normal; overflow-wrap: anywhere; } }
 @media (max-width: 700px) {
   .page-head { flex-direction: column; align-items: flex-start; }
-  .display-url-form { flex-direction: column; }
+  .display-url-form, .resource .display-url-form { flex-direction: column; align-items: stretch; }
   .panel { padding: 18px; }
 }
