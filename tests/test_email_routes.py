@@ -108,6 +108,35 @@ class EmailRouteTests(unittest.TestCase):
         self.assertEqual(self.post(client, "/join", token=token).status_code, 303)
         self.assertEqual(self.post(self.app.test_client(), "/join", token=token).status_code, 400)
 
+    def test_a_wrong_password_at_activation_keeps_the_link_and_names_both_causes(self):
+        client, _ = self.signup_request()
+        token = self.outbox.token()
+        refused = self.post(client, "/join", token=token, password="not the chosen one")
+        page = refused.get_data(as_text=True)
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("Le mot de passe ne correspond pas à l’inscription, ou le lien est invalide", page)
+        self.assertRegex(page, rf'<div hidden><label for="join-token">[^\n]*value="{token}"')
+        replayed = client.post("/join", data={"csrf": csrf_of(page), "token": token, "password": PASSWORD})
+        self.assertEqual(replayed.status_code, 303)
+        self.assertEqual(self.controller.user_count(), 1)
+
+    def test_a_malformed_token_is_never_echoed(self):
+        for path, fields in (("/join", {}), ("/recover/confirm", {"password": "short", "confirmation": ""})):
+            with self.subTest(path=path):
+                reply = self.post(self.app.test_client(), path, token='"><b>x</b>', **fields)
+                self.assertEqual(reply.status_code, 400)
+                self.assertNotIn("<b>x</b>", reply.get_data(as_text=True))
+                self.assertIn('name="token" value=""', reply.get_data(as_text=True))
+
+    def test_a_mistyped_recovery_address_is_explained_in_its_form(self):
+        reply = self.post(self.app.test_client(), "/recover", email="name@domain")
+        page = reply.get_data(as_text=True)
+        self.assertEqual(reply.status_code, 400)
+        self.assertIn("Adresse e-mail invalide.", page)
+        self.assertIn('value="name@domain"', page)
+        self.assertNotIn("Lien invalide", page)
+        self.assertEqual(self.outbox.messages, [])
+
     def test_signup_requires_configured_mail_and_a_public_origin(self):
         for options in ({"public_url": PUBLIC_URL}, {"mailer": self.outbox}):
             with self.assertRaises(ValueError):
@@ -166,6 +195,8 @@ class EmailRouteTests(unittest.TestCase):
         reply = self.post(client, "/recover/confirm", token=token, password=NEW_PASSWORD,
                           confirmation="different")
         self.assertEqual(reply.status_code, 400)
+        self.assertRegex(reply.get_data(as_text=True),
+                         rf'<div hidden><label for="recover-token">[^\n]*value="{token}"')
         self.assertEqual(self.post(client, "/recover/confirm", token=token, password=NEW_PASSWORD,
                                   confirmation=NEW_PASSWORD).status_code, 303)
 

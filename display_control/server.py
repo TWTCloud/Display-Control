@@ -7,6 +7,7 @@ import hmac
 import html
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -1087,29 +1088,39 @@ def create_server_app(controller: Controller, admin_password: str,
                 'history.replaceState(null, "", location.pathname); }')
 
     def email_token_field(field_id: str) -> str:
-        return (f'<div><label for="{field_id}">Jeton du lien reçu par e-mail</label>'
-                f'<input id="{field_id}" name="token" autocomplete="off" '
+        """A refused form keeps its token: the link's fragment has already left the address bar."""
+        sent = request.form.get("token", "")
+        token = sent if re.fullmatch(r"[A-Za-z0-9_-]{43}", sent) else ""
+        return (f'<div{" hidden" if token else ""}>'
+                f'<label for="{field_id}">Jeton du lien reçu par e-mail</label>'
+                f'<input id="{field_id}" name="token" value="{token}" autocomplete="off" '
                 'spellcheck="false" maxlength="43" required></div>')
 
     if email_accounts is not None:
+        def join_page(failure: str = "") -> str:
+            return access_page("Confirmez votre adresse", "Activation du compte",
+                               "Confirmez<br>votre adresse.",
+                               "Votre compte sera activé après cette confirmation.",
+                               form_card("Confirmer mon adresse", "Le lien est personnel "
+                                         "et utilisable une seule fois. Ressaisissez le mot de "
+                                         "passe choisi à l’inscription.", "/join",
+                                         email_token_field("join-token") +
+                                         '<div><label for="join-password">Votre mot de passe</label>'
+                                         '<input id="join-password" type="password" name="password" '
+                                         'autocomplete="current-password" required></div>',
+                                         "Activer mon compte", failure=failure,
+                                         extra='<p class="card-note"><a href="/signup">'
+                                               'Demander un nouvel e-mail</a></p>'),
+                               script=email_token_script("join-token"),
+                               show_clock=False, show_status=False)
+
         @app.route("/join", methods=["GET", "POST"])
         def join():
             if not signup_enabled:
                 raise DisplayError("not_found", 404)
             request.max_content_length = 16 * 1024
             if request.method != "POST":
-                return access_page("Confirmez votre adresse", "Activation du compte",
-                                   "Confirmez<br>votre adresse.",
-                                   "Votre compte sera activé après cette confirmation.",
-                                   form_card("Confirmer mon adresse", "Le lien est personnel "
-                                             "et utilisable une seule fois. Ressaisissez le mot de "
-                                             "passe choisi à l’inscription.", "/join",
-                                             email_token_field("join-token") +
-                                             '<div><label for="join-password">Votre mot de passe</label>'
-                                             '<input id="join-password" type="password" name="password" '
-                                             'autocomplete="current-password" required></div>', "Activer mon compte"),
-                                   script=email_token_script("join-token"),
-                                   show_clock=False, show_status=False)
+                return join_page()
             if not csrf_valid():
                 raise DisplayError("invalid_csrf", 403)
             ip = request_ip()
@@ -1119,38 +1130,45 @@ def create_server_app(controller: Controller, admin_password: str,
                                                          request.form.get("password", ""))
             except EmailTokenError:
                 limiter.record_failure(ip)
-                raise DisplayError("invalid_email_token", 400) from None
+                # One answer for both causes: it must not tell whether the link alone is valid.
+                return join_page("Le mot de passe ne correspond pas à l’inscription, ou le lien "
+                                 "est invalide ou expiré."), 400
             except EmailUnavailable:
                 raise DisplayError("email_unavailable", 503) from None
             fresh_session()
             open_session(account)
             return redirect(url_for("index"), 303)
 
+        def recover_page(failure: str = "", email: str = "") -> str:
+            fields = '<div><label for="recover-email">Adresse e-mail</label>' \
+                     '<input id="recover-email" type="email" name="email" ' \
+                     f'value="{html.escape(email, quote=True)}" ' \
+                     'autocomplete="username" maxlength="254" autofocus required></div>'
+            return access_page("Mot de passe oublié", "Récupération du compte",
+                               "Retrouvez<br>votre accès.",
+                               "Recevez un lien pour choisir un nouveau mot de passe.",
+                               form_card("Mot de passe oublié", "Saisissez votre adresse e-mail.",
+                                         "/recover", fields, "Recevoir le lien", failure=failure,
+                                         extra='<p class="card-note"><a href="/recover/confirm">'
+                                               'Saisir un jeton reçu par e-mail</a></p>'),
+                               script='if (/^#t=[A-Za-z0-9_-]{43}$/.test(location.hash)) '
+                                      '{ location.replace("/recover/confirm" + location.hash); }',
+                               show_clock=False, show_status=False)
+
         @app.route("/recover", methods=["GET", "POST"])
         def recover():
             request.max_content_length = 16 * 1024
             if request.method != "POST":
-                fields = '<div><label for="recover-email">Adresse e-mail</label>' \
-                         '<input id="recover-email" type="email" name="email" ' \
-                         'autocomplete="username" maxlength="254" autofocus required></div>'
-                return access_page("Mot de passe oublié", "Récupération du compte",
-                                   "Retrouvez<br>votre accès.",
-                                   "Recevez un lien pour choisir un nouveau mot de passe.",
-                                   form_card("Mot de passe oublié", "Saisissez votre adresse e-mail.",
-                                             "/recover", fields, "Recevoir le lien",
-                                             extra='<p class="card-note"><a href="/recover/confirm">'
-                                                   'Saisir un jeton reçu par e-mail</a></p>'),
-                                   script='if (/^#t=[A-Za-z0-9_-]{43}$/.test(location.hash)) '
-                                          '{ location.replace("/recover/confirm" + location.hash); }',
-                                   show_clock=False, show_status=False)
+                return recover_page()
             if not csrf_valid():
                 raise DisplayError("invalid_csrf", 403)
+            email = request.form.get("email", "")
             try:
-                email_accounts.request_recovery(request.form.get("email", ""), ip=request_ip())
+                email_accounts.request_recovery(email, ip=request_ip())
             except EmailRateLimited as error:
                 raise TooManyAttempts(error.retry_after) from None
             except EmailInputError:
-                raise DisplayError("invalid_email_token", 400) from None
+                return recover_page("Adresse e-mail invalide.", email), 400
             except EmailUnavailable:
                 raise DisplayError("email_unavailable", 503) from None
             return email_sent_page(), 202
