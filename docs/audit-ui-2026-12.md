@@ -230,11 +230,10 @@ Effort : **S** moins d'une demi-journée, **M** environ une journée.
 
 ## Contrainte du dépôt
 
-`scripts/public/verify_snapshot.py:28` compare `display_control/` à l'archive
-publique de la bêta, octet par octet. `packaging/public-debian/build.py:38` fige
-le même arbre. Aucune correction ci-dessus ne peut donc passer la qualification
-tant que ce contrôle n'admet pas d'écart déclaré. C'est une décision du
-propriétaire du dépôt, distincte de cet audit.
+Au commit audité, `scripts/public/verify_snapshot.py` et la recette Debian
+imposaient que `display_control/` reste identique à l'archive de la bêta : aucune
+correction ne pouvait passer la qualification. Cette contrainte a été levée le
+17 décembre 2026, quand le dépôt est devenu la ligne de développement.
 
 ## Non vérifié
 
