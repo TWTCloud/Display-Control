@@ -232,8 +232,12 @@ class SignedInPageTests(DesignTestCase):
                  DiscoveredDisplay("k2", "https://10.0.0.5:8781", "d" * 64, "HDMI-3", "cave", True)]
         client = self.signed_in(self.app(discovery=Stub(shown)))
         page = client.get("/").get_data(as_text=True)
-        for text in ("Écran connecté", "Allumé", "Éteint", "Écran détecté", "Dissociez-le"):
+        for text in ("Écran du réseau local", "Allumé", "Éteint", "Écran détecté", "Dissociez-le",
+                     "État relevé à la dernière commande"):
             self.assertIn(text, page)
+        # Nothing checks a local screen between two commands: no green "on" for it.
+        self.assertIn('<span class="pill pill-neutral"><i class="dot"></i> Allumé</span>', page)
+        self.assertNotIn('<span class="pill "><i class="dot"></i> Allumé</span>', page)
         self.check("dashboard, screens", page)
         names = control_names(page)
         self.assertEqual(sorted(set(names)), sorted(names), "each action names its own screen")
