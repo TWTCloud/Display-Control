@@ -267,7 +267,7 @@ class RelayDashboard:
                     '<button class="button button-primary" type="submit">Activer</button></form>')
         options = "".join(f'<option value="{_escaped(row["id"])}">{_escaped(row["label"])}</option>'
                           for row in eligible)
-        navigate = (f'<form method="post" action="{action}/assign" class="display-url-form form-card">{self.csrf()}'
+        navigate = (f'<form method="post" action="{action}/assign" class="display-url-form">{self.csrf()}'
                     f'<label>Afficher sur…<select name="screen_id" required>{options}</select></label>'
                     f'<button class="button" type="submit"{"" if enabled else " disabled"}>'
                     'Afficher la ressource</button></form>' if options else
