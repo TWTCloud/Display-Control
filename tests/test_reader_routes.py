@@ -338,6 +338,11 @@ class ReaderRouteTests(unittest.TestCase):
                                   data={"csrf": token, "code": second["code"], "name": "Autre"})
         self.assertEqual(limited.status_code, 403)
         self.assertIsNotNone(self.controller.reader_service.claimable(second["code"]))
+        wrong = self.admin.post("/reader/claim", base_url=ADMIN,
+                                data={"csrf": token, "code": "ABCDEFGH", "name": "Salle <web>"})
+        self.assertEqual(wrong.status_code, 403)
+        for expected in ('role="alert">Code incorrect', 'value="ABCDEFGH"', 'value="Salle &lt;web&gt;"'):
+            self.assertIn(expected, wrong.text)
 
     def test_restored_reader_can_be_reassociated_through_admin_under_the_same_quota(self):
         display, _ = self.paired()

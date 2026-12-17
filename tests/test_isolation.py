@@ -269,6 +269,8 @@ class EnrolmentTests(IsolationCase):
         unknown = self.post(self.f.b, "/remote/claim", code="ABCDEFGH")
         refused = self.post(self.f.b, "/remote/claim", code=code)
         self.assertEqual(refused.status_code, 403)
+        # The form shows the typed code again: B learns nothing it did not send.
+        unknown.set_data(unknown.get_data().replace(b"ABCDEFGH", code.encode()))
         self.assertEqual(comparable(refused), comparable(unknown))
         self.assertEqual(self.post(self.f.b, "/remote/claim/confirm", code=code).status_code,
                          403)
