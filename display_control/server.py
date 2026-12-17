@@ -1430,10 +1430,10 @@ Une adresse e-mail et un mot de passe d’au moins {MIN_EMAIL_MODE_PASSWORD} car
                          'Ils ne seront affichés qu’une fois.</p><ul class="recovery-codes">' + ''.join(
                              f'<li><code class="recovery-code">{html.escape(code)}</code></li>' for code in codes)
                          + '</ul>') if codes else (
-                             '<p class="notice" role="status">Ces codes ne sont plus affichables. '
+                             '<p class="notice notice-warning" role="status">Ces codes ne sont plus affichables. '
                              'Générez une nouvelle liste si vous ne les avez pas conservés.</p>')
             remaining = account_security.remaining(user["id"])
-            warning = (f'<p class="notice" role="status">{remaining} codes de secours restants. '
+            warning = (f'<p class="notice notice-warning" role="status">{remaining} codes de secours restants. '
                        'Générez une nouvelle liste avant de les épuiser.</p>' if remaining <= 2 else
                        f'<p class="card-note">{remaining} codes de secours disponibles.</p>')
             return f'''<section class="pair-card form-card" aria-labelledby="recovery-title">
@@ -1670,11 +1670,11 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
         rows = controller.rows(g.workspace_id)
         relay_view = relay_dashboard.view(g.workspace_id, rows)
         quota = entitlements.snapshot(g.workspace_id)
-        quota_notice = ""
+        quota_notice, limit_note = "", ""
         quota_caption = ""
         count = f"{len(rows)} écran{'s' if len(rows) != 1 else ''}"
         if quota.code:
-            quota_notice = ('<p class="notice" role="status">La limite d’écrans est '
+            quota_notice = ('<p class="notice notice-warning" role="status">La limite d’écrans est '
                             'momentanément indisponible. Vous pouvez continuer à gérer vos '
                             'écrans actuels ; réessayez les ajouts plus tard.</p>')
         elif quota.used is not None:
@@ -1684,16 +1684,18 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
             quota_caption = (f'<p class="muted">Écrans distants : {usage}. '
                              'Les écrans du réseau local ne sont pas comptés dans cette limite.</p>')
             if quota.limit is not None and quota.used >= quota.limit:
-                quota_notice = ('<p class="notice" role="status">Vous avez atteint votre '
+                quota_notice = ('<p class="notice notice-warning" role="status">Vous avez atteint votre '
                                 'limite d’écrans. Un nouvel écran serait refusé. Vous pouvez '
                                 'encore remplacer un écran existant.</p>')
+                limit_note = ('<p class="card-note"><strong>Limite d’écrans atteinte :</strong> '
+                              'seul le remplacement d’un écran sera accepté.</p>')
             if quota.state == "grace":
-                quota_notice = ('<p class="notice" role="status">Votre abonnement est arrivé à '
+                quota_notice = ('<p class="notice notice-warning" role="status">Votre abonnement est arrivé à '
                                 'échéance. Pendant la période de grâce, votre limite actuelle '
                                 'reste disponible. Contactez votre exploitant pour le renouveler.</p>'
                                 + quota_notice)
             elif quota.state == "lapsed":
-                quota_notice = ('<p class="notice" role="status">Votre abonnement est terminé. '
+                quota_notice = ('<p class="notice notice-warning" role="status">Votre abonnement est terminé. '
                                 'La limite par défaut s’applique aux nouveaux écrans. '
                                 'Vos écrans déjà appairés continuent de fonctionner.</p>' + quota_notice)
         cards = []
@@ -1716,7 +1718,7 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
                 link_state = RENDER_LABELS.get(render, RENDER_LABELS["unknown"])
                 status_line = f'<p class="muted" role="status">{link_state}</p>'
                 if row["restore_pending"]:
-                    status_line = ('<p class="notice" role="status">À réassocier après restauration. '
+                    status_line = ('<p class="notice notice-warning" role="status">À réassocier après restauration. '
                                    f'<a href="/claim?replace={ident}">Réassocier ce lecteur</a></p>')
             elif row["transport"] == "remote":
                 online = remote_hub.online(row["id"])
@@ -1827,12 +1829,12 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
                         'Vérifiez-le avant de continuer.</p>' if claim else '')
         remote_section = f"""<section id="remote" class="pair-layout pair-section" aria-labelledby="remote-title">
 <div class="instructions"><p class="eyebrow">Écran hors réseau</p><h2 class="section-title" id="remote-title">Ajouter un écran distant</h2>
-<p class="intro">L’écran se connecte lui-même au contrôleur : aucun port n’est à ouvrir chez vous ni chez lui.</p>{quota_notice}
+<p class="intro">L’écran se connecte lui-même au contrôleur : aucun port n’est à ouvrir chez vous ni chez lui.</p>
 <ol class="steps"><li><div><strong>Lancez l’agent sur la machine de l’écran</strong>Avec l’adresse du contrôleur ; sans jeton, un code s’affiche sur l’écran.</div></li>
 <li><div><strong>Saisissez le code affiché</strong>Vous pouvez aussi scanner le QR code de l’écran.</div></li></ol></div>
 <div class="pair-card form-card"><h3 class="card-title">Code de l’écran</h3>
 <p class="card-note">Le code de huit caractères est affiché sur l’écran. Il expire après dix minutes.</p>
-{claim_notice}<form method="post" action="/remote/claim">{csrf()}
+{limit_note}{claim_notice}<form method="post" action="/remote/claim">{csrf()}
 <div><label for="claim-code">Code de l’écran</label><input id="claim-code" name="code" value='{html.escape(claim, quote=True)}' autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD EFGH" required></div>
 <button class="button button-primary" type="submit">Continuer <span aria-hidden="true">→</span></button></form>
 <form method="post" action="/remote/tokens">{csrf()}
@@ -1840,7 +1842,7 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
 <button class="button" type="submit">Générer un jeton d’enrôlement</button></form></div></section>""" if simple_websocket is not None else ""
         screen_section = f"""<section aria-label="Écrans appairés"><div class="section-head"><h2>Écrans appairés</h2>
 <p class="muted">{count}</p></div>
-{quota_caption}
+{quota_caption}{quota_notice}
 <div class="display-list">{displays}</div></section>"""
         if claim:
             content = remote_section + screen_section

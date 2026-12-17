@@ -95,10 +95,10 @@ class RelayResourceViewTests(RelayDashboardCase):
 
     def test_changed_definition_needs_fresh_approval_and_old_digest_is_rejected(self):
         provider, entry, row = self.announced()
-        self.assertIn("À approuver", self.view().html)
+        self.assertIn('<span class="pill pill-neutral">À approuver</span>', self.view().html)
         self.post(row, "enable", digest=entry["digest"])
         self.service.announce(provider, [announcement(paths=["/d"])])
-        self.assertIn("Définition modifiée", self.view().html)
+        self.assertIn('<span class="pill pill-off">Définition modifiée</span>', self.view().html)
         stale = self.post(row, "enable", digest=entry["digest"])
         self.assertEqual(stale.status_code, 409)
         self.assertEqual(self.row()["enabled"], 0)
@@ -137,7 +137,7 @@ class RelayResourceViewTests(RelayDashboardCase):
         provider, _, _ = self.announced(networks=["192.168.1.0/24", "fd00::/8"])
         self.assertNotIn("Réseaux élargis", self.view().html)
         self.service.announce(provider, [announcement(networks=["128.0.0.0/1"])])
-        self.assertIn("Réseaux élargis", self.view().html)
+        self.assertIn('<p class="notice notice-warning" role="status">Réseaux élargis', self.view().html)
 
     def test_offline_provider_and_reconnected_provider_without_relay_have_distinct_states(self):
         provider, tokens = self.enrolled()

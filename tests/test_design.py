@@ -8,6 +8,7 @@ from pathlib import Path
 from display_control import totp
 from display_control.common import ensure_certificate
 from display_control.discovery import DiscoveredDisplay
+from display_control.entitlements import WorkspaceLimits
 from display_control.screens import BRAND_MARK
 from display_control.security import AttemptLimiter
 from display_control.server import Controller, create_server_app
@@ -246,6 +247,18 @@ class SignedInPageTests(DesignTestCase):
                      "Afficher la page sur screen-1 · HDMI-1",
                      "Appairer cet écran : salon · HDMI-2", "Code affiché sur l’écran salon · HDMI-2"):
             self.assertIn(name, names)
+
+    def test_a_reached_limit_warns_next_to_the_screens_and_in_the_form(self):
+        with self.controller._db() as db:
+            db.execute("INSERT INTO displays (id, agent_url, agent_fingerprint, display_id, label, ticket, "
+                       "state, transport, workspace_id) VALUES ('r', '', '', 'DP-1', 'hall', 't', 'paired', "
+                       "'remote', ?)", (self.controller.origin_workspace(),))
+        limits = WorkspaceLimits(self.controller.db_path, 1, clock=self.controller.clock)
+        page = self.signed_in(self.app(entitlements=limits)).get("/").get_data(as_text=True)
+        warning = page.index('<p class="notice notice-warning" role="status">Vous avez atteint votre limite')
+        self.assertLess(warning, page.index('<div class="display-list">'))
+        self.assertGreater(page.index("Limite d’écrans atteinte :"), page.index('id="remote-title"'))
+        self.assertNotIn('<p class="notice" role="status">Vous avez atteint', page)
 
     def test_dashboard_when_opened_from_a_pairing_qr_code(self):
         client = self.signed_in(self.app())
