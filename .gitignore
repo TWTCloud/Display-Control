@@ -12,3 +12,7 @@ __pycache__/
 !/ansible/host_vars/*.example
 /ansible/group_vars/*
 !/ansible/group_vars/*.example
+*.sqlite3
+*.pem
+*.key
+/display_control/build_version.txt

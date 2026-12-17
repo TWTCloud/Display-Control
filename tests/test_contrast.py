@@ -42,6 +42,8 @@ class ContrastTests(unittest.TestCase):
         white_input, dark_input = ".form-card input:not([type=hidden])", ".panel input:not([type=hidden])"
         for name, colour, background, minimum in (
                 ("notice text and links", declared(".notice", "color"), declared(".notice", "background"), TEXT),
+                ("warning text and links", declared(".notice-warning", "color"),
+                 declared(".notice-warning", "background"), TEXT),
                 ("label in a dark panel", declared(":root", "--muted"), DARK_PANEL, TEXT),
                 ("label in the white card", declared(".form-card label", "color"), WHITE_CARD, TEXT),
                 ("example in the white card", declared(white_input + "::placeholder", "color"),

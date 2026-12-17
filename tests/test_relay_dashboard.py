@@ -6,11 +6,12 @@ import uuid
 from dataclasses import replace
 from unittest.mock import patch
 
-from flask import Flask, g, request
+from flask import Flask, g, redirect, request
 
 from display_control.common import DisplayError
 from display_control.relay_dashboard import RelayDashboard
 from display_control.remote import Hello
+from display_control.screens import SCREEN_CSS
 from support import FakeLink, control_names
 from test_relay_service import RelayServiceCase, announcement
 
@@ -32,7 +33,7 @@ class RelayDashboardCase(RelayServiceCase):
 
         self.dashboard = RelayDashboard(
             self.controller, check_admin,
-            lambda: '<input type="hidden" name="csrf" value="synthetic-csrf">')
+            lambda: '<input type="hidden" name="csrf" value="synthetic-csrf">', self.done)
         self.dashboard.register(self.app)
 
         @self.app.get("/")
@@ -44,6 +45,10 @@ class RelayDashboardCase(RelayServiceCase):
             return exc.code, exc.status
 
         self.client = self.app.test_client()
+
+    def done(self, place, text, *, queued=False, status=302):
+        self.feedback = (place, text, queued)
+        return redirect("/", status)
 
     def view(self):
         return self.dashboard.view(self.workspace, self.controller.rows(self.workspace))
@@ -95,10 +100,10 @@ class RelayResourceViewTests(RelayDashboardCase):
 
     def test_changed_definition_needs_fresh_approval_and_old_digest_is_rejected(self):
         provider, entry, row = self.announced()
-        self.assertIn("À approuver", self.view().html)
+        self.assertIn('<span class="pill pill-neutral">À approuver</span>', self.view().html)
         self.post(row, "enable", digest=entry["digest"])
         self.service.announce(provider, [announcement(paths=["/d"])])
-        self.assertIn("Définition modifiée", self.view().html)
+        self.assertIn('<span class="pill pill-off">Définition modifiée</span>', self.view().html)
         stale = self.post(row, "enable", digest=entry["digest"])
         self.assertEqual(stale.status_code, 409)
         self.assertEqual(self.row()["enabled"], 0)
@@ -119,6 +124,19 @@ class RelayResourceViewTests(RelayDashboardCase):
         for char in "\x01\x7f\u061c\u200e\u202e\u2069":
             self.assertNotIn(char, page)
 
+    def test_the_definition_is_a_styled_grid_and_approval_comes_before_showing(self):
+        _, _, _, row, _ = self.approved()
+        page = self.view().html
+        self.assertIn('<dl class="resource-facts">', page)
+        self.assertRegex(SCREEN_CSS, r"\.resource-facts \{ display: grid; grid-template-columns:")
+        for name in ("resource", "resource-grant"):
+            self.assertIn(name, page)
+            self.assertIn(f".{name} {{", SCREEN_CSS)
+        self.assertLess(page.index("/assign"), page.index("/disable"))
+        self.service.disable(self.workspace, row["id"])
+        page = self.view().html
+        self.assertLess(page.index("/enable"), page.index("/assign"))
+
     def test_each_action_names_its_resource(self):
         provider, _ = self.enrolled()
         self.service.announce(provider, [announcement("first", label="Accueil <b>"),
@@ -137,7 +155,7 @@ class RelayResourceViewTests(RelayDashboardCase):
         provider, _, _ = self.announced(networks=["192.168.1.0/24", "fd00::/8"])
         self.assertNotIn("Réseaux élargis", self.view().html)
         self.service.announce(provider, [announcement(networks=["128.0.0.0/1"])])
-        self.assertIn("Réseaux élargis", self.view().html)
+        self.assertIn('<p class="notice notice-warning" role="status">Réseaux élargis', self.view().html)
 
     def test_offline_provider_and_reconnected_provider_without_relay_have_distinct_states(self):
         provider, tokens = self.enrolled()
@@ -227,6 +245,8 @@ class RelayActionTests(RelayDashboardCase):
         enabled = self.post(row, "enable", digest=entry["digest"], workspace_id="dashboard-other")
         self.assertEqual(enabled.status_code, 303)
         self.assertEqual(enabled.headers["Location"], "/")
+        label = self.row()["definition"]["label"]
+        self.assertEqual(self.feedback, (f'relay:{row["id"]}', f"La ressource « {label} » est activée.", False))
         self.assertEqual(self.row()["enabled"], 1)
         self.workspace = "dashboard-other"
         for key in (row["id"], str(uuid.uuid4())):
@@ -263,6 +283,10 @@ class RelayActionTests(RelayDashboardCase):
         revision = self.controller.row(self.workspace, screen)["revision"]
         self.assertEqual(self.post(row, "assign", screen_id=screen).status_code, 303)
         self.assertGreater(self.controller.row(self.workspace, screen)["revision"], revision)
+        _, text, queued = self.feedback
+        self.assertIn("est envoyée à « ", text)
+        self.assertNotIn("_relay/enter", text)
+        self.assertTrue(queued)
 
     def test_v1_remote_consumer_can_navigate_without_a_v2_capability_list(self):
         _, _, row = self.announced()

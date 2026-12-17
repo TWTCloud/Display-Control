@@ -57,6 +57,10 @@ docker compose --env-file .env -f compose/compose.yaml up -d
 
 Le contrôleur seul n’affiche pas automatiquement du contenu sur un écran. L’appairage, le rendu graphique et les périphériques doivent être qualifiés sur la machine d’affichage. La recette Linux du contrôleur ne vaut pas essai d’un écran physique, d’ARM, de Windows ou de macOS.
 
+## Et ensuite
+
+Le [guide d’exploitation](exploitation.md) décrit l’appairage, les écrans hors du réseau local, les comptes, l’accès depuis Internet, MQTT, la restauration et les commandes.
+
 ## Sources et licences
 
 [Dépôt public](https://github.com/TWTCloud/Display-Control) · [Sources historiques](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1).

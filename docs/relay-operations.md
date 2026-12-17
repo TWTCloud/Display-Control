@@ -1,30 +1,13 @@
 # Exploiter le relais HTTP expérimental
 
-État au 25 octobre 2026 : T3–T9 sont proposés dans les branches de reprise,
-non fusionnés. Les scénarios socket T9, matrice de repli et cas mixte LAN/distant
-compris, passent sur ci-runner avec la suite entière et le build
-(qualification séparée). Ce guide prépare T10 ; il ne prouve aucun
-déploiement, domaine, certificat ou passage de recette publique. T11 et le
-cadrage dans le lecteur web (4b) restent ouverts.
-
-## Où exécuter quoi
-
-| Environnement | Usage |
-|---|---|
-| GitHub / `ci-runner` | Source, tests, builds et image publiée par le workflow |
-| Mac | Édition et revue ; aucun serveur, conteneur, volume ou image du projet |
-| Dokploy | Présentation d'une image déjà construite par CI, sans build ni test ; VM jetable |
-| Hôte agent d'écran | Configuration privée `relay.json` et accès aux cibles de son LAN |
-
-Ne pas reprendre les anciennes commandes de recette locale des comptes rendus
-historiques. Une installation Dokploy ne doit pas devenir l'unique copie de
-code, configuration utile ou donnée métier. Une page d'aperçu se reconstruit
-depuis GitHub ; aucune copie de précaution sur le Mac.
+Le relais est livré dans le code et couvert par les tests automatiques. **Aucune
+recette publique n'a été faite** : ni domaine, ni certificat, ni proxy réel. L'affichage
+d'une ressource relayée dans le lecteur web n'est pas livré. Le contrat technique est
+dans la [spec du lot 4](specs/lot-4-relais.md).
 
 ## Contrôleur et origines
 
-Le relais est désactivé par défaut. Pour une future instance de présentation,
-le contrôleur utilise `DISPLAY_RELAY_DOMAIN` (domaine ASCII sans schéma, port ou
+Le relais est désactivé par défaut. Pour l'activer, le contrôleur utilise `DISPLAY_RELAY_DOMAIN` (domaine ASCII sans schéma, port ou
 chemin) et `DISPLAY_RELAY_PORT` (8784 par défaut). Le domaine doit exclure les
 hôtes du contrôleur et du lecteur, y compris leurs sous-domaines. Préférer un
 domaine enregistrable distinct de l'administration. Exemples illustratifs :
@@ -78,8 +61,7 @@ pour ces correspondances ; l'en-tête d'état peut alors être `DYNAMIC`.
 
 Lors de la recette externe, vérifier les headers réellement reçus et deux
 sessions distinctes ; une réponse servie depuis un cache partagé invalide la
-recette. Ce contrôle est à faire dans le workflow de recette sur ci-runner,
-pas par un nouveau serveur local ou un test exécuté sur Dokploy.
+recette.
 
 ## Catalogue privé de l'agent
 
@@ -154,17 +136,17 @@ Désactiver la ressource ou retirer l'accès invalide aussi les flux en cours.
 Le contrôleur ne contacte jamais lui-même la cible LAN. Une navigation envoyée
 ou un accusé d'application ne prouve pas le rendu à l'écran.
 
-## Public Suffix List et limite SaaS
+## Public Suffix List et service ouvert
 
 Un hôte distinct par ressource ne suffit pas à isoler les cookies JavaScript
 entre sous-domaines frères. La spec prévoit l'inscription du domaine relais
-SaaS à la section PRIVATE de la Public Suffix List, en complément des contrôles
+d'un service ouvert à la section PRIVATE de la Public Suffix List, en complément des contrôles
 Origin/Fetch et des cookies `__Host-`. Aucune inscription ni propagation n'est
 réalisée ou démontrée par ce dépôt.
 
 La demande doit venir du propriétaire du domaine. La PSL indique qu'elle
 refuse généralement les petits projets expérimentaux ou entrées temporaires :
-ne pas présenter son acceptation comme automatique. Le lancement SaaS multi
+ne pas présenter son acceptation comme automatique. L'ouverture à plusieurs
 locataires attend une décision d'isolation et une preuve dans les navigateurs
 cibles. [Procédure officielle PSL](https://publicsuffix.org/submit/).
 

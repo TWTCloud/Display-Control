@@ -15,7 +15,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import quote, unquote, urlsplit
 
-from flask import g, redirect, request, url_for
+from flask import g, request
 
 from .common import DisplayError
 from .relay_front import validate_relay_domain
@@ -101,10 +101,11 @@ class RelayDashboardView:
 
 
 class RelayDashboard:
-    def __init__(self, controller, check_admin, csrf):
+    def __init__(self, controller, check_admin, csrf, done):
         self.controller = controller
         self.check_admin = check_admin
         self.csrf = csrf
+        self.done = done
 
     def _runtime(self):
         hub = self.controller.remote
@@ -128,14 +129,14 @@ class RelayDashboard:
             self.check_admin()
             _, service, _ = self._required()
             service.enable(g.workspace_id, resource_key, request.form.get("digest", ""))
-            return redirect(url_for("index"), 303)
+            return self._done(resource_key, f"{self._name(service, resource_key)} est activée.")
 
         @app.post("/relay/<resource_key>/disable", endpoint="relay_disable")
         def disable(resource_key):
             self.check_admin()
             _, service, _ = self._required()
             service.disable(g.workspace_id, resource_key)
-            return redirect(url_for("index"), 303)
+            return self._done(resource_key, f"{self._name(service, resource_key)} est désactivée.")
 
         @app.post("/relay/<resource_key>/assign", endpoint="relay_assign")
         def assign(resource_key):
@@ -168,7 +169,8 @@ class RelayDashboard:
                     except Exception:
                         raise DisplayError("relay_navigation_failed", 503) from None
                     raise DisplayError("relay_navigation_failed", 503) from None
-            return redirect(url_for("index"), 303)
+                return self._done(resource_key, f"{self._name(service, resource_key)} est envoyée à "
+                                  f"« {_clean(screen['label'])} ».", queued=not hub.online(screen_id))
 
         @app.post("/relay/<resource_key>/unassign", endpoint="relay_unassign")
         def unassign(resource_key):
@@ -176,9 +178,18 @@ class RelayDashboard:
             hub, service, _ = self._required()
             with hub.lock:
                 screen_id = request.form.get("screen_id", "")
-                self._screen(g.workspace_id, screen_id)
+                screen = self._screen(g.workspace_id, screen_id)
                 service.unassign(g.workspace_id, resource_key, screen_id)
-            return redirect(url_for("index"), 303)
+            return self._done(resource_key, f"{self._name(service, resource_key)} n’est plus accessible "
+                              f"depuis « {_clean(screen['label'])} ».")
+
+    def _name(self, service, resource_key):
+        label = next((_clean(row["definition"]["label"]) for row in service.resources(g.workspace_id)
+                      if row["id"] == resource_key), "")
+        return f"La ressource « {label} »"
+
+    def _done(self, resource_key, text, *, queued=False):
+        return self.done(f"relay:{resource_key}", text, queued=queued, status=303)
 
     def _screen(self, workspace, screen_id):
         screen = next((row for row in self.controller.rows(workspace)
@@ -201,7 +212,7 @@ class RelayDashboard:
                 states[owner] = "offline" if not online else "ready" if capable else "unsupported"
         return states
 
-    def view(self, workspace_id, rows):
+    def view(self, workspace_id, rows, feedback_at=lambda place: ""):
         runtime = self._runtime()
         if runtime is None:
             return RelayDashboardView()
@@ -225,7 +236,8 @@ class RelayDashboard:
                            f'<span class="eyebrow">Agent distant</span><h3>{owner_name}</h3>'
                            f'</div></div><p class="muted" role="status">{status}</p>')
             for resource in entries:
-                content.append(self._resource_html(resource, eligible, assignments, screens))
+                content.append(self._resource_html(
+                    resource, eligible, assignments, screens, feedback_at(f"relay:{resource['id']}")))
             content.append("</div>")
         if not resources:
             content.append('<p class="muted">Aucune ressource annoncée. Pour partager une ressource, '
@@ -236,7 +248,7 @@ class RelayDashboard:
                    + "".join(content) + "</section>")
         return RelayDashboardView(section, labels)
 
-    def _resource_html(self, resource, eligible, assignments, screens):
+    def _resource_html(self, resource, eligible, assignments, screens, feedback):
         definition = resource["definition"]
         resource_key = resource["id"]
         action = "/relay/" + quote(_clean(resource_key), safe="")
@@ -244,7 +256,8 @@ class RelayDashboard:
         changed = bool(resource["approved_digest"]) and resource["approved_digest"] != digest
         enabled = bool(resource["enabled"]) and resource["approved_digest"] == digest
         name = _escaped(definition["label"])
-        state = "Activée" if enabled else "Définition modifiée" if changed else "À approuver"
+        state, pill = (("Activée", "") if enabled else ("Définition modifiée", "pill-off") if changed
+                       else ("À approuver", "pill-neutral"))
         fields = (("Identifiant", _escaped(resource["resource_id"])),
                   ("Schéma", _escaped(definition["scheme"])),
                   ("Hôte", _escaped(definition["host"])),
@@ -257,7 +270,7 @@ class RelayDashboard:
         networks = _values(definition["networks"]) or [str(network) for network in DEFAULT_NETWORKS]
         details = "".join(f"<dt>{title}</dt><dd>{value}</dd>" for title, value in fields)
         details += f'<dt>Réseaux autorisés</dt><dd>{_list(networks)}</dd>'
-        warning = ('<p class="notice" role="status">Réseaux élargis : cette ressource autorise '
+        warning = ('<p class="notice notice-warning" role="status">Réseaux élargis : cette ressource autorise '
                    'des réseaux en dehors des plages privées habituelles.</p>'
                    if _broader_networks(networks) else "")
         approval = (f'<form method="post" action="{action}/disable">{self.csrf()}'
@@ -280,11 +293,14 @@ class RelayDashboard:
             screen = screens.get(assignment["screen_id"])
             if screen is None:
                 continue
-            grants.append(f'<form method="post" action="{action}/unassign">{self.csrf()}'
+            grants.append(f'<form method="post" action="{action}/unassign" class="resource-grant">{self.csrf()}'
                           f'<input type="hidden" name="screen_id" value="{_escaped(screen["id"])}">'
                           f'<span>{_escaped(screen["label"])}</span> '
                           f'<button class="button" type="submit" aria-label="Retirer l’accès de {_escaped(screen["label"])} à {name}">'
                           'Retirer l’accès</button></form>')
-        return (f'<article class="display-card"><div class="panel-head"><h4>{name}</h4>'
-                f'<span class="pill">{state}</span></div><dl>{details}</dl>{warning}'
-                f'<div class="display-actions">{approval}{navigate}{"".join(grants)}</div></article>')
+        # Approval comes first until it is given: nothing can be shown before.
+        approve = f'<div class="display-actions">{approval}</div>'
+        controls = navigate + approve if enabled else approve + navigate
+        return (f'<article class="display-card resource"><div class="panel-head"><h4>{name}</h4>'
+                f'<span class="pill {pill}">{state}</span></div>{feedback}<dl class="resource-facts">{details}</dl>{warning}'
+                f'{controls}{"".join(grants)}</article>')

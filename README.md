@@ -21,7 +21,7 @@ docker compose -f compose/controller.yaml pull
 docker compose -f compose/controller.yaml up -d
 ```
 
-Ouvrir **https://127.0.0.1:8780/setup** sur l’hôte Linux. Le [guide d’installation](docs/installation.fr.md) explique le certificat auto-signé, le code privé du premier compte, les données persistantes et l’agent d’affichage X11. L’exemple démarre uniquement le contrôleur, accessible sur la boucle locale.
+Ouvrir **https://127.0.0.1:8780/setup** sur l’hôte Linux. Le [guide d’installation](docs/installation.fr.md) explique le certificat auto-signé, le code privé du premier compte, les données persistantes et l’agent d’affichage X11. Le [guide d’exploitation](docs/exploitation.md) couvre ensuite l’appairage, l’accès distant, les comptes, MQTT, la restauration et les commandes. L’exemple démarre uniquement le contrôleur, accessible sur la boucle locale.
 
 L’image contient l’application Python, son interface web et l’agent dans Debian 13. Cette installation Docker n’installe pas de paquet APT ni de service natif sur l’hôte.
 
@@ -44,9 +44,10 @@ Python, fichiers web embarqués, tests et recettes Docker et Debian. Son histori
 Git commence à la bêta publique `0.8.3-beta.1`. Les exemples Compose utilisent le
 digest de la dernière image publiée, pas le code de `main`.
 
-Voir le [guide public](docs/installation.fr.md), l’exemple [.env.example](.env.example)
+Voir le [guide public](docs/installation.fr.md), la [mise à jour de l’image et des dépendances](docs/mise-a-jour-image.md), l’exemple [.env.example](.env.example)
 et le [contrat lecteur](contracts/reader-v2-tables.md).
 Ne pas enregistrer les fichiers `.env`, les données ni les identifiants réels.
+Avant de proposer un changement, lire [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Dans un environnement Python 3.13 jetable :
 

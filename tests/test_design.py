@@ -8,6 +8,7 @@ from pathlib import Path
 from display_control import totp
 from display_control.common import ensure_certificate
 from display_control.discovery import DiscoveredDisplay
+from display_control.entitlements import WorkspaceLimits
 from display_control.screens import BRAND_MARK
 from display_control.security import AttemptLimiter
 from display_control.server import Controller, create_server_app
@@ -86,7 +87,7 @@ class DesignTestCase(unittest.TestCase):
         with self.subTest(page=name):
             self.assertNotIn("▣", page)
             self.assertEqual(page.count(BRAND_MARK), 1, "the product logo, once")
-            self.assertRegex(page, r'<header( class="no-clock")?><div class="brand">')
+            self.assertRegex(page, r'<header( class="(no-clock|with-nav|no-clock with-nav)")?><div class="brand">')
             self.assertEqual(len(re.findall(r"<script\b", page)), 1)
             self.assertRegex(page, r'<script nonce="[A-Za-z0-9_-]+">')
             self.assertNotIn("controller.css", page)
@@ -247,6 +248,18 @@ class SignedInPageTests(DesignTestCase):
                      "Appairer cet écran : salon · HDMI-2", "Code affiché sur l’écran salon · HDMI-2"):
             self.assertIn(name, names)
 
+    def test_a_reached_limit_warns_next_to_the_screens_and_in_the_form(self):
+        with self.controller._db() as db:
+            db.execute("INSERT INTO displays (id, agent_url, agent_fingerprint, display_id, label, ticket, "
+                       "state, transport, workspace_id) VALUES ('r', '', '', 'DP-1', 'hall', 't', 'paired', "
+                       "'remote', ?)", (self.controller.origin_workspace(),))
+        limits = WorkspaceLimits(self.controller.db_path, 1, clock=self.controller.clock)
+        page = self.signed_in(self.app(entitlements=limits)).get("/").get_data(as_text=True)
+        warning = page.index('<p class="notice notice-warning" role="status">Vous avez atteint votre limite')
+        self.assertLess(warning, page.index('<div class="display-list">'))
+        self.assertGreater(page.index("Limite d’écrans atteinte :"), page.index('id="remote-title"'))
+        self.assertNotIn('<p class="notice" role="status">Vous avez atteint', page)
+
     def test_dashboard_when_opened_from_a_pairing_qr_code(self):
         client = self.signed_in(self.app())
         query = ("/?pair=123456&agent_url=https://10.0.0.2:8781&display_id=HDMI-1"
@@ -256,11 +269,16 @@ class SignedInPageTests(DesignTestCase):
         self.assertIn("Dernière étape", page)
         self.check("dashboard, pairing prefilled", page)
 
-    def test_navigation_lives_in_the_footer(self):
-        page = self.signed_in(self.app()).get("/").get_data(as_text=True)
-        footer = page[page.index("<footer>"):]
-        for expected in ('href="/account"', 'action="/logout"', "Déconnexion"):
-            self.assertIn(expected, footer)
+    def test_navigation_lives_in_the_header_of_the_signed_in_pages(self):
+        client = self.signed_in(self.app())
+        for path in ("/", "/account"):
+            with self.subTest(path=path):
+                page = client.get(path).get_data(as_text=True)
+                header = page[page.index("<header"):page.index("</header>")]
+                for expected in ('href="/account"', 'action="/logout"', "Déconnexion"):
+                    self.assertIn(expected, header)
+                    self.assertNotIn(expected, page[page.index("</main>"):])
+        self.assertNotIn("header-actions\"", self.app().test_client().get("/login").get_data(as_text=True))
 
 
 if __name__ == "__main__":

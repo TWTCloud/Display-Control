@@ -19,7 +19,7 @@ une machine de test.
 - Contrôleur seul (`server`) : installe un service systemd.
 
 Il ne règle ni l’accès depuis Internet, ni les e-mails, ni les écrans hors du réseau
-local. Voir le [guide d’installation](../docs/installation.fr.md).
+local. Voir le [guide d’exploitation](../docs/exploitation.md).
 
 ## Préparer
 
