@@ -244,7 +244,8 @@ class RelayDashboard:
         changed = bool(resource["approved_digest"]) and resource["approved_digest"] != digest
         enabled = bool(resource["enabled"]) and resource["approved_digest"] == digest
         name = _escaped(definition["label"])
-        state = "Activée" if enabled else "Définition modifiée" if changed else "À approuver"
+        state, pill = (("Activée", "") if enabled else ("Définition modifiée", "pill-off") if changed
+                       else ("À approuver", "pill-neutral"))
         fields = (("Identifiant", _escaped(resource["resource_id"])),
                   ("Schéma", _escaped(definition["scheme"])),
                   ("Hôte", _escaped(definition["host"])),
@@ -257,7 +258,7 @@ class RelayDashboard:
         networks = _values(definition["networks"]) or [str(network) for network in DEFAULT_NETWORKS]
         details = "".join(f"<dt>{title}</dt><dd>{value}</dd>" for title, value in fields)
         details += f'<dt>Réseaux autorisés</dt><dd>{_list(networks)}</dd>'
-        warning = ('<p class="notice" role="status">Réseaux élargis : cette ressource autorise '
+        warning = ('<p class="notice notice-warning" role="status">Réseaux élargis : cette ressource autorise '
                    'des réseaux en dehors des plages privées habituelles.</p>'
                    if _broader_networks(networks) else "")
         approval = (f'<form method="post" action="{action}/disable">{self.csrf()}'
@@ -286,5 +287,5 @@ class RelayDashboard:
                           f'<button class="button" type="submit" aria-label="Retirer l’accès de {_escaped(screen["label"])} à {name}">'
                           'Retirer l’accès</button></form>')
         return (f'<article class="display-card"><div class="panel-head"><h4>{name}</h4>'
-                f'<span class="pill">{state}</span></div><dl>{details}</dl>{warning}'
+                f'<span class="pill {pill}">{state}</span></div><dl>{details}</dl>{warning}'
                 f'<div class="display-actions">{approval}{navigate}{"".join(grants)}</div></article>')
