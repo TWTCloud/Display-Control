@@ -1722,6 +1722,8 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
                 online = remote_hub.online(row["id"])
                 eyebrow, origin, refresh_state = "Écran distant", "distant", ("" if online else " disabled")
                 if not online:
+                    # The stored power is only the last one requested: being offline comes first.
+                    power_pill, power_text = "pill-off", "Hors ligne"
                     since = elapsed(controller.clock() - (row["last_seen"] or 0))
                     link_state = f"Hors ligne depuis {since}"
                 elif row["revision"] and remote_hub.applied(g.workspace_id, row["id"]) < row["revision"]:
@@ -1743,8 +1745,12 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
                     }.get(latest_refresh["status"], "Résultat du rafraîchissement inconnu.")
                     status_line += f'<p class="muted" role="status">{refresh_result}</p>'
             else:
-                eyebrow, origin = "Écran connecté", html.escape(row["agent_url"])
-                refresh_state, status_line = "", ""
+                eyebrow, origin = "Écran du réseau local", html.escape(row["agent_url"])
+                if power != "off":
+                    power_pill = "pill-neutral"
+                refresh_state = ""
+                status_line = ('<p class="muted">État relevé à la dernière commande. Le contrôleur '
+                               'ne surveille pas cet écran en continu.</p>')
             capabilities = set(json.loads(row["capabilities"] or "[]")) if row["protocol_major"] == 2 else None
             navigate_form = (f'''<form method="post" action="/displays/{ident}/url" class="display-url-form">{csrf()}
 <input type="url" name="value" value="{url}" aria-label="Adresse à afficher sur {label}" placeholder="https://exemple.local/" required>

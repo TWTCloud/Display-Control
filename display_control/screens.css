@@ -151,6 +151,7 @@ a:hover { color: #e6efff; }
 .pill-off { border-color: #6b5238; background: #3b2b24; color: #ffd5a8; }
 .pill-off .dot { background: #f0a868; }
 .pill-neutral { border-color: #3b4860; background: #222d44; color: #c9d1e4; }
+.pill-neutral .dot { background: #93a4c3; }
 .display-current { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 12px 16px; border: 1px solid #2b3d57; border-radius: 12px; background: #0b1018; color: var(--muted); font-size: .74em; }
 .display-current strong { color: #f1f3f7; font-weight: 500; overflow-wrap: anywhere; }
 .display-url-form { display: flex; gap: 10px; }

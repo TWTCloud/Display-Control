@@ -188,6 +188,8 @@ class RemoteCardTests(DashboardCase):
         self.clock.now += 180
         page = self.page()
         self.assertIn("Hors ligne depuis 3 min", page)
+        self.assertIn('<span class="pill pill-off"><i class="dot"></i> Hors ligne</span>', page)
+        self.assertNotIn("</i> Allumé</span>", page)
         self.assertIn("disabled", re.search(r"/refresh.*?</form>", page, re.S).group(0))
 
     def test_the_dashboard_section_and_the_new_pages_are_in_formal_french(self):
