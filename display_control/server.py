@@ -865,14 +865,14 @@ def create_server_app(controller: Controller, admin_password: str,
                     CONTENT_SECURITY_POLICY.format(csp_nonce())
         return response
 
-    def page(title: str, content: str, *, status: str = "Contrôleur actif", footer: str = "",
+    def page(title: str, content: str, *, status: str = "Contrôleur actif", nav: str = "",
              script: str = "", tone: str = "neutral", show_clock: bool = True,
              show_status: bool = True) -> str:
         """Every page of the controller goes through the shell of the display screens: same
         logo, header, footer and typography. The script is a single tag, as the CSP requires."""
         return screen_page(title, status, content, tone=tone, state="web",
                            script=f"{CONFIRM_SCRIPT}\n{FEEDBACK_SCRIPT}\n{script}", nonce=csp_nonce(),
-                           footer_html=footer, show_clock=show_clock,
+                           nav_html=nav, show_clock=show_clock,
                            show_status=show_status)
 
     def form_card(title: str, note: str, action: str, fields: str, submit: str, *,
@@ -1561,7 +1561,7 @@ d’authentification sur votre téléphone. Un mot de passe volé ne suffira plu
 <div class="card-head"><h2 class="card-title" id="totp-title">Second facteur (TOTP)</h2>{pill}</div>
 {body}</section>
 {recovery_section(user, recovery_failure)}{password_section(password_failure)}{delete_section(user, delete_failure)}</div></div>""",
-                        footer=nav(), show_clock=False, show_status=False)
+                        nav=nav(), show_clock=False, show_status=False)
 
         def delete_section(user, failure):
             if user["config_managed"]:
@@ -1964,7 +1964,7 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
 <section class="page-head"><div><p class="eyebrow">{'Appairage' if prefill else 'Tableau de bord'}</p><h1 class="page-title">{headline}</h1>
 <p class="intro">{subtitle}</p></div>{hero_action}</section>{content}
 <p class="controller-info">Contrôleur : {html.escape(controller.public_url)} · Empreinte TLS : {controller.fingerprint}</p></div>""",
-                    footer=nav())
+                    nav=nav())
 
     def check_lan_access() -> None:
         """Before the limiter and the detected screens: a workspace off the LAN learns nothing

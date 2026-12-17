@@ -43,7 +43,7 @@ class TextSizeTests(unittest.TestCase):
                 self.assertIn("font-size: max(16px,", body)
 
     def test_buttons_fields_and_lone_links_are_44_px_high(self):
-        for selector in (".button", ".footer-actions .button", ".notice a, .section-head a",
+        for selector in (".button", ".notice a, .section-head a",
                          ".form-card input:not([type=hidden]), .form-card select",
                          ".panel input:not([type=hidden]), .panel select"):
             with self.subTest(selector=selector):
