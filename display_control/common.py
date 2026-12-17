@@ -7,6 +7,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import secrets
 import ssl
 import subprocess
@@ -130,13 +131,22 @@ def normalize_agent_url(value: str) -> str:
     value = value.strip()
     if "://" not in value:
         value = "https://" + value
-    parts = urlsplit(value)
-    if parts.scheme != "https" or not parts.hostname:
+    try:
+        parts = urlsplit(value)
+        host, port = parts.hostname or "", parts.port
+        # urlsplit only checks bracketed IPv6; http.client would fail later on these names.
+        valid_host = ":" in host or re.fullmatch(r"[a-z0-9._-]*", host.encode("idna").decode())
+    except ValueError:
+        valid_host = False
+    if not valid_host:
+        raise DisplayError("invalid_pairing_details", 422)
+    if parts.scheme != "https" or not host:
         raise DisplayError("https_url_required", 422)
     if parts.username or parts.password:
         raise DisplayError("url_credentials_forbidden", 422)
-    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
-    return f"https://{host}:{parts.port or DEFAULT_AGENT_PORT}"
+    if ":" in host:
+        host = f"[{host}]"
+    return f"https://{host}:{port or DEFAULT_AGENT_PORT}"
 
 
 def normalize_public_url(value: str, name: str = "DISPLAY_PUBLIC_URL") -> str:

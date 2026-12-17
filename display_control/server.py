@@ -7,6 +7,7 @@ import hmac
 import html
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -23,6 +24,7 @@ from urllib.parse import quote, urlsplit
 import segno
 from cryptography.fernet import Fernet
 from flask import Flask, Response, g, jsonify, redirect, request, session, url_for
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import totp
@@ -1009,6 +1011,16 @@ def create_server_app(controller: Controller, admin_password: str,
             response.headers["Retry-After"] = str(error.retry_after)
         return response
 
+    @app.errorhandler(HTTPException)
+    def http_error(error: HTTPException):
+        """Unknown page, wrong method or unexpected failure: a person gets a page with a way back,
+        a machine keeps the response it already knows."""
+        response = error.get_response()
+        if not request.path.startswith(("/v1/", "/v2/")):
+            message = ERROR_MESSAGES["not_found"] if error.code in (404, 405) else DEFAULT_ERROR
+            response.set_data(error_page(*message).get_data())
+        return response
+
     def error_page(heading: str, message: str) -> Response:
         return Response(page("Erreur", f"""<section class="state-panel">
 <div class="state-icon" aria-hidden="true">!</div>
@@ -1076,29 +1088,39 @@ def create_server_app(controller: Controller, admin_password: str,
                 'history.replaceState(null, "", location.pathname); }')
 
     def email_token_field(field_id: str) -> str:
-        return (f'<div><label for="{field_id}">Jeton du lien reçu par e-mail</label>'
-                f'<input id="{field_id}" name="token" autocomplete="off" '
+        """A refused form keeps its token: the link's fragment has already left the address bar."""
+        sent = request.form.get("token", "")
+        token = sent if re.fullmatch(r"[A-Za-z0-9_-]{43}", sent) else ""
+        return (f'<div{" hidden" if token else ""}>'
+                f'<label for="{field_id}">Jeton du lien reçu par e-mail</label>'
+                f'<input id="{field_id}" name="token" value="{token}" autocomplete="off" '
                 'spellcheck="false" maxlength="43" required></div>')
 
     if email_accounts is not None:
+        def join_page(failure: str = "") -> str:
+            return access_page("Confirmez votre adresse", "Activation du compte",
+                               "Confirmez<br>votre adresse.",
+                               "Votre compte sera activé après cette confirmation.",
+                               form_card("Confirmer mon adresse", "Le lien est personnel "
+                                         "et utilisable une seule fois. Ressaisissez le mot de "
+                                         "passe choisi à l’inscription.", "/join",
+                                         email_token_field("join-token") +
+                                         '<div><label for="join-password">Votre mot de passe</label>'
+                                         '<input id="join-password" type="password" name="password" '
+                                         'autocomplete="current-password" required></div>',
+                                         "Activer mon compte", failure=failure,
+                                         extra='<p class="card-note"><a href="/signup">'
+                                               'Demander un nouvel e-mail</a></p>'),
+                               script=email_token_script("join-token"),
+                               show_clock=False, show_status=False)
+
         @app.route("/join", methods=["GET", "POST"])
         def join():
             if not signup_enabled:
                 raise DisplayError("not_found", 404)
             request.max_content_length = 16 * 1024
             if request.method != "POST":
-                return access_page("Confirmez votre adresse", "Activation du compte",
-                                   "Confirmez<br>votre adresse.",
-                                   "Votre compte sera activé après cette confirmation.",
-                                   form_card("Confirmer mon adresse", "Le lien est personnel "
-                                             "et utilisable une seule fois. Ressaisissez le mot de "
-                                             "passe choisi à l’inscription.", "/join",
-                                             email_token_field("join-token") +
-                                             '<div><label for="join-password">Votre mot de passe</label>'
-                                             '<input id="join-password" type="password" name="password" '
-                                             'autocomplete="current-password" required></div>', "Activer mon compte"),
-                                   script=email_token_script("join-token"),
-                                   show_clock=False, show_status=False)
+                return join_page()
             if not csrf_valid():
                 raise DisplayError("invalid_csrf", 403)
             ip = request_ip()
@@ -1108,38 +1130,45 @@ def create_server_app(controller: Controller, admin_password: str,
                                                          request.form.get("password", ""))
             except EmailTokenError:
                 limiter.record_failure(ip)
-                raise DisplayError("invalid_email_token", 400) from None
+                # One answer for both causes: it must not tell whether the link alone is valid.
+                return join_page("Le mot de passe ne correspond pas à l’inscription, ou le lien "
+                                 "est invalide ou expiré."), 400
             except EmailUnavailable:
                 raise DisplayError("email_unavailable", 503) from None
             fresh_session()
             open_session(account)
             return redirect(url_for("index"), 303)
 
+        def recover_page(failure: str = "", email: str = "") -> str:
+            fields = '<div><label for="recover-email">Adresse e-mail</label>' \
+                     '<input id="recover-email" type="email" name="email" ' \
+                     f'value="{html.escape(email, quote=True)}" ' \
+                     'autocomplete="username" maxlength="254" autofocus required></div>'
+            return access_page("Mot de passe oublié", "Récupération du compte",
+                               "Retrouvez<br>votre accès.",
+                               "Recevez un lien pour choisir un nouveau mot de passe.",
+                               form_card("Mot de passe oublié", "Saisissez votre adresse e-mail.",
+                                         "/recover", fields, "Recevoir le lien", failure=failure,
+                                         extra='<p class="card-note"><a href="/recover/confirm">'
+                                               'Saisir un jeton reçu par e-mail</a></p>'),
+                               script='if (/^#t=[A-Za-z0-9_-]{43}$/.test(location.hash)) '
+                                      '{ location.replace("/recover/confirm" + location.hash); }',
+                               show_clock=False, show_status=False)
+
         @app.route("/recover", methods=["GET", "POST"])
         def recover():
             request.max_content_length = 16 * 1024
             if request.method != "POST":
-                fields = '<div><label for="recover-email">Adresse e-mail</label>' \
-                         '<input id="recover-email" type="email" name="email" ' \
-                         'autocomplete="username" maxlength="254" autofocus required></div>'
-                return access_page("Mot de passe oublié", "Récupération du compte",
-                                   "Retrouvez<br>votre accès.",
-                                   "Recevez un lien pour choisir un nouveau mot de passe.",
-                                   form_card("Mot de passe oublié", "Saisissez votre adresse e-mail.",
-                                             "/recover", fields, "Recevoir le lien",
-                                             extra='<p class="card-note"><a href="/recover/confirm">'
-                                                   'Saisir un jeton reçu par e-mail</a></p>'),
-                                   script='if (/^#t=[A-Za-z0-9_-]{43}$/.test(location.hash)) '
-                                          '{ location.replace("/recover/confirm" + location.hash); }',
-                                   show_clock=False, show_status=False)
+                return recover_page()
             if not csrf_valid():
                 raise DisplayError("invalid_csrf", 403)
+            email = request.form.get("email", "")
             try:
-                email_accounts.request_recovery(request.form.get("email", ""), ip=request_ip())
+                email_accounts.request_recovery(email, ip=request_ip())
             except EmailRateLimited as error:
                 raise TooManyAttempts(error.retry_after) from None
             except EmailInputError:
-                raise DisplayError("invalid_email_token", 400) from None
+                return recover_page("Adresse e-mail invalide.", email), 400
             except EmailUnavailable:
                 raise DisplayError("email_unavailable", 503) from None
             return email_sent_page(), 202
@@ -1418,7 +1447,7 @@ Une adresse e-mail et un mot de passe d’au moins {MIN_EMAIL_MODE_PASSWORD} car
         def remember_codes(codes):
             session["recovery_codes_once"] = account_security.disclose(g.account, session["sid"], codes)
 
-        def recovery_section(user):
+        def recovery_section(user, failure):
             if user["totp_secret"] is None:
                 session.pop("recovery_codes_once", None)
                 return ""
@@ -1436,17 +1465,19 @@ Une adresse e-mail et un mot de passe d’au moins {MIN_EMAIL_MODE_PASSWORD} car
             warning = (f'<p class="notice notice-warning" role="status">{remaining} codes de secours restants. '
                        'Générez une nouvelle liste avant de les épuiser.</p>' if remaining <= 2 else
                        f'<p class="card-note">{remaining} codes de secours disponibles.</p>')
+            alert = f'<p class="notice notice-error" role="alert">{failure}</p>' if failure else ''
             return f'''<section class="pair-card form-card" aria-labelledby="recovery-title">
 <div class="card-head"><h2 class="card-title" id="recovery-title">Codes de secours</h2></div>
 {shown}{warning}<p class="card-note">Chaque code remplace un code de l’application une seule fois.
-Une nouvelle liste invalide tous les codes précédents.</p>
+Une nouvelle liste invalide tous les codes précédents.</p>{alert}
 <form method="post" action="/account/recovery-codes">{csrf()}
 <div><label for="recovery-password">Mot de passe</label>
 <input id="recovery-password" type="password" name="password" autocomplete="current-password" required></div>
 {factor_field("recovery")}
 <button class="button" type="submit">Générer de nouveaux codes</button></form></section>'''
 
-        def account_page(failure: str = "", password_failure: str = "", delete_failure: str = "") -> str:
+        def account_page(failure: str = "", password_failure: str = "", delete_failure: str = "",
+                         recovery_failure: str = "") -> str:
             user = controller.user(g.account)
             alert = f'<p class="notice notice-error" role="alert">{failure}</p>' if failure else ''
             code_field = """<div><label for="totp-code">Code de l’application</label>
@@ -1486,7 +1517,7 @@ d’authentification sur votre téléphone. Un mot de passe volé ne suffira plu
 <div class="card-stack"><section class="pair-card form-card" aria-labelledby="totp-title">
 <div class="card-head"><h2 class="card-title" id="totp-title">Second facteur (TOTP)</h2>{pill}</div>
 {body}</section>
-{recovery_section(user)}{password_section(password_failure)}{delete_section(user, delete_failure)}</div></div>""",
+{recovery_section(user, recovery_failure)}{password_section(password_failure)}{delete_section(user, delete_failure)}</div></div>""",
                         footer=nav(), show_clock=False, show_status=False)
 
         def delete_section(user, failure):
@@ -1587,7 +1618,7 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
                                                   request.form.get("code", ""), keep_sid=session["sid"])
             if codes is None:
                 limiter.record_failure(ip, account)
-                return account_page("Mot de passe ou code incorrect."), 401
+                return account_page(recovery_failure="Mot de passe ou code incorrect."), 401
             remember_codes(codes)
             limiter.record_success(account, ip)
             AUTH_LOG.info("auth event=recovery_codes_regenerated ip=%s user=%s", ip, account)
