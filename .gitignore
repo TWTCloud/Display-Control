@@ -6,3 +6,9 @@ __pycache__/
 *.py[cod]
 .venv/
 .DS_Store
+# Valeurs de site Ansible : seuls les exemples sont suivis.
+/ansible/inventory.ini
+/ansible/host_vars/*
+!/ansible/host_vars/*.example
+/ansible/group_vars/*
+!/ansible/group_vars/*.example

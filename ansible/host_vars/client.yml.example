@@ -1,0 +1,7 @@
+---
+# Machine qui n'affiche qu'un agent d'écran (mode client). Une copie par hôte.
+display_control_role: client
+display_control_agent_host: 192.0.2.11
+# Vide : toutes les sorties détectées ; sinon noms de sorties X11 (ex. HDMI-1).
+display_control_outputs: ''
+display_control_dashboard_output: ''

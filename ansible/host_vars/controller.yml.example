@@ -1,0 +1,11 @@
+---
+# Contrôleur et agent sur la même machine (mode both). Copier ce fichier en
+# host_vars/<nom-dans-l-inventaire>.yml (ignoré par Git) ou, mieux, le garder
+# dans un dépôt d'exploitation privé.
+display_control_role: both
+display_control_agent_host: 192.0.2.10
+display_control_public_host: 192.0.2.10
+# Noms de sorties X11 (xrandr --query) ou sélecteurs : internal, vga.
+display_control_outputs: vga
+display_control_dashboard_output: internal
+display_control_admin_password: "{{ vault_display_control_admin_password | default('') }}"

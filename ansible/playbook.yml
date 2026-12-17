@@ -1,0 +1,14 @@
+---
+- name: Déployer Display Control sur les hôtes à écran
+  hosts: display_control_hosts
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Vérifier que l'inventaire cible bien l'adresse de cet hôte
+      ansible.builtin.assert:
+        that:
+          - ansible_host in ansible_all_ipv4_addresses
+        fail_msg: "L'adresse {{ ansible_host }} n'est pas présente sur {{ inventory_hostname }}."
+  roles:
+    - display-control
