@@ -159,7 +159,7 @@ class InlineScriptTests(HeaderTestCase):
         page = index.get_data(as_text=True)
         self.assertIn("Principal", page)
         self.assertIn("salon", page)
-        self.assertIn('data-confirm="Dissocier « Principal » ? Pour piloter de nouveau cet écran, '
+        self.assertIn('data-confirm="Dissocier « Principal » ? Pour le piloter ensuite, '
                       'il faudra l’appairer avec le code affiché dessus."', page)
         self.assert_clean("index", index)
         blocked = self.app(limiter=BlockingLimiter()).test_client()

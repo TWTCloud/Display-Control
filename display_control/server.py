@@ -1777,7 +1777,7 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
 <div class="display-actions">
 {refresh_form}
 {power_form}
-<form method="post" action="/displays/{ident}/revoke" data-confirm="Dissocier « {label} » ? Pour piloter de nouveau cet écran, il faudra l’appairer avec le code affiché dessus.">{csrf()}<button class="button button-danger" type="submit" aria-label="Dissocier {label}">Dissocier</button></form>
+<form method="post" action="/displays/{ident}/revoke" data-confirm="Dissocier « {label} » ? Pour le piloter ensuite, il faudra l’appairer avec le code affiché dessus.">{csrf()}<button class="button button-danger" type="submit" aria-label="Dissocier {label}">Dissocier</button></form>
 </div></article>""")
         displays = ("".join(cards) if cards else """<div class="empty-state">
 <h3>Aucun écran appairé</h3><p class="muted">Votre premier écran apparaîtra ici après l’appairage.</p></div>""")
