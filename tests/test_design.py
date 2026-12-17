@@ -87,7 +87,7 @@ class DesignTestCase(unittest.TestCase):
         with self.subTest(page=name):
             self.assertNotIn("▣", page)
             self.assertEqual(page.count(BRAND_MARK), 1, "the product logo, once")
-            self.assertRegex(page, r'<header( class="no-clock")?><div class="brand">')
+            self.assertRegex(page, r'<header( class="(no-clock|with-nav|no-clock with-nav)")?><div class="brand">')
             self.assertEqual(len(re.findall(r"<script\b", page)), 1)
             self.assertRegex(page, r'<script nonce="[A-Za-z0-9_-]+">')
             self.assertNotIn("controller.css", page)
@@ -269,11 +269,16 @@ class SignedInPageTests(DesignTestCase):
         self.assertIn("Dernière étape", page)
         self.check("dashboard, pairing prefilled", page)
 
-    def test_navigation_lives_in_the_footer(self):
-        page = self.signed_in(self.app()).get("/").get_data(as_text=True)
-        footer = page[page.index("<footer>"):]
-        for expected in ('href="/account"', 'action="/logout"', "Déconnexion"):
-            self.assertIn(expected, footer)
+    def test_navigation_lives_in_the_header_of_the_signed_in_pages(self):
+        client = self.signed_in(self.app())
+        for path in ("/", "/account"):
+            with self.subTest(path=path):
+                page = client.get(path).get_data(as_text=True)
+                header = page[page.index("<header"):page.index("</header>")]
+                for expected in ('href="/account"', 'action="/logout"', "Déconnexion"):
+                    self.assertIn(expected, header)
+                    self.assertNotIn(expected, page[page.index("</main>"):])
+        self.assertNotIn("header-actions\"", self.app().test_client().get("/login").get_data(as_text=True))
 
 
 if __name__ == "__main__":

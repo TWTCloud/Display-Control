@@ -61,9 +61,9 @@ BRAND_MARK = ('<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">'
 def screen_page(title: str, status: str, content: str, *, tone: str = "neutral",
                 identity: str = "", script: str = "", state: str = "pairing",
                 expires_at: int | None = None, nonce: str = "",
-                footer_html: str = "", show_clock: bool = True,
+                nav_html: str = "", show_clock: bool = True,
                 show_status: bool = True) -> str:
-    """Content, script and footer_html are trusted markup; all plain-text metadata is escaped.
+    """Content, script and nav_html are trusted markup; all plain-text metadata is escaped.
     The controller's own pages use this shell too and pass the nonce its CSP requires."""
     timezone = html.escape(os.environ.get("DISPLAY_TIMEZONE", "Europe/Paris"), quote=True)
     low_power = os.environ.get("DISPLAY_LOW_POWER") == "1"
@@ -92,14 +92,16 @@ async function checkPairing() {
 setTimeout(checkPairing, 2000);
 """
     nonce_attribute = f' nonce="{html.escape(nonce, quote=True)}"' if nonce else ""
-    actions = f'<nav class="footer-actions">{footer_html}</nav>' if footer_html else ""
+    actions = f'<nav class="header-actions" aria-label="Compte">{nav_html}</nav>' if nav_html else ""
     clock = '<time id="clock" aria-label="Heure locale">--:--:--</time>' if show_clock else ""
     date = '<time id="date" aria-label="Date locale"></time>' if show_clock else ""
-    header_class = "" if show_clock else ' class="no-clock"'
+    header_classes = " ".join(name for name, applies in (("no-clock", not show_clock),
+                                                         ("with-nav", actions)) if applies)
+    header_class = f' class="{header_classes}"' if header_classes else ""
     status_markup = (f'<span class="status"><i aria-hidden="true"></i>'
                      f'{html.escape(status)}</span>' if show_status else "")
-    footer = (f'<footer>{status_markup}<span class="identity">{html.escape(identity)}</span>'
-              f'{actions}</footer>' if status_markup or identity or actions else "")
+    footer = (f'<footer>{status_markup}<span class="identity">{html.escape(identity)}</span></footer>'
+              if status_markup or identity else "")
     clock_script = CLOCK_SCRIPT if show_clock else ""
     return f"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
@@ -109,7 +111,7 @@ setTimeout(checkPairing, 2000);
 <body class="{tone}" data-timezone="{timezone}" data-state="{html.escape(state, quote=True)}" data-low-power="{'true' if low_power else 'false'}"{expiry_attribute}><div class="screen">
 <header{header_class}><div class="brand">{BRAND_MARK}
 <span>Display Control</span><span class="brand-release">{RELEASE_LABEL}</span></div>
-{clock}{date}</header>
+{clock}{date}{actions}</header>
 <main>{content}</main>
 {footer}
 </div><script{nonce_attribute}>{clock_script}\n{script}</script></body></html>"""
