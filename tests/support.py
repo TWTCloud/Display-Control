@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import http.client
 import re
 import socket
@@ -172,3 +173,19 @@ def two_workspaces(test, **app_options) -> SimpleNamespace:
     fixture.b.url = "https://b-only.example.test/"
     controller.command(fixture.b.workspace, fixture.b.remote_id, "url", fixture.b.url)
     return fixture
+
+
+def control_names(page: str) -> list[str]:
+    """What a screen reader announces for every button, field and list: its label, else its text."""
+    names = []
+    for attributes, text in re.findall(r"<button\b([^>]*)>(.*?)</button>", page, re.DOTALL):
+        label = re.search(r'aria-label="([^"]*)"', attributes)
+        shown = html.unescape(re.sub(r"<[^>]+>|→", "", text)).strip()
+        names.append(html.unescape(label.group(1)) if label else shown)
+        if shown not in names[-1]:
+            raise AssertionError(f"the name {names[-1]!r} must contain the visible text {shown!r}")
+    for attributes in re.findall(r"<(?:input|select)\b([^>]*)>", page):
+        label = re.search(r'aria-label="([^"]*)"', attributes)
+        if label:
+            names.append(html.unescape(label.group(1)))
+    return names
