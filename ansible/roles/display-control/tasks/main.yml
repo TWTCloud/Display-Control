@@ -1,0 +1,170 @@
+---
+- name: Vérifier la configuration du rôle
+  ansible.builtin.assert:
+    that:
+      - display_control_role in ['client', 'server', 'both']
+      - display_control_public_host | length > 0
+      - display_control_role == 'server' or display_control_user | length > 0
+      - display_control_role == 'server' or display_control_agent_host | length > 0
+      - display_control_role != 'both' or display_control_dashboard_output | length > 0
+      - display_control_role != 'both' or display_control_outputs | length > 0
+      - display_control_role == 'both' or display_control_dashboard_output | length == 0
+      - display_control_role == 'client' or display_control_admin_password | length >= 12
+      - not (display_control_mqtt_enabled | bool) or display_control_role in ['server', 'both']
+      - not (display_control_mqtt_enabled | bool) or display_control_mqtt_broker | length > 0
+      - not (display_control_mqtt_enabled | bool) or display_control_mqtt_hosts | length > 0
+    fail_msg: "Configuration Display Control incomplète : rôle, hôtes, sorties écran, utilisateur graphique, mot de passe ou MQTT."
+
+- name: Vérifier Docker Compose v2
+  ansible.builtin.command: docker compose version
+  changed_when: false
+
+- name: Vérifier la présence de UFW
+  ansible.builtin.command: which ufw
+  register: display_control_ufw
+  changed_when: false
+  failed_when: false
+
+- name: Autoriser le contrôleur à appeler l'agent
+  community.general.ufw:
+    rule: allow
+    src: "{{ display_control_controller_ip }}"
+    port: '8781'
+    proto: tcp
+    comment: Display Control agent
+  when: display_control_ufw.rc == 0 and display_control_role in ['client', 'both'] and display_control_controller_ip | length > 0
+
+- name: Autoriser le réseau d'administration à scanner l'appairage
+  community.general.ufw:
+    rule: allow
+    src: "{{ display_control_admin_cidr }}"
+    port: '8781'
+    proto: tcp
+    comment: Display Control pairing QR
+  when: display_control_ufw.rc == 0 and display_control_role in ['client', 'both'] and display_control_admin_cidr | length > 0
+
+- name: Autoriser le réseau d'administration à ouvrir le contrôleur
+  community.general.ufw:
+    rule: allow
+    src: "{{ display_control_admin_cidr }}"
+    port: '8780'
+    proto: tcp
+    comment: Display Control controller
+  when: display_control_ufw.rc == 0 and display_control_role in ['server', 'both'] and display_control_admin_cidr | length > 0
+
+- name: Autoriser la découverte des écrans sur le réseau local
+  community.general.ufw:
+    rule: allow
+    src: "{{ display_control_discovery_cidr }}"
+    port: '5353'
+    proto: udp
+    comment: Display Control discovery
+  when: display_control_ufw.rc == 0 and display_control_discovery_cidr | length > 0
+
+- name: Lire le compte de la session graphique
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ display_control_user }}"
+  when: display_control_role in ['client', 'both']
+  tags: [display-control-cursor]
+
+- name: Déterminer les identifiants du compte graphique
+  ansible.builtin.set_fact:
+    display_control_uid: "{{ ansible_facts['getent_passwd'][display_control_user][1] | int }}"
+    display_control_gid: "{{ ansible_facts['getent_passwd'][display_control_user][2] | int }}"
+  when: display_control_role in ['client', 'both']
+
+- name: Autoriser le compte de la session graphique à démarrer le conteneur
+  ansible.builtin.user:
+    name: "{{ display_control_user }}"
+    groups: docker
+    append: true
+  when: display_control_role in ['client', 'both']
+
+- name: Créer les répertoires du service
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ display_control_install_dir }}", owner: root, group: root, mode: '0755' }
+    - { path: "{{ display_control_install_dir }}/compose", owner: root, group: root, mode: '0755' }
+    - { path: "{{ display_control_data_dir }}", owner: "{{ display_control_uid }}", group: "{{ display_control_gid }}", mode: '0700' }
+
+- name: Copier Docker Compose
+  ansible.builtin.copy:
+    src: "{{ display_control_source }}/compose/compose.yaml"
+    dest: "{{ display_control_install_dir }}/compose/compose.yaml"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Générer les paramètres du conteneur
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ display_control_install_dir }}/.env"
+    owner: root
+    group: docker
+    mode: '0640'
+  no_log: true
+
+- name: Télécharger l'image du conteneur
+  ansible.builtin.command:
+    cmd: "docker compose --env-file {{ display_control_install_dir }}/.env -f {{ display_control_install_dir }}/compose/compose.yaml pull"
+  register: display_control_pull
+  changed_when: >-
+    'Pulled' in (display_control_pull.stdout ~ display_control_pull.stderr)
+    or 'Downloaded' in (display_control_pull.stdout ~ display_control_pull.stderr)
+
+- name: Installer le lancement de la session graphique
+  ansible.builtin.template:
+    src: display-control-start.sh.j2
+    dest: /usr/local/bin/display-control-start
+    owner: root
+    group: root
+    mode: '0755'
+  when: display_control_role in ['client', 'both']
+  tags: [display-control-cursor]
+
+- name: Créer le répertoire de démarrage automatique
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][display_control_user][4] }}/.config/autostart"
+    state: directory
+    owner: "{{ display_control_user }}"
+    group: "{{ display_control_user }}"
+    mode: '0755'
+  when: display_control_role in ['client', 'both']
+
+- name: Démarrer l'agent à l'ouverture de la session X11
+  ansible.builtin.copy:
+    dest: "{{ ansible_facts['getent_passwd'][display_control_user][4] }}/.config/autostart/display-control.desktop"
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=Display Control
+      Exec=/usr/local/bin/display-control-start
+      Terminal=false
+      X-GNOME-Autostart-enabled=true
+    owner: "{{ display_control_user }}"
+    group: "{{ display_control_user }}"
+    mode: '0644'
+  when: display_control_role in ['client', 'both']
+
+- name: Installer le démarrage sans session graphique
+  ansible.builtin.template:
+    src: display-control.service.j2
+    dest: /etc/systemd/system/display-control.service
+    owner: root
+    group: root
+    mode: '0644'
+  when: display_control_role == 'server'
+
+- name: Démarrer le serveur sans session graphique
+  ansible.builtin.systemd:
+    name: display-control.service
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: display_control_role == 'server'
