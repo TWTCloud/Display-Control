@@ -11,7 +11,7 @@ from display_control.discovery import DiscoveredDisplay
 from display_control.screens import BRAND_MARK
 from display_control.security import AttemptLimiter
 from display_control.server import Controller, create_server_app
-from support import Clock
+from support import Clock, control_names
 
 EMAIL = "demo@example.test"
 PASSWORD = "correct horse battery"
@@ -239,6 +239,13 @@ class SignedInPageTests(DesignTestCase):
         self.assertIn('<span class="pill pill-neutral"><i class="dot"></i> Allumé</span>', page)
         self.assertNotIn('<span class="pill "><i class="dot"></i> Allumé</span>', page)
         self.check("dashboard, screens", page)
+        names = control_names(page)
+        self.assertEqual(sorted(set(names)), sorted(names), "each action names its own screen")
+        for name in ("Dissocier screen-2 · VGA-1", "Éteindre screen-2 · VGA-1",
+                     "Allumer screen-1 · HDMI-1", "Rafraîchir screen-1 · HDMI-1",
+                     "Afficher la page sur screen-1 · HDMI-1",
+                     "Appairer cet écran : salon · HDMI-2", "Code affiché sur l’écran salon · HDMI-2"):
+            self.assertIn(name, names)
 
     def test_dashboard_when_opened_from_a_pairing_qr_code(self):
         client = self.signed_in(self.app())

@@ -1754,15 +1754,16 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
             capabilities = set(json.loads(row["capabilities"] or "[]")) if row["protocol_major"] == 2 else None
             navigate_form = (f'''<form method="post" action="/displays/{ident}/url" class="display-url-form">{csrf()}
 <input type="url" name="value" value="{url}" aria-label="Adresse à afficher sur {label}" placeholder="https://exemple.local/" required>
-<button class="button button-primary" type="submit">Afficher la page</button></form>'''
+<button class="button button-primary" type="submit" aria-label="Afficher la page sur {label}">Afficher la page</button></form>'''
                              if capabilities is None or "content.navigate" in capabilities else "")
             refresh_form = (f'<form method="post" action="/displays/{ident}/refresh">{csrf()}'
-                            f'<button class="button" type="submit"{refresh_state}>Rafraîchir</button></form>'
+                            f'<button class="button" type="submit" aria-label="Rafraîchir {label}"{refresh_state}>Rafraîchir</button></form>'
                             if capabilities is None or "content.reload" in capabilities else "")
             target_power = "off" if power == "on" else "on"
+            power_label = "Éteindre" if power == "on" else "Allumer"
             power_form = (f'<form method="post" action="/displays/{ident}/power">{csrf()}'
                           f'<input type="hidden" name="value" value="{"off" if power == "on" else "on"}">'
-                          f'<button class="button" type="submit">{"Éteindre" if power == "on" else "Allumer"}</button></form>'
+                          f'<button class="button" type="submit" aria-label="{power_label} {label}">{power_label}</button></form>'
                           if row["transport"] != "web" and (capabilities is None
                              or f"display.power.{target_power}" in capabilities) else "")
             cards.append(f"""<article class="panel display-card">
@@ -1774,7 +1775,7 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
 <div class="display-actions">
 {refresh_form}
 {power_form}
-<form method="post" action="/displays/{ident}/revoke" data-confirm="Dissocier cet écran ?">{csrf()}<button class="button button-danger" type="submit">Dissocier</button></form>
+<form method="post" action="/displays/{ident}/revoke" data-confirm="Dissocier « {label} » ? Pour piloter de nouveau cet écran, il faudra l’appairer avec le code affiché dessus.">{csrf()}<button class="button button-danger" type="submit" aria-label="Dissocier {label}">Dissocier</button></form>
 </div></article>""")
         displays = ("".join(cards) if cards else """<div class="empty-state">
 <h3>Aucun écran appairé</h3><p class="muted">Votre premier écran apparaîtra ici après l’appairage.</p></div>""")
@@ -1791,8 +1792,8 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
 Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
                                 if display.paired else f"""<form method="post" action="/pair/discovered" class="discovered-form">{csrf()}
 <input type="hidden" name="service" value="{service_key}">
-<label>Code affiché sur l’écran<input name="code" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></label>
-<button class="button button-primary" type="submit">Appairer cet écran <span aria-hidden="true">→</span></button>
+<label>Code affiché sur l’écran<input name="code" aria-label="Code affiché sur l’écran {host_name} · {display_id}" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></label>
+<button class="button button-primary" type="submit" aria-label="Appairer cet écran : {host_name} · {display_id}">Appairer cet écran <span aria-hidden="true">→</span></button>
 </form>""")
             discovered_cards.append(f"""<article class="panel discovered-display">
 <div><span class="eyebrow">Écran détecté</span><h3>{host_name} · {display_id}</h3></div>

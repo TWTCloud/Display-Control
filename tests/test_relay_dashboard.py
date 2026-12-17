@@ -11,7 +11,7 @@ from flask import Flask, g, request
 from display_control.common import DisplayError
 from display_control.relay_dashboard import RelayDashboard
 from display_control.remote import Hello
-from support import FakeLink
+from support import FakeLink, control_names
 from test_relay_service import RelayServiceCase, announcement
 
 
@@ -118,6 +118,20 @@ class RelayResourceViewTests(RelayDashboardCase):
         self.assertNotIn("<bad", page)
         for char in "\x01\x7f\u061c\u200e\u202e\u2069":
             self.assertNotIn(char, page)
+
+    def test_each_action_names_its_resource(self):
+        provider, _ = self.enrolled()
+        self.service.announce(provider, [announcement("first", label="Accueil <b>"),
+                                         announcement("second", label="Atelier")])
+        first, second = sorted(self.service.resources(self.workspace),
+                               key=lambda item: item["resource_id"])
+        self.service.enable(self.workspace, second["id"], second["announced_digest"])
+        self.fake_screen("remote")
+        names = control_names(self.view().html)
+        self.assertEqual(sorted(set(names)), sorted(names))
+        for name in ("Activer Accueil <b>", "Désactiver Atelier", "Afficher la ressource Atelier",
+                     "Afficher sur… (ressource Accueil <b>)"):
+            self.assertIn(name, names)
 
     def test_only_networks_outside_default_ranges_receive_the_expansion_warning(self):
         provider, _, _ = self.announced(networks=["192.168.1.0/24", "fd00::/8"])
