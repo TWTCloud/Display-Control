@@ -88,6 +88,17 @@ class BackupRouteTests(unittest.TestCase):
         self.assertFalse(self.codes(self.client.get("/account").text))
         self.assertEqual(self.second_step(self.app.test_client(), codes[1]).status_code, 401)
 
+    def test_a_refusal_is_shown_in_the_card_whose_form_was_sent(self):
+        codes = self.enable()
+        for path, title in (("/account/recovery-codes", "recovery-title"),
+                            ("/account/totp/disable", "totp-title")):
+            with self.subTest(path=path):
+                page = self.post(path, password="wrong", code=codes[0]).text
+                self.assertEqual(page.count('role="alert"'), 1)
+                before_alert = page.split('role="alert"')[0]
+                self.assertEqual(re.findall(r'id="([a-z]+-title)"', before_alert)[-1], title)
+                self.assertIn(f'action="{path}"', page.split('role="alert"')[1].split("</form>")[0])
+
     def test_disabling_second_factor_accepts_a_backup_code_after_password(self):
         codes = self.enable()
         self.assertEqual(self.post("/account/totp/disable", password=PASSWORD, code=codes[0]).status_code, 302)
