@@ -6,3 +6,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .DS_Store
+*.sqlite3
+*.pem
+*.key
+/display_control/build_version.txt
