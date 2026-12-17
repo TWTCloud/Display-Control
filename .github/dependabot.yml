@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Signal seulement : Dockerfile doit rester identique à l'archive publique
+  # (scripts/public/verify_snapshot.py), la CI de ces PR sera donc rouge.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+
+  # Signal seulement : Dependabot lit requirements.in, pas requirements.lock.
+  # Les versions suivent Debian 13 ; régénérer le verrou et l'inventaire à la main.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      python:
+        patterns: ["*"]
