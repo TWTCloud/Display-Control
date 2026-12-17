@@ -15,7 +15,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import quote, unquote, urlsplit
 
-from flask import g, redirect, request, url_for
+from flask import g, request
 
 from .common import DisplayError
 from .relay_front import validate_relay_domain
@@ -101,10 +101,11 @@ class RelayDashboardView:
 
 
 class RelayDashboard:
-    def __init__(self, controller, check_admin, csrf):
+    def __init__(self, controller, check_admin, csrf, done):
         self.controller = controller
         self.check_admin = check_admin
         self.csrf = csrf
+        self.done = done
 
     def _runtime(self):
         hub = self.controller.remote
@@ -128,14 +129,14 @@ class RelayDashboard:
             self.check_admin()
             _, service, _ = self._required()
             service.enable(g.workspace_id, resource_key, request.form.get("digest", ""))
-            return redirect(url_for("index"), 303)
+            return self._done(resource_key, f"{self._name(service, resource_key)} est activée.")
 
         @app.post("/relay/<resource_key>/disable", endpoint="relay_disable")
         def disable(resource_key):
             self.check_admin()
             _, service, _ = self._required()
             service.disable(g.workspace_id, resource_key)
-            return redirect(url_for("index"), 303)
+            return self._done(resource_key, f"{self._name(service, resource_key)} est désactivée.")
 
         @app.post("/relay/<resource_key>/assign", endpoint="relay_assign")
         def assign(resource_key):
@@ -168,7 +169,8 @@ class RelayDashboard:
                     except Exception:
                         raise DisplayError("relay_navigation_failed", 503) from None
                     raise DisplayError("relay_navigation_failed", 503) from None
-            return redirect(url_for("index"), 303)
+                return self._done(resource_key, f"{self._name(service, resource_key)} est envoyée à "
+                                  f"« {_clean(screen['label'])} ».", queued=not hub.online(screen_id))
 
         @app.post("/relay/<resource_key>/unassign", endpoint="relay_unassign")
         def unassign(resource_key):
@@ -176,9 +178,18 @@ class RelayDashboard:
             hub, service, _ = self._required()
             with hub.lock:
                 screen_id = request.form.get("screen_id", "")
-                self._screen(g.workspace_id, screen_id)
+                screen = self._screen(g.workspace_id, screen_id)
                 service.unassign(g.workspace_id, resource_key, screen_id)
-            return redirect(url_for("index"), 303)
+            return self._done(resource_key, f"{self._name(service, resource_key)} n’est plus accessible "
+                              f"depuis « {_clean(screen['label'])} ».")
+
+    def _name(self, service, resource_key):
+        label = next((_clean(row["definition"]["label"]) for row in service.resources(g.workspace_id)
+                      if row["id"] == resource_key), "")
+        return f"La ressource « {label} »"
+
+    def _done(self, resource_key, text, *, queued=False):
+        return self.done(f"relay:{resource_key}", text, queued=queued, status=303)
 
     def _screen(self, workspace, screen_id):
         screen = next((row for row in self.controller.rows(workspace)
