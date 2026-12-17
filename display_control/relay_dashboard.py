@@ -243,6 +243,7 @@ class RelayDashboard:
         digest = resource["announced_digest"]
         changed = bool(resource["approved_digest"]) and resource["approved_digest"] != digest
         enabled = bool(resource["enabled"]) and resource["approved_digest"] == digest
+        name = _escaped(definition["label"])
         state = "Activée" if enabled else "Définition modifiée" if changed else "À approuver"
         fields = (("Identifiant", _escaped(resource["resource_id"])),
                   ("Schéma", _escaped(definition["scheme"])),
@@ -260,16 +261,16 @@ class RelayDashboard:
                    'des réseaux en dehors des plages privées habituelles.</p>'
                    if _broader_networks(networks) else "")
         approval = (f'<form method="post" action="{action}/disable">{self.csrf()}'
-                    '<button class="button button-danger" type="submit">Désactiver</button></form>'
+                    f'<button class="button button-danger" type="submit" aria-label="Désactiver {name}">Désactiver</button></form>'
                     if enabled else
                     f'<form method="post" action="{action}/enable">{self.csrf()}'
                     f'<input type="hidden" name="digest" value="{_escaped(digest)}">'
-                    '<button class="button button-primary" type="submit">Activer</button></form>')
+                    f'<button class="button button-primary" type="submit" aria-label="Activer {name}">Activer</button></form>')
         options = "".join(f'<option value="{_escaped(row["id"])}">{_escaped(row["label"])}</option>'
                           for row in eligible)
         navigate = (f'<form method="post" action="{action}/assign" class="display-url-form form-card">{self.csrf()}'
-                    f'<label>Afficher sur…<select name="screen_id" required>{options}</select></label>'
-                    f'<button class="button" type="submit"{"" if enabled else " disabled"}>'
+                    f'<label>Afficher sur…<select name="screen_id" aria-label="Afficher sur… (ressource {name})" required>{options}</select></label>'
+                    f'<button class="button" type="submit" aria-label="Afficher la ressource {name}"{"" if enabled else " disabled"}>'
                     'Afficher la ressource</button></form>' if options else
                     '<p class="muted">Ajoutez un écran distant permettant d’afficher une page.</p>')
         grants = []
@@ -282,7 +283,8 @@ class RelayDashboard:
             grants.append(f'<form method="post" action="{action}/unassign">{self.csrf()}'
                           f'<input type="hidden" name="screen_id" value="{_escaped(screen["id"])}">'
                           f'<span>{_escaped(screen["label"])}</span> '
-                          '<button class="button" type="submit">Retirer l’accès</button></form>')
-        return (f'<article class="display-card"><div class="panel-head"><h4>{_escaped(definition["label"])}</h4>'
+                          f'<button class="button" type="submit" aria-label="Retirer l’accès de {_escaped(screen["label"])} à {name}">'
+                          'Retirer l’accès</button></form>')
+        return (f'<article class="display-card"><div class="panel-head"><h4>{name}</h4>'
                 f'<span class="pill">{state}</span></div><dl>{details}</dl>{warning}'
                 f'<div class="display-actions">{approval}{navigate}{"".join(grants)}</div></article>')
