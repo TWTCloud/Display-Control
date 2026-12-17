@@ -3,14 +3,15 @@
 set -euo pipefail
 [[ "$(uname -m)" == x86_64 ]]
 role="${1:?server or client}"
+version="${2:?application version}"
 dpkg --verify display-control display-control-server
-[[ "$(display-control --version)" == 0.8.3-beta1 ]]
-python3 - <<'PY'
+[[ "$(display-control --version)" == "$version" ]]
+python3 - "$version" <<'PY'
 import sys
 sys.path.insert(0, '/usr/share/display-control')
 import display_control
 assert display_control.__file__.startswith('/usr/share/display-control/')
-assert display_control.__version__ == '0.8.3-beta1'
+assert display_control.__version__ == sys.argv[1]
 PY
 if [[ "$role" == client ]]; then
   [[ "$EUID" == 0 ]]

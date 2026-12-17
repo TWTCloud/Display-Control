@@ -2,6 +2,8 @@
 """Assemble Debian archives only; never install, start, sign or publish anything."""
 
 import argparse
+from datetime import datetime, timezone
+from email.utils import format_datetime
 import hashlib
 import gzip
 import json
@@ -12,11 +14,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE_COMMIT = "fee1ef9f35113f1731adf83a0874f0e0f34637cc"
-APP_TREE = "0f2a6e121a0865aaae197890e494b62c59f8fd33"
-SOURCE_DATE_EPOCH = 1796927641  # Public source commit timestamp, not build time.
-APP_VERSION = "0.8.3-beta1"
-DEBIAN_VERSION = "0.8.3~beta1-1"
+# Last published edition. A development build sorts after it and before the next one.
+LAST_RELEASE = ("0.8.3-beta1", "0.8.3~beta1")
 PACKAGES = ("display-control", "display-control-server", "display-control-client")
 
 
@@ -32,16 +31,18 @@ def put(root, path, content, mode=0o644):
 
 
 def build(output):
-    # The source is public and immutable. No current/untracked/private source is copied.
-    # A shallow Actions checkout has only HEAD; the immutable tree check is
-    # sufficient to prove that every application byte is the reviewed public code.
-    assert git("rev-parse", "HEAD:display_control").decode().strip() == APP_TREE
-    epoch = SOURCE_DATE_EPOCH
+    # Application files come from HEAD, never from uncommitted or untracked files.
+    commit = git("rev-parse", "HEAD").decode().strip()
+    epoch = int(git("show", "-s", "--format=%ct", "HEAD"))  # Commit time, not build time.
+    committed = datetime.fromtimestamp(epoch, timezone.utc)
+    snapshot = f"git{committed:%Y%m%d}.g{commit[:7]}"
+    app_version = f"{LAST_RELEASE[0]}.{snapshot}"
+    debian_version = f"{LAST_RELEASE[1]}+{snapshot}-1"
     output.mkdir(parents=True, exist_ok=False)
     manifest = {"source_repository": "https://github.com/TWTCloud/Display-Control",
-                "source_commit": SOURCE_COMMIT, "application_tree": APP_TREE,
-                "recipe_commit": git("rev-parse", "HEAD").decode().strip(),
-                "application_version": APP_VERSION, "debian_version": DEBIAN_VERSION,
+                "source_commit": commit,
+                "application_tree": git("rev-parse", "HEAD:display_control").decode().strip(),
+                "application_version": app_version, "debian_version": debian_version,
                 "source_date_epoch": epoch, "packages": [], "source_files": {},
                 "builder": subprocess.check_output(["dpkg-deb", "--version"]).decode().splitlines()[0],
                 "recipe_files": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -52,7 +53,7 @@ def build(output):
             stage = Path(temporary) / package
             files = ROOT / "packaging/public-debian/files" / package
             shutil.copytree(files, stage)
-            control = (stage / "DEBIAN/control").read_text().replace("@VERSION@", DEBIAN_VERSION)
+            control = (stage / "DEBIAN/control").read_text().replace("@VERSION@", debian_version)
             put(stage, "DEBIAN/control", control.encode())
             if package == "display-control":
                 paths = git("ls-tree", "-r", "--name-only", "HEAD", "--", "display_control").decode().splitlines()
@@ -62,7 +63,7 @@ def build(output):
                     manifest["source_files"][path] = hashlib.sha256(data).hexdigest()
                 # This is the build-generated version file, as in the published image.
                 put(stage, "usr/share/display-control/display_control/build_version.txt",
-                    (APP_VERSION + "\n").encode())
+                    (app_version + "\n").encode())
                 for path in ("LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_PACKAGES.tsv"):
                     put(stage, "usr/share/doc/display-control/" + path,
                         git("show", "HEAD:" + path))
@@ -75,12 +76,11 @@ def build(output):
                 " The complete license is provided in /usr/share/doc/display-control/LICENSE.\n"
                 " See THIRD_PARTY_NOTICES.md in the same directory for third-party notices.\n")
             put(stage, f"usr/share/doc/{package}/copyright", copyright_text.encode())
-            changelog = (f"display-control ({DEBIAN_VERSION}) unstable; urgency=medium\n\n"
-                "  * Package the public 0.8.3-beta1 application.\n"
-                "    No private source is included.\n"
+            changelog = (f"display-control ({debian_version}) unstable; urgency=medium\n\n"
+                f"  * Development build of commit {commit}.\n"
                 "  * No automatic service activation, signing or repository publication.\n\n"
                 " -- TWT Cloud <98914022+williamboglietti@users.noreply.github.com>"
-                "  Thu, 10 Dec 2026 18:34:01 +0000\n")
+                f"  {format_datetime(committed)}\n")
             put(stage, f"usr/share/doc/{package}/changelog.Debian.gz",
                 gzip.compress(changelog.encode(), mtime=epoch))
             if package in ("display-control", "display-control-client"):
@@ -104,7 +104,7 @@ def build(output):
                 path.chmod(0o755 if path.is_dir() or executable else 0o644)
                 os.utime(path, (epoch, epoch))
             os.utime(stage, (epoch, epoch))
-            target = output / f"{package}_{DEBIAN_VERSION}_all.deb"
+            target = output / f"{package}_{debian_version}_all.deb"
             subprocess.run(["dpkg-deb", "--root-owner-group", "--uniform-compression",
                             "-Zxz", "-z6", "--build", str(stage), str(target)],
                            env={**os.environ, "SOURCE_DATE_EPOCH": str(epoch)}, check=True)
