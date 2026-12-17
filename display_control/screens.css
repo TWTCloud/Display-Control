@@ -130,6 +130,8 @@ a:hover { color: #e6efff; }
 .notice { margin: 14px 0 0; padding: 10px 14px; border: 1px solid #a9d9bd; border-radius: 12px; background: #e9f7ef; color: #14503a; font-size: max(12px, .74em); line-height: 1.45; }
 .notice a, .section-head a { display: inline-flex; align-items: center; min-height: 44px; }
 .notice a { color: inherit; }
+.notice:focus { outline: none; }
+.panel > .notice { margin: 0; }
 .notice-warning { border-color: #e6c49b; background: #fdf1e0; color: #7a4a14; }
 .notice-error { border-color: #e2a2aa; background: #fdecee; color: #8d1f2d; }
 .manual-access { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin-top: 28px; color: var(--muted); font-size: max(12px, .8em); line-height: 1.4; }

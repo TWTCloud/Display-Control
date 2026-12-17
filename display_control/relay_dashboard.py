@@ -201,7 +201,7 @@ class RelayDashboard:
                 states[owner] = "offline" if not online else "ready" if capable else "unsupported"
         return states
 
-    def view(self, workspace_id, rows):
+    def view(self, workspace_id, rows, feedback_at=lambda place: ""):
         runtime = self._runtime()
         if runtime is None:
             return RelayDashboardView()
@@ -225,7 +225,8 @@ class RelayDashboard:
                            f'<span class="eyebrow">Agent distant</span><h3>{owner_name}</h3>'
                            f'</div></div><p class="muted" role="status">{status}</p>')
             for resource in entries:
-                content.append(self._resource_html(resource, eligible, assignments, screens))
+                content.append(self._resource_html(
+                    resource, eligible, assignments, screens, feedback_at(f"relay:{resource['id']}")))
             content.append("</div>")
         if not resources:
             content.append('<p class="muted">Aucune ressource annoncée. Pour partager une ressource, '
@@ -236,7 +237,7 @@ class RelayDashboard:
                    + "".join(content) + "</section>")
         return RelayDashboardView(section, labels)
 
-    def _resource_html(self, resource, eligible, assignments, screens):
+    def _resource_html(self, resource, eligible, assignments, screens, feedback):
         definition = resource["definition"]
         resource_key = resource["id"]
         action = "/relay/" + quote(_clean(resource_key), safe="")
@@ -287,5 +288,5 @@ class RelayDashboard:
                           f'<button class="button" type="submit" aria-label="Retirer l’accès de {_escaped(screen["label"])} à {name}">'
                           'Retirer l’accès</button></form>')
         return (f'<article class="display-card"><div class="panel-head"><h4>{name}</h4>'
-                f'<span class="pill {pill}">{state}</span></div><dl>{details}</dl>{warning}'
+                f'<span class="pill {pill}">{state}</span></div>{feedback}<dl>{details}</dl>{warning}'
                 f'<div class="display-actions">{approval}{navigate}{"".join(grants)}</div></article>')

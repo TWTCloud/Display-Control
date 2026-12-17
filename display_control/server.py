@@ -13,12 +13,14 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 from ipaddress import ip_address
 from pathlib import Path
+from types import MappingProxyType
 from urllib.parse import quote, urlsplit
 
 import segno
@@ -152,6 +154,22 @@ CONFIRM_SCRIPT = """document.querySelectorAll("form[data-confirm]").forEach(func
     if (!confirm(form.dataset.confirm)) event.preventDefault();
   });
 });"""
+
+
+# The page comes back long and scrolled to the top: the answer to an action must be in sight.
+FEEDBACK_SCRIPT = """const feedback = document.querySelector("[data-feedback]");
+if (feedback) feedback.focus();"""
+
+
+@dataclass(frozen=True)
+class Feedback:
+    """The dashboard's answer to one of its own forms, shown in that form or that card."""
+    place: str
+    text: str
+
+    def html(self) -> str:
+        return ('<p class="notice notice-error" role="alert" tabindex="-1" data-feedback>'
+                f'{html.escape(self.text)}</p>')
 
 
 class TooManyAttempts(DisplayError):
@@ -851,7 +869,7 @@ def create_server_app(controller: Controller, admin_password: str,
         """Every page of the controller goes through the shell of the display screens: same
         logo, header, footer and typography. The script is a single tag, as the CSP requires."""
         return screen_page(title, status, content, tone=tone, state="web",
-                           script=f"{CONFIRM_SCRIPT}\n{script}", nonce=csp_nonce(),
+                           script=f"{CONFIRM_SCRIPT}\n{FEEDBACK_SCRIPT}\n{script}", nonce=csp_nonce(),
                            footer_html=footer, show_clock=show_clock,
                            show_status=show_status)
 
@@ -1001,15 +1019,37 @@ def create_server_app(controller: Controller, admin_password: str,
             return redirect(url_for("login"), 303)
         if request.path.startswith(("/v1/", "/v2/")):
             response = jsonify({"error": error.code})
-        elif isinstance(error, TooManyAttempts):
-            response = error_page("Trop de tentatives",
-                                  f"Trop de tentatives. Veuillez réessayer dans {error.retry_after} s.")
         else:
-            response = error_page(*ERROR_MESSAGES.get(error.code, DEFAULT_ERROR))
+            heading, message = (
+                ("Trop de tentatives", f"Veuillez réessayer dans {error.retry_after} s.")
+                if isinstance(error, TooManyAttempts) else
+                ERROR_MESSAGES.get(error.code, DEFAULT_ERROR))
+            place = "" if error.code == "invalid_csrf" else failed_form()
+            if place == "reader":
+                response = Response(reader_page(request.form, f"{heading}. {message}"))
+            elif place:
+                response = Response(dashboard(feedback=Feedback(place, f"{heading}. {message}")))
+            else:
+                response = error_page(heading, message)
         response.status_code = error.status
         if isinstance(error, TooManyAttempts):
             response.headers["Retry-After"] = str(error.retry_after)
         return response
+
+    def failed_form() -> str:
+        """The form to show again with what was typed in it: a pairing code expires in minutes."""
+        target = request.view_args or {}
+        return {"pair": "pair",
+                "pair_discovered": f"discovered:{request.form.get('service', '')}",
+                "remote_token": "remote", "remote_claim": "remote",
+                "remote_claim_confirm": "remote",
+                "web_claim_preview": "reader", "web_claim_confirm": "reader",
+                "relay_enable": f"relay:{target.get('resource_key')}",
+                "relay_disable": f"relay:{target.get('resource_key')}",
+                "relay_assign": f"relay:{target.get('resource_key')}",
+                "relay_unassign": f"relay:{target.get('resource_key')}",
+                "display_action": f"display:{target.get('ident')}",
+                }.get(request.endpoint or "", "")
 
     @app.errorhandler(HTTPException)
     def http_error(error: HTTPException):
@@ -1692,14 +1732,28 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
             return redirect(url_for("index"), 303)
         if not logged_in():
             return redirect(url_for("login"))
+        return dashboard(
+            prefill=(session.pop("pair_prefill", {}) if controller.lan_access(g.workspace_id) else {}),
+            claim=session.pop("claim_prefill", ""))
+
+    def dashboard(*, prefill: Mapping[str, str] = MappingProxyType({}), claim: str = "",
+                  feedback: Feedback | None = None) -> str:
         # LAN pairing and detected screens exist only for the origin workspace (spec §3.10).
         lan = controller.lan_access(g.workspace_id)
-        prefill = session.pop("pair_prefill", {}) if lan else {}
-        claim = session.pop("claim_prefill", "")
+        unplaced = [feedback] if feedback else []
+
+        def feedback_at(place: str) -> str:
+            return unplaced.pop().html() if unplaced and unplaced[0].place == place else ""
+
+        def typed(place: str, key: str, default: str = "") -> str:
+            """What was just refused in this form, otherwise its usual value."""
+            refused = feedback is not None and feedback.place == place
+            return html.escape(request.form.get(key, "") if refused else default, quote=True)
+
         def filled(key: str) -> str:
-            return html.escape(prefill.get(key, ""), quote=True)
+            return typed("pair", key, prefill.get(key, ""))
         rows = controller.rows(g.workspace_id)
-        relay_view = relay_dashboard.view(g.workspace_id, rows)
+        relay_view = relay_dashboard.view(g.workspace_id, rows, feedback_at)
         quota = entitlements.snapshot(g.workspace_id)
         quota_notice, limit_note = "", ""
         quota_caption = ""
@@ -1734,7 +1788,10 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
             ident = quote(row["id"], safe="")
             label = html.escape(row["label"])
             url_caption, url_value = relay_view.present_url(row["url"])
-            url = html.escape(url_value, quote=True)
+            place = f"display:{row['id']}"
+            url = (typed(place, "value", url_value)
+                   if (request.view_args or {}).get("action") == "url" else
+                   html.escape(url_value, quote=True))
             current_url = html.escape(url_caption, quote=True)
             power = row["power"]
             power_pill = ('pill-off' if power == 'off' else '')
@@ -1802,7 +1859,7 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
             cards.append(f"""<article class="panel display-card">
 <div class="panel-head"><div><span class="eyebrow">{eyebrow}</span><h3>{label}</h3>
 <div class="meta">{html.escape(row['display_id'])} · {origin}</div></div>
-<span class="pill {power_pill}"><i class="dot"></i> {power_text}</span></div>{status_line}
+<span class="pill {power_pill}"><i class="dot"></i> {power_text}</span></div>{feedback_at(place)}{status_line}
 <div class="display-current"><span>Page affichée</span><strong>{current_url or 'Page de confirmation'}</strong></div>
 {navigate_form}
 <div class="display-actions">
@@ -1819,18 +1876,19 @@ contrôleur : modifiez-le à cet endroit, puis redémarrez le contrôleur.</p>""
         discovered_cards = []
         for display in discovered:
             service_key = html.escape(display.key, quote=True)
+            place = f"discovered:{display.key}"
             host_name = html.escape(display.host_name)
             display_id = html.escape(display.display_id)
             pairing_controls = ("""<p class="muted">Cet écran est déjà appairé à un contrôleur.
 Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
                                 if display.paired else f"""<form method="post" action="/pair/discovered" class="discovered-form">{csrf()}
 <input type="hidden" name="service" value="{service_key}">
-<label>Code affiché sur l’écran<input name="code" aria-label="Code affiché sur l’écran {host_name} · {display_id}" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></label>
+<label>Code affiché sur l’écran<input name="code" aria-label="Code affiché sur l’écran {host_name} · {display_id}" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" autocomplete="one-time-code" placeholder="000000" value="{typed(place, 'code')}" required></label>
 <button class="button button-primary" type="submit" aria-label="Appairer cet écran : {host_name} · {display_id}">Appairer cet écran <span aria-hidden="true">→</span></button>
 </form>""")
             discovered_cards.append(f"""<article class="panel discovered-display">
 <div><span class="eyebrow">Écran détecté</span><h3>{host_name} · {display_id}</h3></div>
-{pairing_controls}</article>""")
+{feedback_at(place)}{pairing_controls}</article>""")
         discovery_section = f"""<section class="discovery-section" aria-labelledby="discovery-title">
 <div class="section-head"><h2 id="discovery-title">Écrans détectés</h2><a href="/#discovery-title">Actualiser la page</a></div>
 <p class="muted">Saisissez le code affiché sur l’écran à appairer.</p>
@@ -1850,7 +1908,7 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
 <p class="intro">{pair_intro_text}</p><ol class="steps">{pair_steps}</ol></div>
 <div class="pair-card form-card"><h3 class="card-title">Adresse et code</h3>
 <p class="card-note">Le code expire après cinq minutes. Un nouveau code apparaît alors sur l’écran.</p>
-{prefill_notice}<form method="post" action="/pair">{csrf()}
+{feedback_at("pair")}{prefill_notice}<form method="post" action="/pair">{csrf()}
 <input type=hidden name=display_id value='{filled('display_id')}'><input type=hidden name=agent_fingerprint value='{filled('agent_fingerprint')}'>
 <div><label for="pair-agent-url">Adresse de l’écran</label><input id="pair-agent-url" name=agent_url value='{filled('agent_url')}' placeholder="192.0.2.11" autocomplete="off" required><small class="field-help">Affichée en bas de l’écran.</small></div>
 <div><label for="pair-code">Code d’appairage</label><input id="pair-code" name=code value='{filled('code')}' inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required><small class="field-help">Les six chiffres affichés sur l’écran.</small></div>
@@ -1865,8 +1923,8 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
 <li><div><strong>Saisissez le code affiché</strong>Vous pouvez aussi scanner le QR code de l’écran.</div></li></ol></div>
 <div class="pair-card form-card"><h3 class="card-title">Code de l’écran</h3>
 <p class="card-note">Le code de huit caractères est affiché sur l’écran. Il expire après dix minutes.</p>
-{limit_note}{claim_notice}<form method="post" action="/remote/claim">{csrf()}
-<div><label for="claim-code">Code de l’écran</label><input id="claim-code" name="code" value='{html.escape(claim, quote=True)}' autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD EFGH" required></div>
+{feedback_at("remote")}{limit_note}{claim_notice}<form method="post" action="/remote/claim">{csrf()}
+<div><label for="claim-code">Code de l’écran</label><input id="claim-code" name="code" value='{typed("remote", "code", claim)}' autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD EFGH" required></div>
 <button class="button button-primary" type="submit">Continuer <span aria-hidden="true">→</span></button></form>
 <form method="post" action="/remote/tokens">{csrf()}
 <p class="card-note">Sans écran à proximité : générez un jeton à usage unique pour l’agent.</p>
@@ -1882,6 +1940,8 @@ Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.</p>"""
         else:
             content = screen_section + discovery_section + pairing + remote_section
         content += relay_view.html
+        # The card may be gone: dissociated elsewhere, or no longer detected.
+        content = "".join(message.html() for message in unplaced) + content
         headline = "Appairer un écran" if prefill else "Vos écrans"
         subtitle = ("Vérifiez les informations récupérées depuis le QR code et terminez l’appairage."
                     if prefill else "Gérez l’affichage et l’alimentation de chaque écran appairé.")
@@ -1979,7 +2039,9 @@ DISPLAY_ENROLMENT_TOKEN={html.escape(token)}</pre>
     if reader_url:
         @app.get("/claim")
         def web_claim():
-            pending = session.pop("web_claim", {})
+            return reader_page(session.pop("web_claim", {}))
+
+        def reader_page(pending: Mapping[str, str], failure: str = "") -> str:
             code = html.escape(pending.get("code", ""), quote=True)
             replacement = pending.get("replace_surface_id", request.args.get("replace", ""))
             options = ""
@@ -1988,7 +2050,9 @@ DISPLAY_ENROLMENT_TOKEN={html.escape(token)}</pre>
                 restored = [row for row in controller.rows(g.workspace_id)
                             if row["transport"] == "web" and row["restore_pending"]]
                 if replacement and replacement not in {row["id"] for row in restored}:
-                    raise DisplayError("unknown_display", 404)
+                    if not failure:
+                        raise DisplayError("unknown_display", 404)
+                    replacement = ""
                 for row in restored:
                     selected = ' selected' if row["id"] == replacement else ''
                     options += (f'<option value="{html.escape(row["id"], quote=True)}"{selected}>'
@@ -2019,7 +2083,8 @@ DISPLAY_ENROLMENT_TOKEN={html.escape(token)}</pre>
             return access_page("Ajouter un lecteur", "Lecteur web expérimental", "Ajoutons<br>votre écran.",
                                "Saisissez le code affiché sur votre écran, puis vérifiez ses informations.",
                                form_card("Votre écran", "Une connexion à votre compte est nécessaire.",
-                                         "/reader/claim", fields, "Continuer"),
+                                         "/reader/claim", fields, "Continuer",
+                                         failure=html.escape(failure)),
                                script=script, show_clock=False, show_status=False)
 
         @app.post("/reader/claim")
