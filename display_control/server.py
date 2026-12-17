@@ -23,6 +23,7 @@ from urllib.parse import quote, urlsplit
 import segno
 from cryptography.fernet import Fernet
 from flask import Flask, Response, g, jsonify, redirect, request, session, url_for
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import totp
@@ -1007,6 +1008,16 @@ def create_server_app(controller: Controller, admin_password: str,
         response.status_code = error.status
         if isinstance(error, TooManyAttempts):
             response.headers["Retry-After"] = str(error.retry_after)
+        return response
+
+    @app.errorhandler(HTTPException)
+    def http_error(error: HTTPException):
+        """Unknown page, wrong method or unexpected failure: a person gets a page with a way back,
+        a machine keeps the response it already knows."""
+        response = error.get_response()
+        if not request.path.startswith(("/v1/", "/v2/")):
+            message = ERROR_MESSAGES["not_found"] if error.code in (404, 405) else DEFAULT_ERROR
+            response.set_data(error_page(*message).get_data())
         return response
 
     def error_page(heading: str, message: str) -> Response:
