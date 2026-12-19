@@ -31,3 +31,6 @@ jobs:
         run: |
           cargo install cargo-deny --version 0.22.3 --locked
           cargo deny --locked check licenses
+      - name: Open and restore the Python beta fixture with Rust
+        shell: bash
+        run: bash scripts/public/qualify_rust_storage.sh

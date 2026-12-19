@@ -17,3 +17,8 @@ de données jetables. Le broker Mosquitto et l'agent LAN de test y tournent avec
 des certificats et des identifiants fictifs. La source publique
 `f5b649e470021d58e3e82a3fc35201d091ab75fd` sert à produire les données de
 compatibilité de `v0.8.3-beta1`.
+
+La qualification Rust réutilise le scénario historique avec le binaire
+`display-control-storage`. Elle compare les objets SQLite d'une base Rust
+vierge et d'une base Python, vérifie les données après l'ouverture et la
+restauration en Rust, puis exerce la reprise avec le contrôleur Python.
