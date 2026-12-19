@@ -20,7 +20,7 @@
 <p class="muted" role="status">{{ render_text }}</p>
 {% endif %}
 <div class="display-current"><span>{{ locale.text("Page affichée", "Displayed page") }}</span>
-<strong>{% if view.card.url.is_empty() %}{{ locale.text("Page de confirmation", "Confirmation page") }}{% else %}{{ view.card.url }}{% endif %}</strong></div>
+<strong>{% if view.display_url.is_empty() %}{{ locale.text("Page de confirmation", "Confirmation page") }}{% else %}{{ view.display_url }}{% endif %}</strong></div>
 {% if view.navigate %}
 <form method="post" action="/displays/{{ view.action_id }}/url" class="display-url-form">{{ forms::csrf(csrf) }}
 <input type="url" name="value" value="{{ view.input_url }}" aria-label="{{ locale.text("Adresse à afficher sur", "Address to display on") }} {{ view.card.label }}" placeholder="{{ locale.text("https://exemple.local/", "https://example.local/") }}" required>

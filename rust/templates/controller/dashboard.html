@@ -121,8 +121,10 @@
 {% if prefilled %}
 {% if let Some(pairing) = fields.pairing %}{{ pairing_form(pairing, locale) }}{% endif %}
 {{ display_list(locale) }}
+{% if let Some(relay) = fields.relay %}{% include "controller/relay.html" %}{% endif %}
 {% else %}
 {{ display_list(locale) }}
+{% if let Some(relay) = fields.relay %}{% include "controller/relay.html" %}{% endif %}
 {% if let Some(rows) = discovered %}{{ discovery_list(rows, locale) }}{% endif %}
 {% if let Some(pairing) = fields.pairing %}{{ pairing_form(pairing, locale) }}{% endif %}
 {% endif %}

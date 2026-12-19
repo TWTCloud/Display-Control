@@ -22,6 +22,7 @@ use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
+use crate::relay::{self, front::{RelayFront, validate_relay_domain}, policy::control_ports, service::RelayService};
 use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
@@ -63,7 +64,18 @@ pub async fn serve_from_environment() -> Result<(), String> {
         .map_err(|_| "L’adresse du contrôleur est indisponible.".to_owned())?
         .port();
     let local_url = controller_url(&settings.host, local_port);
+    let relay_port = settings.relay_port;
     let app = Arc::new(settings.into_app(local_url.clone(), fingerprint.clone())?);
+    let relay_listener = if let Some(front) = &app.relay {
+        let relay_address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, relay_port));
+        let socket = listen(relay_address).and_then(tokio::net::TcpListener::from_std)
+            .map_err(|_| "Le port HTTPS du relais est indisponible.".to_owned())?;
+        let mut relay_tls = (*tls.get_inner()).clone();
+        relay_tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        Some((socket, Arc::new(relay_tls), Arc::clone(front)))
+    } else {
+        None
+    };
 
     let https_handle = Handle::<SocketAddr>::new();
     let metrics_handle = Handle::<SocketAddr>::new();
@@ -83,10 +95,18 @@ pub async fn serve_from_environment() -> Result<(), String> {
         .flush()
         .map_err(|_| "Impossible d’écrire l’état de démarrage du contrôleur.".to_owned())?;
 
-    tokio::pin!(https, http);
+    let relay = async move {
+        if let Some((listener, tls, front)) = relay_listener {
+            relay::http::serve(listener, tls, front).await
+        } else {
+            std::future::pending().await
+        }
+    };
+    tokio::pin!(https, http, relay);
     let result = tokio::select! {
         result = &mut https => result,
         result = &mut http => result,
+        result = &mut relay => result,
         signal = wait_for_shutdown() => {
             if signal.is_ok() {
                 let grace = Some(Duration::from_secs(5));
@@ -110,6 +130,8 @@ struct Settings {
     metrics_port: u16,
     public_url: String,
     reader: Option<ReaderSettings>,
+    relay_domain: String,
+    relay_port: u16,
     entitlements: crate::entitlements::Settings,
     admin_email: String,
     admin_password: String,
@@ -136,6 +158,7 @@ impl Settings {
         };
         let public_url = public_origin(&env_setting("DISPLAY_PUBLIC_URL", "")?)?;
         let reader = ReaderSettings::from_environment(&public_url)?;
+        let relay_port = relay_port()?;
         let admin_email = normalize_email(&env_setting("DISPLAY_ADMIN_EMAIL", "")?);
         let admin_password = admin_password()?;
         if signup_enabled {
@@ -157,6 +180,10 @@ impl Settings {
 
         let host = env_setting("DISPLAY_PUBLIC_HOST", "127.0.0.1")?;
         validate_host(&host)?;
+        let server_port = port("DISPLAY_SERVER_PORT", "8780")?;
+        let administrative_origin = if public_url.is_empty() { controller_url(&host, server_port) } else { public_url.clone() };
+        let relay_domain = validate_relay_domain(&env_setting("DISPLAY_RELAY_DOMAIN", "")?,
+            &administrative_origin, &env_setting("DISPLAY_READER_URL", "")?)?;
         let header = env_setting("DISPLAY_CLIENT_IP_HEADER", "")?;
         let header = match header.trim() {
             "" => "CF-Connecting-IP",
@@ -172,10 +199,12 @@ impl Settings {
         Ok(Self {
             directory,
             host,
-            port: port("DISPLAY_SERVER_PORT", "8780")?,
+            port: server_port,
             metrics_port: port("DISPLAY_SERVER_METRICS_PORT", "8782")?,
             public_url,
             reader,
+            relay_domain,
+            relay_port,
             entitlements,
             admin_email,
             admin_password,
@@ -193,7 +222,7 @@ impl Settings {
         let path = self.directory.join(DATABASE_NAME);
         let secrets = Secrets::load(&self.directory).map_err(|error| error.to_string())?;
         schema::migrate(&path, now).map_err(migration_error)?;
-        ensure_relay_secret(&self.directory)?;
+        let relay_key = ensure_relay_secret(&self.directory)?;
         let accounts = Accounts::new(path.clone());
         let sessions = SessionStore::new(path.clone());
         let displays =
@@ -262,7 +291,7 @@ impl Settings {
             .reader
             .map(|settings| {
                 settings.create(
-                    path,
+                    path.clone(),
                     secrets.session_key(),
                     &local_url,
                     &local_addresses,
@@ -270,6 +299,16 @@ impl Settings {
                 )
             })
             .transpose()?;
+        let relay = if self.relay_domain.is_empty() {
+            None
+        } else {
+            let ports = control_ports(|name| {
+                if name == "DISPLAY_RELAY_PORT" { Some(self.relay_port.to_string().into()) } else { env::var_os(name) }
+            }).map_err(|_| "La configuration des ports du relais est invalide.".to_owned())?;
+            let service = RelayService::new(path, relay_key, ports.clone());
+            Some(Arc::new(RelayFront::new(service, relay_key, self.relay_domain, ports,
+                self.trusted_proxies.clone(), self.client_ip_header.clone())))
+        };
         Ok(App {
             directory: self.directory,
             accounts,
@@ -278,6 +317,7 @@ impl Settings {
             displays,
             discovery,
             reader,
+            relay,
             limiter: Default::default(),
             disclosures: Default::default(),
             setup_code: Mutex::new(setup_code),
@@ -337,6 +377,17 @@ fn port(name: &str, default: &str) -> Result<u16, String> {
         .trim()
         .parse()
         .map_err(|_| format!("{name} must be an integer port between 0 and 65535"))
+}
+
+fn relay_port() -> Result<u16, String> {
+    let value = env_setting("DISPLAY_RELAY_PORT", "")?;
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(8784);
+    }
+    crate::entitlements::nonnegative_integer(value)
+        .filter(|port| *port > 0)
+        .ok_or_else(|| "DISPLAY_RELAY_PORT doit être un entier ASCII entre 1 et 65535.".to_owned())
 }
 
 fn session_hours(value: &str) -> Result<i64, String> {
@@ -561,7 +612,7 @@ pub(super) fn prepare_setup_code_file(
     Ok(Some(code))
 }
 
-fn ensure_relay_secret(directory: &Path) -> Result<(), String> {
+fn ensure_relay_secret(directory: &Path) -> Result<[u8; 32], String> {
     const ERROR: &str = "Clé relais invalide.";
     let path = directory.join("relay.secret");
     let secret = match fs::read(&path) {
@@ -571,7 +622,7 @@ fn ensure_relay_secret(directory: &Path) -> Result<(), String> {
             getrandom::fill(&mut secret).map_err(|_| ERROR.to_owned())?;
             let file = private_file(directory, &secret).map_err(|_| ERROR.to_owned())?;
             match file.persist_noclobber(&path) {
-                Ok(_) => return Ok(()),
+                Ok(_) => return Ok(secret),
                 Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                     fs::read(&path).map_err(|_| ERROR.to_owned())?
                 }
@@ -580,10 +631,7 @@ fn ensure_relay_secret(directory: &Path) -> Result<(), String> {
         }
         Err(_) => return Err(ERROR.to_owned()),
     };
-    if secret.len() != 32 {
-        return Err(ERROR.to_owned());
-    }
-    Ok(())
+    secret.try_into().map_err(|_| ERROR.to_owned())
 }
 
 fn private_file(directory: &Path, contents: &[u8]) -> io::Result<NamedTempFile> {

@@ -13,9 +13,11 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::storage::connect;
+use crate::storage::displays::Display;
 
 use super::broker::{RelayAuthorization, RelayBroker, RelayLink};
 use super::catalogue::{self, CatalogueError, ResourceAnnouncement, ResourceRecord};
+use super::dashboard_ui::{OwnerStatus, RelaySection};
 use super::policy::ControlPorts;
 
 pub use super::catalogue::RelayAccess;
@@ -214,6 +216,27 @@ impl RelayService {
         Ok(catalogue::assignments(&database, workspace)?)
     }
 
+    pub fn dashboard(&self, workspace: &str, displays: &[Display]) -> Result<RelaySection, ServiceError> {
+        let registry = self.lock()?;
+        let mut database = self.read()?;
+        let transaction = database.transaction()?;
+        let resources = catalogue::resources(&transaction, workspace)?;
+        let assignments = catalogue::assignments(&transaction, workspace)?;
+        let mut owners = HashMap::new();
+        for resource in &resources {
+            if owners.contains_key(&resource.owner_id) {
+                continue;
+            }
+            let online = if let Some(owner) = registry.find(workspace, &resource.owner_id).and_then(|provider| provider.owner.as_ref()) {
+                attachment_current(&transaction, owner)?
+            } else {
+                false
+            };
+            owners.insert(resource.owner_id.clone(), if online { OwnerStatus::Ready } else { OwnerStatus::Offline });
+        }
+        Ok(RelaySection::from_snapshot(&resources, &assignments, displays, &owners))
+    }
+
     pub fn enable(&self, workspace: &str, key: &str, digest: &str, now: i64) -> Result<(), ServiceError> {
         let _registry = self.lock()?;
         self.write(|transaction| Ok(catalogue::enable(transaction, workspace, key, digest, now)?))
@@ -237,6 +260,45 @@ impl RelayService {
         drop(registry);
         self.broker.flush_pending();
         Ok(token)
+    }
+
+    /// Persist the grant and desired navigation in the same transaction.
+    pub fn assign_navigation(
+        &self,
+        workspace: &str,
+        key: &str,
+        screen: &str,
+        domain: &str,
+        now: i64,
+    ) -> Result<(), ServiceError> {
+        let registry = self.lock()?;
+        let changed = self.write(|transaction| {
+            let resource = catalogue::resource(transaction, workspace, key)?;
+            if !catalogue::valid_host_label(&resource.host_label) {
+                return Err(ServiceError { code: "relay_unavailable", status: 503 });
+            }
+            let token = catalogue::assign(transaction, &self.secret, workspace, key, screen, now)?;
+            let url = format!("https://{}.{domain}/_relay/enter#{token}", resource.host_label);
+            let result = transaction.execute(
+                "UPDATE displays SET url=?, revision=revision+1, render_status='unknown', last_error=''
+                 WHERE workspace_id=? AND id=? AND transport='remote' AND revision<?",
+                params![url, workspace, screen, crate::reader::protocol::MAX_SAFE_INTEGER],
+            );
+            if matches!(result, Ok(1)) {
+                Ok(true)
+            } else {
+                catalogue::unassign(transaction, workspace, key, screen)?;
+                Ok(false)
+            }
+        })?;
+        self.broker.invalidate_deferred(workspace, Some(key), Some(screen));
+        drop(registry);
+        self.broker.flush_pending();
+        if changed {
+            Ok(())
+        } else {
+            Err(ServiceError { code: "relay_navigation_failed", status: 503 })
+        }
     }
 
     pub fn unassign(&self, workspace: &str, key: &str, screen: &str) -> Result<(), ServiceError> {

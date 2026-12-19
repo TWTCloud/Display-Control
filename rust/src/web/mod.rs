@@ -20,6 +20,7 @@ use crate::auth::secrets::Secrets;
 use crate::auth::ui::{Locale, Screen};
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
+use crate::relay::front::RelayFront;
 use crate::storage::accounts::Accounts;
 use crate::storage::sessions::SessionStore;
 
@@ -29,6 +30,7 @@ mod dashboard;
 mod reader;
 mod reader_claim;
 mod reader_socket;
+mod relay_admin;
 mod runtime;
 mod session;
 mod setup;
@@ -43,6 +45,7 @@ struct App {
     displays: DisplayService,
     discovery: Option<DisplayDiscovery>,
     reader: Option<reader::ReaderSite>,
+    relay: Option<Arc<RelayFront>>,
     limiter: AttemptLimiter,
     disclosures: RecoveryDisclosures,
     setup_code: Mutex<Option<String>>,
@@ -112,6 +115,7 @@ fn routes(app: Arc<App>) -> Router {
         .merge(dashboard::router())
         .merge(reader::router())
         .merge(reader_claim::router())
+        .merge(relay_admin::router())
         .route(
             "/v1/health",
             get(|| async { Json(json!({"ok": true, "api_version": 1})) }),

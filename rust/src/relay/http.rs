@@ -164,7 +164,7 @@ pub async fn serve(
     }
 }
 
-async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, app: Arc<RelayFront>, peer: SocketAddr) {
+pub(super) async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, app: Arc<RelayFront>, peer: SocketAddr) {
     let started = tokio::time::Instant::now();
     let read = timeout(READ_TIMEOUT, read_request(&mut stream)).await;
     let (mut incoming, mut outgoing) = tokio::io::split(stream);

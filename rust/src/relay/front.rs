@@ -24,6 +24,9 @@ use super::http::{Request, write_bytes};
 use super::policy::{ControlPorts, check_method, check_target};
 use super::service::{RelayAccess, RelayService, Resolution};
 
+#[cfg(test)]
+mod tests;
+
 const BOOTSTRAP_BYTES: usize = 2048;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const DEFAULT_CSP: &str = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -240,9 +243,12 @@ impl RelayFront {
 
     async fn upstream(&self, resolution: Resolution, request: RelayRequest) -> Response {
         let method_is_head = request.method == "HEAD";
-        let stream = match self.service.broker.open(resolution.authorization, request) {
-            Ok(stream) => stream,
-            Err(error) => return broker_error(error),
+        let broker = self.service.broker.clone();
+        let result = tokio::task::spawn_blocking(move || broker.open(resolution.authorization, request)).await;
+        let stream = match result {
+            Ok(Ok(stream)) => stream,
+            Ok(Err(error)) => return broker_error(error),
+            Err(_) => return error_response(StatusCode::SERVICE_UNAVAILABLE, None, None),
         };
         let header = match stream.wait_head().await {
             Ok(head) => head,

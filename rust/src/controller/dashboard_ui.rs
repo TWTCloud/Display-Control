@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use std::borrow::Cow;
+
 use askama::Template;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::auth::ui::{AccessCopy, Locale, Page, Screen};
+use crate::relay::dashboard_ui::{RelaySection, present_url};
 
 const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -17,6 +20,7 @@ pub struct DashboardFields<'a> {
     pub controller_url: &'a str,
     pub fingerprint: &'a str,
     pub reader_enabled: bool,
+    pub relay: Option<&'a RelaySection>,
     pub pairing: Option<PairForm<'a>>,
     pub discovery: Option<&'a [DiscoveredCard<'a>]>,
     pub displays: &'a [DisplayCard<'a>],
@@ -121,6 +125,7 @@ struct CardView<'a> {
     revoke: bool,
     action_id: String,
     input_url: &'a str,
+    display_url: Cow<'a, str>,
     power_target: &'static str,
     power_button: &'static str,
     revoke_confirmation: String,
@@ -128,7 +133,7 @@ struct CardView<'a> {
 }
 
 impl<'a> CardView<'a> {
-    fn new(card: &'a DisplayCard<'a>, locale: Locale, feedback: Option<Feedback<'a>>) -> Self {
+    fn new(card: &'a DisplayCard<'a>, locale: Locale, feedback: Option<Feedback<'a>>, relay: Option<&'a RelaySection>) -> Self {
         let lan_actions = card.transport == Transport::Lan;
         let restore_pending = card.transport == Transport::Web && card.restore_pending;
         let online = card.web.is_some_and(|web| web.online);
@@ -205,6 +210,8 @@ impl<'a> CardView<'a> {
         } else {
             (String::new(), String::new())
         };
+        let (display_url, _) = present_url(card.url, locale, relay);
+        let (_, input_url) = present_url(card.input_url.unwrap_or(card.url), locale, relay);
         Self {
             card,
             eyebrow,
@@ -220,7 +227,8 @@ impl<'a> CardView<'a> {
             refresh_disabled: card.web.is_some_and(|web| !web.online),
             revoke,
             action_id,
-            input_url: card.input_url.unwrap_or(card.url),
+            input_url,
+            display_url,
             power_target,
             power_button,
             revoke_confirmation,
@@ -289,6 +297,7 @@ struct DashboardTemplate<'a> {
     cards: Vec<CardView<'a>>,
     discovered: Option<Vec<DiscoveredView<'a>>>,
     pairing_feedback: Option<Feedback<'a>>,
+    relay_feedback: Option<Feedback<'a>>,
     unplaced_feedback: Option<Feedback<'a>>,
     prefilled: bool,
     display_count: String,
@@ -313,7 +322,7 @@ pub fn render_dashboard(
         .iter()
         .map(|card| {
             let feedback = take_feedback(&mut unplaced_feedback, "display:", card.id);
-            CardView::new(card, screen.locale, feedback)
+            CardView::new(card, screen.locale, feedback, fields.relay)
         })
         .collect();
     let discovered = if !prefilled && fields.pairing.is_some() {
@@ -331,6 +340,9 @@ pub fn render_dashboard(
     let pairing_feedback = fields
         .pairing
         .and_then(|_| take_feedback(&mut unplaced_feedback, "", "pair"));
+    let relay_feedback = fields.relay.and_then(|relay| {
+        unplaced_feedback.take_if(|message| relay.has_feedback_place(message.place))
+    });
     let count = fields.displays.len();
     let label = match count {
         1 => screen.locale.text("écran", "display"),
@@ -343,6 +355,7 @@ pub fn render_dashboard(
         cards,
         discovered,
         pairing_feedback,
+        relay_feedback,
         unplaced_feedback,
         prefilled,
         display_count: format!("{count} {label}"),
