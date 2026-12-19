@@ -4,5 +4,5 @@ allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "
 
 # The 0.2.2 sources carry MPL-2.0 and no Exhibit B notice. See THIRD_PARTY_NOTICES.md.
 [[licenses.exceptions]]
-crate = "fernet@=0.2.2"
+crate = "fernet@0.2.2"
 allow = ["MPL-2.0"]
