@@ -390,8 +390,9 @@ fn pairing_code(code: &str, expires_at: f64, server_time: Option<f64>) -> Option
     }
     let monotonic_expires_at = if let Some(server_time) = server_time {
         let remaining = expires_at - server_time;
-        if !(0.0..=MAX_SAFE_INTEGER as f64).contains(&server_time)
-            || !(0.0 < remaining && remaining <= PENDING_SECONDS as f64)
+        if !((0.0..=MAX_SAFE_INTEGER as f64).contains(&server_time)
+            && 0.0 < remaining
+            && remaining <= PENDING_SECONDS as f64)
         {
             return None;
         }

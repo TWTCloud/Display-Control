@@ -116,10 +116,10 @@ impl AgentState {
     ) -> Result<PairingSnapshot, AgentError> {
         let mut inner = self.inner()?;
         if !self.addresses().remote_url.is_empty()
-            || !inner
+            || inner
                 .displays
                 .get(output)
-                .is_some_and(|record| !record.status.paired)
+                .is_none_or(|record| record.status.paired)
         {
             return Err(UNKNOWN_DISPLAY);
         }
