@@ -34,4 +34,7 @@ docker run --rm --platform linux/amd64 --network none --read-only \
   --mount "type=bind,source=$PWD/tests,target=/qualification-tests,readonly" \
   --entrypoint python3 "$image" \
   -W default -m unittest discover -s /qualification-tests -p 'test_relay_*.py' -v
+if [[ "${GITHUB_WORKFLOW_REF:-}" == "$GITHUB_REPOSITORY/.github/workflows/public-ci.yml@"* ]]; then
+  bash scripts/public/blackbox.sh "$image"
+fi
 bash packaging/public-debian/qualify.sh
