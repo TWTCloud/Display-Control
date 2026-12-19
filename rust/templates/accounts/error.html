@@ -1,0 +1,10 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+<section class="state-panel">
+<div class="state-icon" aria-hidden="true">!</div>
+<p class="eyebrow">Display Control</p><h1>{{ heading }}</h1>
+<p class="description">{{ message }}</p>
+<p class="state-note"><a class="button" href="/">{{ page.screen.locale.text("Retour au contrôleur", "Back to the controller") }}</a></p>
+</section>
+{% endblock %}

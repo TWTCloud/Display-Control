@@ -35,6 +35,17 @@ function cliJson(result, operation, stderr = "") {
   return parseJson(result.stdout, operation);
 }
 
+async function accountFixture(t) {
+  const seed = await startController(t);
+  const { directory } = seed;
+  await seed.stop();
+  const run = (args, input = "") => runCli(args, { directory, input, env: { DISPLAY_ROLE: "invalid" } });
+  expectCli(await run(["create-account", email], password + "\n"), "Create account", 0,
+    "Compte créé : il se connecte avec cette adresse et ce mot de passe.\n" +
+    "Le contrôleur attendait sa première installation : redémarrez-le pour qu’il propose la connexion.\n");
+  return { directory, run };
+}
+
 test("HTTPS health, first account, session cookie, CSRF, metrics and logout", { timeout: 35_000 }, async (t) => {
   const app = await startController(t);
   const browser = app.client();
@@ -123,22 +134,54 @@ test("Base64 configuration enables the shared password mode", { timeout: 25_000 
   assert.equal((await browser.request("/account")).status, 404);
 });
 
-test("CLI arguments, output, plan, backup and account changes", { timeout: 65_000 }, async (t) => {
-  const seed = await startController(t);
-  const { directory } = seed;
-  await seed.stop();
-  const run = (args, input = "") => runCli(args, { directory, input, env: { DISPLAY_ROLE: "invalid" } });
+test("CLI account setup, create, reset and deletion", { timeout: 65_000 }, async (t) => {
+  const { directory, run } = await accountFixture(t);
 
   expectCli(await run([]), "Invalid role", 1, "", "DISPLAY_ROLE must be client, server, or both\n");
-  expectCli(await run(["show-plan", "unrecognised-workspace"]), "Invalid workspace", 2, "",
-    "L'espace de travail doit être un UUID valide, sans adresse e-mail.\n");
-  expectCli(await run(["create-account", email], password + "\n"), "Create account", 0,
-    "Compte créé : il se connecte avec cette adresse et ce mot de passe.\n" +
-    "Le contrôleur attendait sa première installation : redémarrez-le pour qu’il propose la connexion.\n");
   expectCli(await run(["create-account", email], password + "\n"), "Duplicate account", 1,
     "Aucun compte créé : cette adresse a déjà un compte.\n");
   expectCli(await run(["reset-totp", email]), "Reset TOTP", 0,
     "TOTP réinitialisé : la connexion ne demande plus que le mot de passe.\n");
+
+  let originalSession;
+  const created = await startController(t, { directory });
+  try {
+    const browser = created.client();
+    expectRedirect(await login(browser, { email, password }), "/", "Sign in with CLI-created account");
+    originalSession = browser.cookieHeader();
+  } finally {
+    await created.stop();
+  }
+
+  const newPassword = "fixture-password-rotated";
+  expectCli(await run(["reset-password", email], newPassword + "\n"), "Reset password", 0,
+    "Mot de passe réinitialisé. Les sessions sont fermées ; le second facteur est conservé.\n");
+  const reset = await startController(t, { directory });
+  try {
+    const browser = reset.client();
+    expectRedirect(await browser.request("/", { headers: { cookie: originalSession } }),
+      "/login", "Invalidated session after password reset");
+    expectRedirect(await login(browser, { email, password: newPassword }), "/", "Sign in after password reset");
+  } finally {
+    await reset.stop();
+  }
+  expectCli(await run(["delete-account", email]), "Delete account", 0,
+    "Compte supprimé. Un redémarrage du contrôleur ferme les liens encore ouverts dans son autre processus.\n");
+  expectCli(await run(["delete-account", email]), "Missing account", 1, "",
+    "Compte introuvable : aucun compte supprimé.\n");
+
+  const deleted = await startController(t, { directory });
+  try {
+    expectRedirect(await deleted.client().request("/login"), "/setup", "Onboarding after deleting the last account");
+  } finally {
+    await deleted.stop();
+  }
+});
+
+test("CLI plan reporting and backup invalidation", { timeout: 65_000 }, async (t) => {
+  const { directory, run } = await accountFixture(t);
+  expectCli(await run(["show-plan", "unrecognised-workspace"]), "Invalid workspace", 2, "",
+    "L'espace de travail doit être un UUID valide, sans adresse e-mail.\n");
 
   const usage = cliJson(await run(["usage-report"]), "Usage report");
   assert.ok(Number.isInteger(usage.generated_at));
@@ -190,18 +233,4 @@ test("CLI arguments, output, plan, backup and account changes", { timeout: 65_00
   } finally {
     await restored.stop();
   }
-
-  const newPassword = "fixture-password-rotated";
-  expectCli(await run(["reset-password", email], newPassword + "\n"), "Reset password", 0,
-    "Mot de passe réinitialisé. Les sessions sont fermées ; le second facteur est conservé.\n");
-  const reset = await startController(t, { directory });
-  try {
-    await login(reset.client(), { email, password: newPassword });
-  } finally {
-    await reset.stop();
-  }
-  expectCli(await run(["delete-account", email]), "Delete account", 0,
-    "Compte supprimé. Un redémarrage du contrôleur ferme les liens encore ouverts dans son autre processus.\n");
-  expectCli(await run(["delete-account", email]), "Missing account", 1, "",
-    "Compte introuvable : aucun compte supprimé.\n");
 });

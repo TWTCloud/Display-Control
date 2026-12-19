@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use rusqlite::{Connection, Error, OpenFlags};
 
+pub mod account_commands;
+pub mod accounts;
 pub mod audit;
 mod backup;
 mod entitlement_schema;
@@ -13,10 +15,11 @@ mod relay_schema;
 pub mod restore;
 mod restore_schema;
 pub mod schema;
+pub mod sessions;
 
 pub const DATABASE_NAME: &str = "controller.sqlite3";
 
-fn connect(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
+pub(crate) fn connect(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     let path = std::path::absolute(path).map_err(|_| Error::InvalidPath(path.to_path_buf()))?;
     let connection = Connection::open_with_flags(path, flags)?;
     connection.busy_timeout(Duration::from_secs(10))?;

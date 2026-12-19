@@ -1,0 +1,6 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "accounts/access.html" %}
+{% block fields %}
+<div><label for="totp-code">{{ label }}</label>
+<input id="totp-code" name="code" inputmode="text" maxlength="10" autocomplete="one-time-code" autofocus required></div>
+{% endblock %}
