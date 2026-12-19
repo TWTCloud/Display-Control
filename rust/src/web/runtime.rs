@@ -22,7 +22,12 @@ use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
-use crate::relay::{self, front::{RelayFront, validate_relay_domain}, policy::control_ports, service::RelayService};
+use crate::relay::{
+    self,
+    front::{RelayFront, validate_relay_domain},
+    policy::control_ports,
+    service::RelayService,
+};
 use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
@@ -68,7 +73,8 @@ pub async fn serve_from_environment() -> Result<(), String> {
     let app = Arc::new(settings.into_app(local_url.clone(), fingerprint.clone())?);
     let relay_listener = if let Some(front) = &app.relay {
         let relay_address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, relay_port));
-        let socket = listen(relay_address).and_then(tokio::net::TcpListener::from_std)
+        let socket = listen(relay_address)
+            .and_then(tokio::net::TcpListener::from_std)
             .map_err(|_| "Le port HTTPS du relais est indisponible.".to_owned())?;
         let mut relay_tls = (*tls.get_inner()).clone();
         relay_tls.alpn_protocols = vec![b"http/1.1".to_vec()];
@@ -181,9 +187,16 @@ impl Settings {
         let host = env_setting("DISPLAY_PUBLIC_HOST", "127.0.0.1")?;
         validate_host(&host)?;
         let server_port = port("DISPLAY_SERVER_PORT", "8780")?;
-        let administrative_origin = if public_url.is_empty() { controller_url(&host, server_port) } else { public_url.clone() };
-        let relay_domain = validate_relay_domain(&env_setting("DISPLAY_RELAY_DOMAIN", "")?,
-            &administrative_origin, &env_setting("DISPLAY_READER_URL", "")?)?;
+        let administrative_origin = if public_url.is_empty() {
+            controller_url(&host, server_port)
+        } else {
+            public_url.clone()
+        };
+        let relay_domain = validate_relay_domain(
+            &env_setting("DISPLAY_RELAY_DOMAIN", "")?,
+            &administrative_origin,
+            &env_setting("DISPLAY_READER_URL", "")?,
+        )?;
         let header = env_setting("DISPLAY_CLIENT_IP_HEADER", "")?;
         let header = match header.trim() {
             "" => "CF-Connecting-IP",
@@ -303,11 +316,22 @@ impl Settings {
             None
         } else {
             let ports = control_ports(|name| {
-                if name == "DISPLAY_RELAY_PORT" { Some(self.relay_port.to_string().into()) } else { env::var_os(name) }
-            }).map_err(|_| "La configuration des ports du relais est invalide.".to_owned())?;
+                if name == "DISPLAY_RELAY_PORT" {
+                    Some(self.relay_port.to_string().into())
+                } else {
+                    env::var_os(name)
+                }
+            })
+            .map_err(|_| "La configuration des ports du relais est invalide.".to_owned())?;
             let service = RelayService::new(path, relay_key, ports.clone());
-            Some(Arc::new(RelayFront::new(service, relay_key, self.relay_domain, ports,
-                self.trusted_proxies.clone(), self.client_ip_header.clone())))
+            Some(Arc::new(RelayFront::new(
+                service,
+                relay_key,
+                self.relay_domain,
+                ports,
+                self.trusted_proxies.clone(),
+                self.client_ip_header.clone(),
+            )))
         };
         Ok(App {
             directory: self.directory,

@@ -201,9 +201,12 @@ async fn dashboard(
             .accounts
             .lan_access(&workspace)
             .map_err(WebError::internal)?;
-        let relay = worker.relay.as_ref()
+        let relay = worker
+            .relay
+            .as_ref()
             .map(|relay| relay.service.dashboard(&workspace, &rows))
-            .transpose().map_err(WebError::internal)?;
+            .transpose()
+            .map_err(WebError::internal)?;
         let mut observed_rows = Vec::with_capacity(rows.len());
         for row in rows {
             let observation = if row.transport == "web"
@@ -330,11 +333,21 @@ pub(super) async fn relay_feedback_page(
     status: StatusCode,
     text: String,
 ) -> Result<Response, WebError> {
-    dashboard(app, view, workspace, PageState {
-        notice: Some(Notice { place, text, error: true }),
-        status,
-        ..PageState::default()
-    }).await
+    dashboard(
+        app,
+        view,
+        workspace,
+        PageState {
+            notice: Some(Notice {
+                place,
+                text,
+                error: true,
+            }),
+            status,
+            ..PageState::default()
+        },
+    )
+    .await
 }
 
 #[derive(Default, Deserialize)]

@@ -201,10 +201,14 @@ pub fn relay_allowlist(
 }
 
 fn valid_declarations(names: &[&str]) -> bool {
-    names.len() <= MAX_CONNECTION_CAPABILITIES && names.iter().all(|name| {
-        !name.is_empty() && name.len() <= MAX_CONNECTION_CAPABILITY_CHARS
-            && name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.')
-    })
+    names.len() <= MAX_CONNECTION_CAPABILITIES
+        && names.iter().all(|name| {
+            !name.is_empty()
+                && name.len() <= MAX_CONNECTION_CAPABILITY_CHARS
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.')
+        })
 }
 
 fn valid_output(output: &str) -> bool {
@@ -238,12 +242,17 @@ pub fn payload_fields(kind: &str) -> &'static [&'static str] {
 }
 
 pub fn clamp_request_limits(window: i64, timeout_ms: i64) -> Result<(i64, i64), WireError> {
-    require(window.unsigned_abs() <= MAX_SAFE_INTEGER as u64
-        && timeout_ms.unsigned_abs() <= MAX_SAFE_INTEGER as u64)?;
+    require(
+        window.unsigned_abs() <= MAX_SAFE_INTEGER as u64
+            && timeout_ms.unsigned_abs() <= MAX_SAFE_INTEGER as u64,
+    )?;
     if window < 0 || timeout_ms < 0 {
         return Err(WireError::BadRequest { rid: None });
     }
-    Ok((window.clamp(1, MAX_WINDOW), timeout_ms.clamp(1, MAX_TIMEOUT_MS)))
+    Ok((
+        window.clamp(1, MAX_WINDOW),
+        timeout_ms.clamp(1, MAX_TIMEOUT_MS),
+    ))
 }
 
 /// Validate a payload from an already decoded v2 message.
@@ -294,7 +303,11 @@ fn validate_payload(
     kind: &str,
     ports: &ControlPorts,
 ) -> Result<RelayMessage, WireError> {
-    require(FORBIDDEN_FIELDS.iter().all(|name| !fields.contains_key(*name)))?;
+    require(
+        FORBIDDEN_FIELDS
+            .iter()
+            .all(|name| !fields.contains_key(*name)),
+    )?;
     if kind == "relay.resources" {
         let value = fields.get("resources").ok_or(INVALID)?;
         size_limit(array(Some(value))?.len(), MAX_RESOURCES)?;
@@ -392,24 +405,34 @@ fn data(fields: &Fields, rid: String) -> Result<RelayData, WireError> {
     let data = STANDARD.decode(encoded).map_err(|_| INVALID)?;
     require(STANDARD.encode(&data) == encoded)?;
     size_limit(data.len(), MAX_DATA_BYTES)?;
-    Ok(RelayData { rid, seq, last, data })
+    Ok(RelayData {
+        rid,
+        seq,
+        last,
+        data,
+    })
 }
 
 fn headers(value: Option<&Value>) -> Result<Headers, WireError> {
     let pairs = array(value)?;
     size_limit(pairs.len(), MAX_HEADERS)?;
     let mut total = 0;
-    pairs.iter().map(|pair| {
-        let [name, value] = array(Some(pair))? else {
-            return Err(INVALID);
-        };
-        let name = string(Some(name))?;
-        let value = string(Some(value))?;
-        require(!name.is_empty() && !name.contains(['\r', '\n']) && !value.contains(['\r', '\n']))?;
-        total += name.len() + value.len() + 4;
-        size_limit(total, MAX_HEADER_BYTES)?;
-        Ok((name.to_owned(), value.to_owned()))
-    }).collect()
+    pairs
+        .iter()
+        .map(|pair| {
+            let [name, value] = array(Some(pair))? else {
+                return Err(INVALID);
+            };
+            let name = string(Some(name))?;
+            let value = string(Some(value))?;
+            require(
+                !name.is_empty() && !name.contains(['\r', '\n']) && !value.contains(['\r', '\n']),
+            )?;
+            total += name.len() + value.len() + 4;
+            size_limit(total, MAX_HEADER_BYTES)?;
+            Ok((name.to_owned(), value.to_owned()))
+        })
+        .collect()
 }
 
 pub(super) fn parse_uuid(value: &str) -> Option<Uuid> {
@@ -424,7 +447,10 @@ pub(super) fn parse_uuid(value: &str) -> Option<Uuid> {
 }
 
 fn array(value: Option<&Value>) -> Result<&[Value], WireError> {
-    value.and_then(Value::as_array).map(Vec::as_slice).ok_or(INVALID)
+    value
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .ok_or(INVALID)
 }
 
 fn string(value: Option<&Value>) -> Result<&str, WireError> {
@@ -432,13 +458,16 @@ fn string(value: Option<&Value>) -> Result<&str, WireError> {
 }
 
 fn integer(value: Option<&Value>, minimum: i64) -> Result<i64, WireError> {
-    value.and_then(Value::as_i64)
+    value
+        .and_then(Value::as_i64)
         .filter(|value| (minimum..=MAX_SAFE_INTEGER).contains(value))
         .ok_or(INVALID)
 }
 
 fn compact_size(value: &impl serde::Serialize) -> Result<usize, WireError> {
-    serde_json::to_vec(value).map(|raw| raw.len()).map_err(|_| INVALID)
+    serde_json::to_vec(value)
+        .map(|raw| raw.len())
+        .map_err(|_| INVALID)
 }
 
 fn require(valid: bool) -> Result<(), WireError> {
@@ -470,7 +499,10 @@ mod tests {
         assert_eq!(request.resource, "lobby");
         assert_eq!(request.path, "/boards/main");
         assert_eq!(request.window, 64);
-        assert_eq!(clamp_request_limits(request.window, request.timeout_ms), Ok((8, 1000)));
+        assert_eq!(
+            clamp_request_limits(request.window, request.timeout_ms),
+            Ok((8, 1000))
+        );
 
         frame["window"] = json!(false);
         let Err(error) = validate_frame(&frame) else {

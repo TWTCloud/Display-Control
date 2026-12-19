@@ -133,7 +133,12 @@ struct CardView<'a> {
 }
 
 impl<'a> CardView<'a> {
-    fn new(card: &'a DisplayCard<'a>, locale: Locale, feedback: Option<Feedback<'a>>, relay: Option<&'a RelaySection>) -> Self {
+    fn new(
+        card: &'a DisplayCard<'a>,
+        locale: Locale,
+        feedback: Option<Feedback<'a>>,
+        relay: Option<&'a RelaySection>,
+    ) -> Self {
         let lan_actions = card.transport == Transport::Lan;
         let restore_pending = card.transport == Transport::Web && card.restore_pending;
         let online = card.web.is_some_and(|web| web.online);

@@ -258,7 +258,10 @@ fn content_length(fields: &[Field<'_>]) -> Result<Option<usize>, HeaderPolicyErr
     let Some(value) = values.next() else {
         return Ok(None);
     };
-    if values.next().is_some() || value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+    if values.next().is_some()
+        || value.is_empty()
+        || !value.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return Err(BAD_RESPONSE);
     }
     let number = value.trim_start_matches('0');
@@ -330,9 +333,9 @@ pub fn response_headers(pairs: &[Header]) -> Result<ResponsePolicy, HeaderPolicy
         headers.push((name.to_owned(), value));
     }
 
-    let has_ancestors = headers.iter().any(|(name, value)| {
-        name == "Content-Security-Policy" && frame_ancestors(value)
-    });
+    let has_ancestors = headers
+        .iter()
+        .any(|(name, value)| name == "Content-Security-Policy" && frame_ancestors(value));
     headers.extend(
         security_headers()
             .into_iter()
@@ -390,7 +393,10 @@ mod tests {
             ("Content-Length", "0020"),
             ("Set-Cookie", "sample=1; Domain=example.test; Secure"),
             ("Set-Cookie", "__Host-relay=fixture; Path=/"),
-            ("Content-Security-Policy-Report-Only", "frame-ancestors 'none'"),
+            (
+                "Content-Security-Policy-Report-Only",
+                "frame-ancestors 'none'",
+            ),
         ]);
         let response = response_headers(&fields).unwrap();
         assert_eq!(response.content_length, Some(20));
@@ -402,12 +408,20 @@ mod tests {
         assert!(response.headers.iter().any(|(name, value)| {
             name == "Content-Security-Policy" && value == "frame-ancestors 'self'"
         }));
-        assert!(!response.headers.iter().any(|(name, _)| name == "Content-Length"));
+        assert!(
+            !response
+                .headers
+                .iter()
+                .any(|(name, _)| name == "Content-Length")
+        );
     }
 
     #[test]
     fn raw_limits_and_origin_checks_precede_filtering() {
-        let fields = headers(&[("Content-Length", "16777217"), ("Connection", "Content-Length")]);
+        let fields = headers(&[
+            ("Content-Length", "16777217"),
+            ("Connection", "Content-Length"),
+        ]);
         assert_eq!(response_headers(&fields).err(), Some(TOO_LARGE));
         let fields = headers(&[("Origin", TARGET_ORIGIN), ("Connection", "Origin")]);
         assert_eq!(

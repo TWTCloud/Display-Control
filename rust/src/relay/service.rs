@@ -48,11 +48,16 @@ struct Registry {
 
 impl Registry {
     fn new() -> Self {
-        Self { providers: HashMap::new(), owners: HashMap::new() }
+        Self {
+            providers: HashMap::new(),
+            owners: HashMap::new(),
+        }
     }
 
     fn find(&self, workspace: &str, surface: &str) -> Option<&Provider> {
-        let id = self.owners.get(&(workspace.to_owned(), surface.to_owned()))?;
+        let id = self
+            .owners
+            .get(&(workspace.to_owned(), surface.to_owned()))?;
         self.providers.get(id)
     }
 }
@@ -71,11 +76,17 @@ pub struct ServiceError {
 
 impl ServiceError {
     fn storage() -> Self {
-        Self { code: "relay_storage_unavailable", status: 503 }
+        Self {
+            code: "relay_storage_unavailable",
+            status: 503,
+        }
     }
 
     fn invalid() -> Self {
-        Self { code: "invalid_message", status: 400 }
+        Self {
+            code: "invalid_message",
+            status: 400,
+        }
     }
 }
 
@@ -87,7 +98,10 @@ impl From<rusqlite::Error> for ServiceError {
 
 impl From<CatalogueError> for ServiceError {
     fn from(error: CatalogueError) -> Self {
-        Self { code: error.code, status: error.status }
+        Self {
+            code: error.code,
+            status: error.status,
+        }
     }
 }
 
@@ -104,9 +118,18 @@ impl RelayService {
         Arc::new_cyclic(|this: &std::sync::Weak<Self>| {
             let service = this.clone();
             let broker = RelayBroker::new_fallible(move |authorization| {
-                service.upgrade().ok_or_else(ServiceError::storage)?.is_current(authorization)
+                service
+                    .upgrade()
+                    .ok_or_else(ServiceError::storage)?
+                    .is_current(authorization)
             });
-            Self { database, secret, ports, registry: Mutex::new(Registry::new()), broker }
+            Self {
+                database,
+                secret,
+                ports,
+                registry: Mutex::new(Registry::new()),
+                broker,
+            }
         })
     }
 
@@ -142,16 +165,26 @@ impl RelayService {
             return Err(ServiceError::invalid());
         }
         let id = Uuid::new_v4();
-        registry.providers.insert(id, Provider {
-            link, attachments, owner: None, entries: HashMap::new(), attempts: VecDeque::new(),
-        });
+        registry.providers.insert(
+            id,
+            Provider {
+                link,
+                attachments,
+                owner: None,
+                entries: HashMap::new(),
+                attempts: VecDeque::new(),
+            },
+        );
         Ok(id)
     }
 
     pub fn detach(&self, id: Uuid) -> Result<(), ServiceError> {
         let mut registry = self.lock()?;
         let provider = registry.providers.remove(&id);
-        if let Some(owner) = provider.as_ref().and_then(|provider| provider.owner.as_ref()) {
+        if let Some(owner) = provider
+            .as_ref()
+            .and_then(|provider| provider.owner.as_ref())
+        {
             let key = (owner.workspace_id.clone(), owner.surface_id.clone());
             if registry.owners.get(&key) == Some(&id) {
                 registry.owners.remove(&key);
@@ -165,11 +198,17 @@ impl RelayService {
     }
 
     pub fn announce(&self, id: Uuid, value: &Value, now: i64) -> Result<bool, ServiceError> {
-        let entries = catalogue::parse_catalogue(value, &self.ports).map_err(|_| ServiceError::invalid())?;
+        let entries =
+            catalogue::parse_catalogue(value, &self.ports).map_err(|_| ServiceError::invalid())?;
         let mut registry = self.lock()?;
-        let provider = registry.providers.get_mut(&id).ok_or_else(ServiceError::invalid)?;
+        let provider = registry
+            .providers
+            .get_mut(&id)
+            .ok_or_else(ServiceError::invalid)?;
         let observed = Instant::now();
-        provider.attempts.retain(|instant| observed.saturating_duration_since(*instant) < ANNOUNCEMENT_WINDOW);
+        provider
+            .attempts
+            .retain(|instant| observed.saturating_duration_since(*instant) < ANNOUNCEMENT_WINDOW);
         if provider.attempts.len() >= MAX_ANNOUNCEMENTS {
             return Err(ServiceError::invalid());
         }
@@ -178,20 +217,40 @@ impl RelayService {
             let available = verified_attachments(transaction, &provider.attachments)?;
             let owner = choose_owner(transaction, provider.owner.as_ref(), available)?;
             if let Some(owner) = owner {
-                let changed = catalogue::reconcile(transaction, &owner.workspace_id, &owner.surface_id, &entries, now)?;
+                let changed = catalogue::reconcile(
+                    transaction,
+                    &owner.workspace_id,
+                    &owner.surface_id,
+                    &entries,
+                    now,
+                )?;
                 Ok(Some((owner.clone(), changed)))
             } else {
                 Ok(None)
             }
         })?;
-        let Some((owner, changed)) = result else { return Ok(false) };
+        let Some((owner, changed)) = result else {
+            return Ok(false);
+        };
         provider.owner = Some(owner.clone());
-        provider.entries = entries.into_iter().map(|announcement| (announcement.id.clone(), announcement)).collect();
+        provider.entries = entries
+            .into_iter()
+            .map(|announcement| (announcement.id.clone(), announcement))
+            .collect();
         let key = (owner.workspace_id.clone(), owner.surface_id.clone());
-        let previous = registry.owners.insert(key, id).filter(|previous| *previous != id)
-            .and_then(|previous| registry.providers.get(&previous).map(|provider| Arc::clone(&provider.link)));
+        let previous = registry
+            .owners
+            .insert(key, id)
+            .filter(|previous| *previous != id)
+            .and_then(|previous| {
+                registry
+                    .providers
+                    .get(&previous)
+                    .map(|provider| Arc::clone(&provider.link))
+            });
         for resource in changed {
-            self.broker.invalidate_deferred(&owner.workspace_id, Some(&resource), None);
+            self.broker
+                .invalidate_deferred(&owner.workspace_id, Some(&resource), None);
         }
         drop(registry);
         if let Some(previous) = previous {
@@ -216,7 +275,11 @@ impl RelayService {
         Ok(catalogue::assignments(&database, workspace)?)
     }
 
-    pub fn dashboard(&self, workspace: &str, displays: &[Display]) -> Result<RelaySection, ServiceError> {
+    pub fn dashboard(
+        &self,
+        workspace: &str,
+        displays: &[Display],
+    ) -> Result<RelaySection, ServiceError> {
         let registry = self.lock()?;
         let mut database = self.read()?;
         let transaction = database.transaction()?;
@@ -227,24 +290,46 @@ impl RelayService {
             if owners.contains_key(&resource.owner_id) {
                 continue;
             }
-            let online = if let Some(owner) = registry.find(workspace, &resource.owner_id).and_then(|provider| provider.owner.as_ref()) {
+            let online = if let Some(owner) = registry
+                .find(workspace, &resource.owner_id)
+                .and_then(|provider| provider.owner.as_ref())
+            {
                 attachment_current(&transaction, owner)?
             } else {
                 false
             };
-            owners.insert(resource.owner_id.clone(), if online { OwnerStatus::Ready } else { OwnerStatus::Offline });
+            owners.insert(
+                resource.owner_id.clone(),
+                if online {
+                    OwnerStatus::Ready
+                } else {
+                    OwnerStatus::Offline
+                },
+            );
         }
-        Ok(RelaySection::from_snapshot(&resources, &assignments, displays, &owners))
+        Ok(RelaySection::from_snapshot(
+            &resources,
+            &assignments,
+            displays,
+            &owners,
+        ))
     }
 
-    pub fn enable(&self, workspace: &str, key: &str, digest: &str, now: i64) -> Result<(), ServiceError> {
+    pub fn enable(
+        &self,
+        workspace: &str,
+        key: &str,
+        digest: &str,
+        now: i64,
+    ) -> Result<(), ServiceError> {
         let _registry = self.lock()?;
         self.write(|transaction| Ok(catalogue::enable(transaction, workspace, key, digest, now)?))
     }
 
     pub fn disable(&self, workspace: &str, key: &str, now: i64) -> Result<(), ServiceError> {
         let registry = self.lock()?;
-        let changed = self.write(|transaction| Ok(catalogue::disable(transaction, workspace, key, now)?))?;
+        let changed =
+            self.write(|transaction| Ok(catalogue::disable(transaction, workspace, key, now)?))?;
         if changed {
             self.broker.invalidate_deferred(workspace, Some(key), None);
         }
@@ -253,10 +338,26 @@ impl RelayService {
         Ok(())
     }
 
-    pub fn assign(&self, workspace: &str, key: &str, screen: &str, now: i64) -> Result<String, ServiceError> {
+    pub fn assign(
+        &self,
+        workspace: &str,
+        key: &str,
+        screen: &str,
+        now: i64,
+    ) -> Result<String, ServiceError> {
         let registry = self.lock()?;
-        let token = self.write(|transaction| Ok(catalogue::assign(transaction, &self.secret, workspace, key, screen, now)?))?;
-        self.broker.invalidate_deferred(workspace, Some(key), Some(screen));
+        let token = self.write(|transaction| {
+            Ok(catalogue::assign(
+                transaction,
+                &self.secret,
+                workspace,
+                key,
+                screen,
+                now,
+            )?)
+        })?;
+        self.broker
+            .invalidate_deferred(workspace, Some(key), Some(screen));
         drop(registry);
         self.broker.flush_pending();
         Ok(token)
@@ -291,36 +392,53 @@ impl RelayService {
                 Ok(false)
             }
         })?;
-        self.broker.invalidate_deferred(workspace, Some(key), Some(screen));
+        self.broker
+            .invalidate_deferred(workspace, Some(key), Some(screen));
         drop(registry);
         self.broker.flush_pending();
         if changed {
             Ok(())
         } else {
-            Err(ServiceError { code: "relay_navigation_failed", status: 503 })
+            Err(ServiceError {
+                code: "relay_navigation_failed",
+                status: 503,
+            })
         }
     }
 
     pub fn unassign(&self, workspace: &str, key: &str, screen: &str) -> Result<(), ServiceError> {
         let registry = self.lock()?;
         self.write(|transaction| Ok(catalogue::unassign(transaction, workspace, key, screen)?))?;
-        self.broker.invalidate_deferred(workspace, Some(key), Some(screen));
+        self.broker
+            .invalidate_deferred(workspace, Some(key), Some(screen));
         drop(registry);
         self.broker.flush_pending();
         Ok(())
     }
 
-    pub fn verify(&self, label: &str, capability: &str) -> Result<Option<(RelayAccess, Resolution)>, ServiceError> {
+    pub fn verify(
+        &self,
+        label: &str,
+        capability: &str,
+    ) -> Result<Option<(RelayAccess, Resolution)>, ServiceError> {
         let registry = self.lock()?;
         let mut database = self.read()?;
         let transaction = database.transaction()?;
-        let Some(access) = catalogue::verify_assignment(&transaction, &self.secret, label, capability)? else {
+        let Some(access) =
+            catalogue::verify_assignment(&transaction, &self.secret, label, capability)?
+        else {
             return Ok(None);
         };
-        Ok(self.lookup(&registry, &transaction, &access, Some(label))?.map(|resolution| (access, resolution)))
+        Ok(self
+            .lookup(&registry, &transaction, &access, Some(label))?
+            .map(|resolution| (access, resolution)))
     }
 
-    pub fn resolve(&self, access: &RelayAccess, label: &str) -> Result<Option<Resolution>, ServiceError> {
+    pub fn resolve(
+        &self,
+        access: &RelayAccess,
+        label: &str,
+    ) -> Result<Option<Resolution>, ServiceError> {
         let registry = self.lock()?;
         let mut database = self.read()?;
         let transaction = database.transaction()?;
@@ -328,19 +446,24 @@ impl RelayService {
     }
 
     fn is_current(&self, authorization: &RelayAuthorization) -> Result<bool, ServiceError> {
-            let registry = self.lock()?;
-            let mut database = self.read()?;
-            let transaction = database.transaction()?;
-            let access = RelayAccess {
-                workspace_id: authorization.workspace_id.clone(), consumer_id: authorization.consumer_id.clone(),
-                resource_key: authorization.resource_key.clone(), generation: authorization.generation,
-                nonce: authorization.assignment_nonce,
-            };
-            Ok(self.lookup(&registry, &transaction, &access, None)?.is_some_and(|resolved| {
+        let registry = self.lock()?;
+        let mut database = self.read()?;
+        let transaction = database.transaction()?;
+        let access = RelayAccess {
+            workspace_id: authorization.workspace_id.clone(),
+            consumer_id: authorization.consumer_id.clone(),
+            resource_key: authorization.resource_key.clone(),
+            generation: authorization.generation,
+            nonce: authorization.assignment_nonce,
+        };
+        Ok(self
+            .lookup(&registry, &transaction, &access, None)?
+            .is_some_and(|resolved| {
                 let current = resolved.authorization;
                 Arc::ptr_eq(&current.link, &authorization.link)
                     && current.link_instance == authorization.link_instance
-                    && current.digest == authorization.digest && current.resource_id == authorization.resource_id
+                    && current.digest == authorization.digest
+                    && current.resource_id == authorization.resource_id
             }))
     }
 
@@ -351,12 +474,21 @@ impl RelayService {
         access: &RelayAccess,
         label: Option<&str>,
     ) -> Result<Option<Resolution>, ServiceError> {
-        let Some(resource) = catalogue::current_assignment(database, access, label)? else { return Ok(None) };
-        let Some(provider) = registry.find(&access.workspace_id, &resource.owner_id) else { return Ok(None) };
-        let (Some(owner), Some(entry)) = (&provider.owner, provider.entries.get(&resource.resource_id))
-            else { return Ok(None) };
-        if owner.workspace_id != access.workspace_id || owner.surface_id != resource.owner_id
-            || entry.digest != resource.announced_digest || !attachment_current(database, owner)?
+        let Some(resource) = catalogue::current_assignment(database, access, label)? else {
+            return Ok(None);
+        };
+        let Some(provider) = registry.find(&access.workspace_id, &resource.owner_id) else {
+            return Ok(None);
+        };
+        let (Some(owner), Some(entry)) =
+            (&provider.owner, provider.entries.get(&resource.resource_id))
+        else {
+            return Ok(None);
+        };
+        if owner.workspace_id != access.workspace_id
+            || owner.surface_id != resource.owner_id
+            || entry.digest != resource.announced_digest
+            || !attachment_current(database, owner)?
         {
             return Ok(None);
         }
@@ -364,9 +496,13 @@ impl RelayService {
             authorization: RelayAuthorization {
                 link: Arc::clone(&provider.link),
                 link_instance: provider.link.instance().to_owned(),
-                workspace_id: access.workspace_id.clone(), consumer_id: access.consumer_id.clone(),
-                resource_key: resource.id, resource_id: resource.resource_id, digest: resource.announced_digest,
-                generation: access.generation, assignment_nonce: access.nonce,
+                workspace_id: access.workspace_id.clone(),
+                consumer_id: access.consumer_id.clone(),
+                resource_key: resource.id,
+                resource_id: resource.resource_id,
+                digest: resource.announced_digest,
+                generation: access.generation,
+                assignment_nonce: access.nonce,
             },
             announcement: entry.clone(),
         }))
@@ -377,7 +513,12 @@ fn attachment_current(db: &Connection, attachment: &Attachment) -> Result<bool, 
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM displays WHERE id=? AND workspace_id=? AND transport='remote'
          AND protocol_major=2 AND generation=? AND display_id=? AND restore_pending=0)",
-        params![attachment.surface_id, attachment.workspace_id, attachment.generation, attachment.output],
+        params![
+            attachment.surface_id,
+            attachment.workspace_id,
+            attachment.generation,
+            attachment.output
+        ],
         |row| row.get(0),
     )?)
 }
@@ -386,7 +527,10 @@ fn verified_attachments<'a>(
     db: &Connection,
     proposed: &'a [Attachment],
 ) -> Result<Vec<&'a Attachment>, ServiceError> {
-    let workspace = proposed.first().map(|one| one.workspace_id.as_str()).ok_or_else(ServiceError::invalid)?;
+    let workspace = proposed
+        .first()
+        .map(|one| one.workspace_id.as_str())
+        .ok_or_else(ServiceError::invalid)?;
     let mut verified = Vec::new();
     for candidate in proposed {
         if candidate.workspace_id != workspace {
@@ -408,7 +552,9 @@ fn choose_owner<'a>(
     verified: Vec<&'a Attachment>,
 ) -> Result<Option<&'a Attachment>, ServiceError> {
     if let Some(old) = old {
-        return Ok(verified.into_iter().find(|candidate| candidate.surface_id == old.surface_id));
+        return Ok(verified
+            .into_iter()
+            .find(|candidate| candidate.surface_id == old.surface_id));
     }
     let mut prior = None;
     for candidate in &verified {
@@ -419,5 +565,9 @@ fn choose_owner<'a>(
             prior = Some(*candidate);
         }
     }
-    Ok(prior.or_else(|| verified.into_iter().min_by(|left, right| left.output.as_bytes().cmp(right.output.as_bytes()))))
+    Ok(prior.or_else(|| {
+        verified
+            .into_iter()
+            .min_by(|left, right| left.output.as_bytes().cmp(right.output.as_bytes()))
+    }))
 }

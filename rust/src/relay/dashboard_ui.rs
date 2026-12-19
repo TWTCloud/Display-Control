@@ -177,21 +177,29 @@ impl RelaySection {
         let mut assignments_by_key: HashMap<&str, Vec<&Display>> = HashMap::new();
         for (resource, display) in assignments {
             if let Some(&display) = displays_by_id.get(display.as_str()) {
-                assignments_by_key.entry(resource).or_default().push(display);
+                assignments_by_key
+                    .entry(resource)
+                    .or_default()
+                    .push(display);
             }
         }
 
         let mut groups = IndexMap::new();
         let mut labels = HashMap::new();
         for resource in resources {
-            let owner = groups.entry(resource.owner_id.as_str()).or_insert_with(|| OwnerCard {
-                label: displays_by_id
-                    .get(resource.owner_id.as_str())
-                    .filter(|display| !display.label.is_empty())
-                    .map(|display| clean_display_text(&display.label)),
-                status: owners.get(&resource.owner_id).copied().unwrap_or(OwnerStatus::Offline),
-                resources: Vec::new(),
-            });
+            let owner = groups
+                .entry(resource.owner_id.as_str())
+                .or_insert_with(|| OwnerCard {
+                    label: displays_by_id
+                        .get(resource.owner_id.as_str())
+                        .filter(|display| !display.label.is_empty())
+                        .map(|display| clean_display_text(&display.label)),
+                    status: owners
+                        .get(&resource.owner_id)
+                        .copied()
+                        .unwrap_or(OwnerStatus::Offline),
+                    resources: Vec::new(),
+                });
             let grants = assignments_by_key
                 .remove(resource.id.as_str())
                 .into_iter()
@@ -237,7 +245,9 @@ pub fn navigable(display: &Display) -> bool {
         && (display.protocol_major != Some(2)
             || display.capabilities.as_deref().is_some_and(|capabilities| {
                 serde_json::from_str::<Vec<Value>>(capabilities).is_ok_and(|entries| {
-                    entries.iter().any(|entry| entry.as_str() == Some("content.navigate"))
+                    entries
+                        .iter()
+                        .any(|entry| entry.as_str() == Some("content.navigate"))
                 })
             }))
 }
@@ -251,7 +261,10 @@ fn value_text(value: &Value) -> String {
 }
 
 fn list_values(value: &Value) -> Vec<String> {
-    let raw = |item: &Value| item.as_str().map_or_else(|| value_text(item), str::to_owned);
+    let raw = |item: &Value| {
+        item.as_str()
+            .map_or_else(|| value_text(item), str::to_owned)
+    };
     match value.as_array() {
         Some(entries) => entries.iter().map(raw).collect(),
         None => vec![raw(value)],
@@ -280,7 +293,9 @@ pub fn present_url<'a>(
     let parsed = Url::parse(prefix);
     let (bootstrap, host) = match &parsed {
         Ok(parts) => (
-            percent_decode_str(parts.path()).decode_utf8_lossy().trim_end_matches('/')
+            percent_decode_str(parts.path())
+                .decode_utf8_lossy()
+                .trim_end_matches('/')
                 == "/_relay/enter",
             parts.host_str().unwrap_or_default(),
         ),
@@ -324,7 +339,10 @@ mod tests {
             assert!(value.is_empty());
         }
         let url = "https://example.test/a?x=1&y=2#section";
-        assert_eq!(present_url(url, Locale::French, None), (Cow::Borrowed(url), url));
+        assert_eq!(
+            present_url(url, Locale::French, None),
+            (Cow::Borrowed(url), url)
+        );
     }
 
     #[test]
@@ -332,10 +350,7 @@ mod tests {
         let relay = RelaySection {
             groups: Vec::new(),
             eligible: Vec::new(),
-            labels: HashMap::from([(
-                "abcdefghijklmnop".to_owned(),
-                "Tableau de bord".to_owned(),
-            )]),
+            labels: HashMap::from([("abcdefghijklmnop".to_owned(), "Tableau de bord".to_owned())]),
         };
         let url = "https://abcdefghijklmnop.old.example.test/_relay/enter#fixture";
         let (caption, value) = present_url(url, Locale::French, Some(&relay));

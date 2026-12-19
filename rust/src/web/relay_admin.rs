@@ -55,7 +55,9 @@ async fn change(
     form: Result<Form<AdminForm>, FormRejection>,
 ) -> Result<Response, WebError> {
     let mut view = View::new(&app, &headers)?;
-    let Some(action) = Action::parse(&action) else { return view.error(&app, StatusCode::NOT_FOUND, None) };
+    let Some(action) = Action::parse(&action) else {
+        return view.error(&app, StatusCode::NOT_FOUND, None);
+    };
     let Some(principal) = view.principal(&app).await? else {
         return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
     };
@@ -79,11 +81,13 @@ async fn change(
                 ),
                 Action::Unassign => view.text(format!("La ressource « {label} » n’est plus accessible depuis « {screen} »."), format!("Resource “{label}” is no longer available from “{screen}”.")),
             };
-            view.session.insert("feedback", json!({" t": [place, text]}));
+            view.session
+                .insert("feedback", json!({" t": [place, text]}));
             view.redirect(&app, StatusCode::SEE_OTHER, "/")
         }
         Err(error) => {
-            let status = StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            let status =
+                StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
             let (french, english) = message(error.code);
             let text = view.text(french, english).to_owned();
             relay_feedback_page(&app, view, workspace, place, status, text).await
@@ -98,7 +102,10 @@ fn apply(
     action: Action,
     form: &AdminForm,
 ) -> Result<(String, String), ServiceError> {
-    let relay = app.relay.as_ref().ok_or(ServiceError { code: "relay_unavailable", status: 503 })?;
+    let relay = app.relay.as_ref().ok_or(ServiceError {
+        code: "relay_unavailable",
+        status: 503,
+    })?;
     let service = &relay.service;
     let resource = service.resource(workspace, key)?;
     let label = clean_display_text(resource.definition["label"].as_str().unwrap_or_default());
@@ -113,12 +120,22 @@ fn apply(
             String::new()
         }
         Action::Assign | Action::Unassign => {
-            let screen = app.displays.store().get(workspace, &form.screen_id)
-                .ok().filter(|screen| screen.transport == "remote")
-                .ok_or(ServiceError { code: "relay_remote_required", status: 400 })?;
+            let screen = app
+                .displays
+                .store()
+                .get(workspace, &form.screen_id)
+                .ok()
+                .filter(|screen| screen.transport == "remote")
+                .ok_or(ServiceError {
+                    code: "relay_remote_required",
+                    status: 400,
+                })?;
             if matches!(action, Action::Assign) {
                 if !navigable(&screen) {
-                    return Err(ServiceError { code: "relay_navigation_required", status: 400 });
+                    return Err(ServiceError {
+                        code: "relay_navigation_required",
+                        status: 400,
+                    });
                 }
                 service.assign_navigation(workspace, key, &screen.id, relay.domain(), now)?;
             } else {
@@ -132,13 +149,37 @@ fn apply(
 
 fn message(code: &str) -> (&'static str, &'static str) {
     match code {
-        "relay_unavailable" => ("Relais indisponible. Le partage de ressources n’est pas configuré actuellement.", "Resource sharing is currently unavailable."),
-        "relay_resource_unknown" => ("Ressource introuvable. Cette ressource n’est plus disponible.", "This resource is no longer available."),
-        "relay_definition_changed" => ("Ressource modifiée. Rechargez la page et vérifiez les informations avant de l’activer.", "The resource definition changed. Reload the page and review the details before enabling it."),
-        "relay_resource_disabled" => ("Ressource inactive. Vérifiez puis activez cette ressource avant de l’afficher sur un écran.", "Review and enable this resource before showing it on a display."),
-        "relay_remote_required" => ("Écran incompatible. Choisissez un écran distant pour afficher cette ressource.", "Choose a remote display for this resource."),
-        "relay_navigation_required" => ("Écran incompatible. Cet écran ne permet pas de changer la page affichée.", "This display cannot navigate to another page."),
-        "relay_navigation_failed" => ("Affichage indisponible. La commande n’a pas pu être envoyée. L’accès demandé a été retiré.", "The display command failed and the new access was revoked."),
-        _ => ("Une erreur est survenue. Veuillez réessayer.", "An error occurred. Try again."),
+        "relay_unavailable" => (
+            "Relais indisponible. Le partage de ressources n’est pas configuré actuellement.",
+            "Resource sharing is currently unavailable.",
+        ),
+        "relay_resource_unknown" => (
+            "Ressource introuvable. Cette ressource n’est plus disponible.",
+            "This resource is no longer available.",
+        ),
+        "relay_definition_changed" => (
+            "Ressource modifiée. Rechargez la page et vérifiez les informations avant de l’activer.",
+            "The resource definition changed. Reload the page and review the details before enabling it.",
+        ),
+        "relay_resource_disabled" => (
+            "Ressource inactive. Vérifiez puis activez cette ressource avant de l’afficher sur un écran.",
+            "Review and enable this resource before showing it on a display.",
+        ),
+        "relay_remote_required" => (
+            "Écran incompatible. Choisissez un écran distant pour afficher cette ressource.",
+            "Choose a remote display for this resource.",
+        ),
+        "relay_navigation_required" => (
+            "Écran incompatible. Cet écran ne permet pas de changer la page affichée.",
+            "This display cannot navigate to another page.",
+        ),
+        "relay_navigation_failed" => (
+            "Affichage indisponible. La commande n’a pas pu être envoyée. L’accès demandé a été retiré.",
+            "The display command failed and the new access was revoked.",
+        ),
+        _ => (
+            "Une erreur est survenue. Veuillez réessayer.",
+            "An error occurred. Try again.",
+        ),
     }
 }

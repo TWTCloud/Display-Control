@@ -102,7 +102,9 @@ impl RelayCookies {
             return None;
         }
         let raw = decode(payload)?;
-        self.mac(host_label, &raw).verify_slice(&decode(tag)?).ok()?;
+        self.mac(host_label, &raw)
+            .verify_slice(&decode(tag)?)
+            .ok()?;
         let claims: Claims<'_> = serde_json::from_slice(&raw).ok()?;
         let (version, workspace, consumer, resource, generation, nonce, born, issued, expires) =
             claims;
@@ -233,7 +235,10 @@ mod tests {
         );
         let check = codec.read(&value, HOST, NOW);
         assert!(check.signature_valid);
-        assert_eq!(check.access.unwrap().resource_key, assignment().resource_key);
+        assert_eq!(
+            check.access.unwrap().resource_key,
+            assignment().resource_key
+        );
         assert!(!codec.read(&value, "bcdefghijklmnopq", NOW).signature_valid);
     }
 
@@ -246,7 +251,9 @@ mod tests {
         let now = now + RENEW_AFTER;
         let check = codec.read(&value, HOST, now);
         assert!(check.refresh);
-        let renewed = codec.issue(&check.access.unwrap(), HOST, now, check.born_at).unwrap();
+        let renewed = codec
+            .issue(&check.access.unwrap(), HOST, now, check.born_at)
+            .unwrap();
         assert_eq!(cookie_max_age(now, check.born_at), 1);
         let expired = codec.read(&renewed, HOST, now + 1);
         assert!(expired.signature_valid && expired.expired && !expired.refresh);
@@ -255,8 +262,14 @@ mod tests {
 
     #[test]
     fn cookie_extraction_requires_one_unambiguous_name() {
-        assert_eq!(cookie_value("a=1; __Host-relay=fixture; b=2"), Some("fixture"));
-        assert_eq!(cookie_value("__Host-relay=fixture; __Host-relay=fixture"), None);
+        assert_eq!(
+            cookie_value("a=1; __Host-relay=fixture; b=2"),
+            Some("fixture")
+        );
+        assert_eq!(
+            cookie_value("__Host-relay=fixture; __Host-relay=fixture"),
+            None
+        );
         assert_eq!(cookie_value("__host-relay=fixture"), None);
     }
 }

@@ -235,7 +235,10 @@ pub fn parse_resource(
     if fields.contains_key("methods_by_path") {
         return Err(InvalidResource::new("methods_by_path"));
     }
-    if fields.keys().any(|key| !RESOURCE_FIELDS.contains(&key.as_str())) {
+    if fields
+        .keys()
+        .any(|key| !RESOURCE_FIELDS.contains(&key.as_str()))
+    {
         return Err(InvalidResource::new("fields"));
     }
     let id = string(fields, "id", None)?;
@@ -294,7 +297,11 @@ fn string<'a>(
     key: &'static str,
     default: Option<&'a str>,
 ) -> Result<&'a str, InvalidResource> {
-    fields.get(key).map(Value::as_str).unwrap_or(default).ok_or_else(|| InvalidResource::new(key))
+    fields
+        .get(key)
+        .map(Value::as_str)
+        .unwrap_or(default)
+        .ok_or_else(|| InvalidResource::new(key))
 }
 
 fn label(value: &str, default: &str) -> Result<String, InvalidResource> {
@@ -307,7 +314,11 @@ fn label(value: &str, default: &str) -> Result<String, InvalidResource> {
             c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
         ))
         .collect();
-    Ok(if cleaned.is_empty() { default.to_owned() } else { cleaned })
+    Ok(if cleaned.is_empty() {
+        default.to_owned()
+    } else {
+        cleaned
+    })
 }
 
 fn declared_url(value: &str) -> Result<(Scheme, String, u16, String), InvalidResource> {
@@ -359,15 +370,18 @@ fn port(text: &str) -> Option<u16> {
 
 fn host_name(host: &str) -> Option<String> {
     if host.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
-        return host.parse::<Ipv4Addr>().ok().map(|address| address.to_string());
+        return host
+            .parse::<Ipv4Addr>()
+            .ok()
+            .map(|address| address.to_string());
     }
     let host = host.to_ascii_lowercase();
     let name = host.strip_suffix('.').unwrap_or(&host);
     let final_label = name.rsplit('.').next()?;
     let numeric_final = final_label.bytes().all(|c| c.is_ascii_digit())
-        || final_label.strip_prefix("0x").is_some_and(|label| {
-            label.bytes().all(|c| c.is_ascii_hexdigit())
-        });
+        || final_label
+            .strip_prefix("0x")
+            .is_some_and(|label| label.bytes().all(|c| c.is_ascii_hexdigit()));
     (host.len() <= 253 && !numeric_final && name.split('.').all(valid_dns_label)).then_some(host)
 }
 
@@ -404,20 +418,27 @@ fn paths(value: Option<&Value>) -> Result<Vec<String>, InvalidResource> {
         return Ok(vec!["/".to_owned()]);
     };
     let error = InvalidResource::new("paths");
-    let values = value.as_array().filter(|paths| !paths.is_empty()).ok_or(error)?;
-    values.iter().map(|value| {
-        let path = value.as_str().ok_or(error)?;
-        let valid_prefix_byte = |c: u8| c.is_ascii_alphanumeric() || b"._~!$&'()*+,=:/-".contains(&c);
-        if path.len() > MAX_TARGET_BYTES
-            || !path.starts_with('/')
-            || !path.bytes().all(valid_prefix_byte)
-            || (path != "/" && (path.ends_with('/') || path.contains("//")))
-            || path.split('/').any(|part| matches!(part, "." | ".."))
-        {
-            return Err(error);
-        }
-        Ok(path.to_owned())
-    }).collect()
+    let values = value
+        .as_array()
+        .filter(|paths| !paths.is_empty())
+        .ok_or(error)?;
+    values
+        .iter()
+        .map(|value| {
+            let path = value.as_str().ok_or(error)?;
+            let valid_prefix_byte =
+                |c: u8| c.is_ascii_alphanumeric() || b"._~!$&'()*+,=:/-".contains(&c);
+            if path.len() > MAX_TARGET_BYTES
+                || !path.starts_with('/')
+                || !path.bytes().all(valid_prefix_byte)
+                || (path != "/" && (path.ends_with('/') || path.contains("//")))
+                || path.split('/').any(|part| matches!(part, "." | ".."))
+            {
+                return Err(error);
+            }
+            Ok(path.to_owned())
+        })
+        .collect()
 }
 
 fn methods(value: Option<&Value>) -> Result<BTreeSet<String>, InvalidResource> {
@@ -425,7 +446,10 @@ fn methods(value: Option<&Value>) -> Result<BTreeSet<String>, InvalidResource> {
         return Ok(SAFE_METHODS.into_iter().map(str::to_owned).collect());
     };
     let error = InvalidResource::new("methods");
-    let values = value.as_array().filter(|methods| !methods.is_empty()).ok_or(error)?;
+    let values = value
+        .as_array()
+        .filter(|methods| !methods.is_empty())
+        .ok_or(error)?;
     let mut methods = BTreeSet::new();
     for value in values {
         let method = value.as_str().ok_or(error)?;
@@ -437,7 +461,9 @@ fn methods(value: Option<&Value>) -> Result<BTreeSet<String>, InvalidResource> {
 }
 
 fn networks(text: &[&str]) -> Vec<IpNet> {
-    text.iter().map(|value| value.parse().expect("static relay network")).collect()
+    text.iter()
+        .map(|value| value.parse().expect("static relay network"))
+        .collect()
 }
 
 fn declared_networks(value: Option<&Value>) -> Result<Vec<IpNet>, InvalidResource> {
@@ -449,23 +475,28 @@ fn declared_networks(value: Option<&Value>) -> Result<Vec<IpNet>, InvalidResourc
     if values.is_empty() {
         return Ok(DEFAULT_NETWORKS.to_vec());
     }
-    values.iter().map(|value| {
-        let text = value.as_str().ok_or(error)?;
-        let (address, prefix) = text.split_once('/').ok_or(error)?;
-        if !address.bytes().all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))
-            || prefix.len() > 3
-            || !prefix.bytes().all(|c| c.is_ascii_digit())
-        {
-            return Err(error);
-        }
-        let address: IpAddr = address.parse().map_err(|_| error)?;
-        let prefix: u8 = prefix.parse().map_err(|_| error)?;
-        let network = IpNet::new(address, prefix).map_err(|_| error)?;
-        if prefix == 0 || network.network() != address {
-            return Err(error);
-        }
-        Ok(network)
-    }).collect()
+    values
+        .iter()
+        .map(|value| {
+            let text = value.as_str().ok_or(error)?;
+            let (address, prefix) = text.split_once('/').ok_or(error)?;
+            if !address
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() || matches!(c, b':' | b'.'))
+                || prefix.len() > 3
+                || !prefix.bytes().all(|c| c.is_ascii_digit())
+            {
+                return Err(error);
+            }
+            let address: IpAddr = address.parse().map_err(|_| error)?;
+            let prefix: u8 = prefix.parse().map_err(|_| error)?;
+            let network = IpNet::new(address, prefix).map_err(|_| error)?;
+            if prefix == 0 || network.network() != address {
+                return Err(error);
+            }
+            Ok(network)
+        })
+        .collect()
 }
 
 /// The dialer retains the IPv6 scope when validating a resolved socket address.
@@ -486,13 +517,19 @@ pub fn check_address(resource: &Resource, address: IpAddr) -> Result<(), RelayEr
             }
             continue;
         }
-        if let Some((_, reason)) = DENIED_NETWORKS.iter().find(|(network, _)| network.contains(&view)) {
+        if let Some((_, reason)) = DENIED_NETWORKS
+            .iter()
+            .find(|(network, _)| network.contains(&view))
+        {
             return Err(RelayError::with_reason("target_denied", reason));
         }
         network_views.push(view);
     }
     if network_views.iter().any(|view| {
-        !resource.networks.iter().any(|network| network.contains(view))
+        !resource
+            .networks
+            .iter()
+            .any(|network| network.contains(view))
     }) {
         return Err(RelayError::with_reason("target_denied", "outside_networks"));
     }
@@ -533,8 +570,10 @@ pub fn check_method(resource: &Resource, method: &str) -> Result<(), RelayError>
 
 /// Validate the request target and preserve the original bytes for forwarding.
 pub fn check_target<'a>(resource: &Resource, target: &'a str) -> Result<&'a str, RelayError> {
-    if target.len() > MAX_TARGET_BYTES || !target.starts_with('/')
-        || target.starts_with("//") || !valid_target_bytes(target)
+    if target.len() > MAX_TARGET_BYTES
+        || !target.starts_with('/')
+        || target.starts_with("//")
+        || !valid_target_bytes(target)
     {
         return Err(BAD_REQUEST);
     }
@@ -542,8 +581,11 @@ pub fn check_target<'a>(resource: &Resource, target: &'a str) -> Result<&'a str,
     if path.contains('@') || encoded_contains(path, &[b'/', b'\\', 0]) {
         return Err(BAD_REQUEST);
     }
-    let decoded = percent_decode_str(path).decode_utf8().map_err(|_| BAD_REQUEST)?;
-    if decoded.contains('@') || decoded.chars().any(|c| c.is_control())
+    let decoded = percent_decode_str(path)
+        .decode_utf8()
+        .map_err(|_| BAD_REQUEST)?;
+    if decoded.contains('@')
+        || decoded.chars().any(|c| c.is_control())
         || encoded_contains(&decoded, &[b'.', b'/', b'\\', 0])
     {
         return Err(BAD_REQUEST);
@@ -555,9 +597,11 @@ pub fn check_target<'a>(resource: &Resource, target: &'a str) -> Result<&'a str,
     }) {
         return Err(BAD_REQUEST);
     }
-    if !resource.paths.iter().any(|prefix| {
-        prefix == "/" || head_matches(&segments, prefix[1..].split('/'))
-    }) {
+    if !resource
+        .paths
+        .iter()
+        .any(|prefix| prefix == "/" || head_matches(&segments, prefix[1..].split('/')))
+    {
         return Err(RelayError::with_reason("target_denied", "outside_paths"));
     }
     Ok(target)
@@ -584,7 +628,10 @@ fn valid_target_bytes(target: &str) -> bool {
 fn encoded_contains(path: &str, forbidden: &[u8]) -> bool {
     path.as_bytes().windows(3).any(|window| {
         if let [b'%', high, low] = window
-            && let (Some(high), Some(low)) = (char::from(*high).to_digit(16), char::from(*low).to_digit(16))
+            && let (Some(high), Some(low)) = (
+                char::from(*high).to_digit(16),
+                char::from(*low).to_digit(16),
+            )
         {
             forbidden.contains(&((high * 16 + low) as u8))
         } else {
@@ -624,7 +671,8 @@ pub fn rewrite_location(
     // Keep the original escaped path and query for the policy and the response.
     let reference = same_scheme_reference(location, resource.scheme)?;
     let target = if let Some(authority) = reference.strip_prefix("//") {
-        let (host, port, target) = authority_target(authority, resource.scheme).ok_or(REDIRECT_REFUSED)?;
+        let (host, port, target) =
+            authority_target(authority, resource.scheme).ok_or(REDIRECT_REFUSED)?;
         if host != resource.host || port != resource.port {
             return Err(REDIRECT_REFUSED);
         }
@@ -660,7 +708,9 @@ fn relative_target(base: &str, reference: &str) -> String {
     let raw = if absolute {
         path.to_owned()
     } else {
-        let directory = base_path.rsplit_once('/').map_or("", |(directory, _)| directory);
+        let directory = base_path
+            .rsplit_once('/')
+            .map_or("", |(directory, _)| directory);
         format!("{directory}/{path}")
     };
     let mut segments: Vec<_> = raw[1..].split('/').collect();
@@ -669,7 +719,9 @@ fn relative_target(base: &str, reference: &str) -> String {
         segments.retain(|segment| !segment.is_empty());
         segments.push(last);
     }
-    let ends_in_dot = segments.last().is_some_and(|&segment| matches!(segment, "." | ".."));
+    let ends_in_dot = segments
+        .last()
+        .is_some_and(|&segment| matches!(segment, "." | ".."));
     let mut resolved = Vec::new();
     for segment in segments {
         match segment {
@@ -721,7 +773,10 @@ mod tests {
         assert_eq!(resource.origin(), "https://display.example.test");
         assert_eq!(resource.start(), "/boards/main?page=1");
         assert!(check_method(&resource, "GET").is_ok());
-        assert_eq!(check_method(&resource, "HEAD").unwrap_err().code, "method_not_allowed");
+        assert_eq!(
+            check_method(&resource, "HEAD").unwrap_err().code,
+            "method_not_allowed"
+        );
         assert!(check_address(&resource, "10.17.0.20".parse().unwrap()).is_ok());
         let outside = check_address(&resource, "10.19.0.20".parse().unwrap()).unwrap_err();
         assert_eq!(outside.reason, "outside_networks");
@@ -752,7 +807,12 @@ mod tests {
             "/boards/night?filter=a%20b"
         );
         assert_eq!(
-            rewrite_location(&resource, base, "https://display.example.test:443/boards/day").unwrap(),
+            rewrite_location(
+                &resource,
+                base,
+                "https://display.example.test:443/boards/day"
+            )
+            .unwrap(),
             "/boards/day"
         );
         assert_eq!(

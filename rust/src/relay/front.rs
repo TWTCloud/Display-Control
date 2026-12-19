@@ -19,7 +19,10 @@ use crate::auth::rate_limit::AttemptLimiter;
 use super::broker::{RelayFailure, RelayRequest, RelayStream, ResponseHead};
 use super::catalogue::valid_host_label;
 use super::cookie::{RelayCookies, cookie_max_age, cookie_value};
-use super::headers::{Header, response_headers, request_headers, security_headers, valid_header_name, valid_header_value};
+use super::headers::{
+    Header, request_headers, response_headers, security_headers, valid_header_name,
+    valid_header_value,
+};
 use super::http::{Request, write_bytes};
 use super::policy::{ControlPorts, check_method, check_target};
 use super::service::{RelayAccess, RelayService, Resolution};
@@ -29,12 +32,17 @@ mod tests;
 
 const BOOTSTRAP_BYTES: usize = 2048;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
-const DEFAULT_CSP: &str = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const DEFAULT_CSP: &str =
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const COOKIE_NAME: &str = "__Host-relay";
 const ENTER_PATH: &str = "/_relay/enter";
 const SESSION_PATH: &str = "/_relay/session";
 
-pub fn validate_relay_domain(value: &str, admin: &str, reader: &str) -> Result<String, &'static str> {
+pub fn validate_relay_domain(
+    value: &str,
+    admin: &str,
+    reader: &str,
+) -> Result<String, &'static str> {
     let invalid = "DISPLAY_RELAY_DOMAIN doit être un domaine DNS ASCII distinct des hôtes du contrôleur et du lecteur.";
     if value.trim().is_empty() {
         return Ok(String::new());
@@ -42,24 +50,44 @@ pub fn validate_relay_domain(value: &str, admin: &str, reader: &str) -> Result<S
     let domain = value.to_ascii_lowercase();
     let valid_label = |label: &str| {
         (1..=63).contains(&label.len())
-            && label.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-            && label.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
-            && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            && label
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && label
+                .as_bytes()
+                .last()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
     };
     let last = domain.rsplit('.').next().ok_or(invalid)?;
-    if !domain.is_ascii() || domain.len() > 236 || !domain.contains('.') || !domain.split('.').all(valid_label)
+    if !domain.is_ascii()
+        || domain.len() > 236
+        || !domain.contains('.')
+        || !domain.split('.').all(valid_label)
         || last.bytes().all(|byte| byte.is_ascii_digit())
-        || last.strip_prefix("0x").is_some_and(|tail| !tail.is_empty() && tail.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        || last.strip_prefix("0x").is_some_and(|tail| {
+            !tail.is_empty() && tail.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
         || domain.parse::<IpAddr>().is_ok()
     {
         return Err(invalid);
     }
-    for origin in [admin, reader].into_iter().filter(|origin| !origin.is_empty()) {
+    for origin in [admin, reader]
+        .into_iter()
+        .filter(|origin| !origin.is_empty())
+    {
         let parsed = Url::parse(origin).map_err(|_| invalid)?;
         let host = parsed.host_str().ok_or(invalid)?.trim_end_matches('.');
-        if !matches!(parsed.scheme(), "http" | "https") || !parsed.username().is_empty() || parsed.password().is_some()
+        if !matches!(parsed.scheme(), "http" | "https")
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
             || host.eq_ignore_ascii_case(&domain)
-            || host.strip_suffix(&domain).is_some_and(|prefix| prefix.ends_with('.'))
+            || host
+                .strip_suffix(&domain)
+                .is_some_and(|prefix| prefix.ends_with('.'))
         {
             return Err(invalid);
         }
@@ -86,7 +114,15 @@ impl RelayFront {
         trusted: Vec<IpNet>,
         client_ip_header: HeaderName,
     ) -> Self {
-        Self { service, domain, ports, trusted, client_ip_header, cookies: RelayCookies::new(secret), limiter: AttemptLimiter::default() }
+        Self {
+            service,
+            domain,
+            ports,
+            trusted,
+            client_ip_header,
+            cookies: RelayCookies::new(secret),
+            limiter: AttemptLimiter::default(),
+        }
     }
 
     pub fn domain(&self) -> &str {
@@ -97,23 +133,36 @@ impl RelayFront {
         if !host.is_ascii() || host.len() > 257 {
             return None;
         }
-        let hostname = host.strip_suffix(":443").unwrap_or(host).to_ascii_lowercase();
+        let hostname = host
+            .strip_suffix(":443")
+            .unwrap_or(host)
+            .to_ascii_lowercase();
         let (label, suffix) = hostname.split_once('.')?;
         (suffix == self.domain && valid_host_label(label)).then(|| label.to_owned())
     }
 
     fn bucket(&self, request: &Request, peer: SocketAddr) -> String {
         let mut address = peer.ip().to_canonical();
-        let in_trusted = |address: IpAddr| self.trusted.iter().any(|network| network.contains(&address));
+        let in_trusted = |address: IpAddr| {
+            self.trusted
+                .iter()
+                .any(|network| network.contains(&address))
+        };
         if in_trusted(address)
-            && let Some(candidate) = request.header(self.client_ip_header.as_str()).rsplit(',')
-                .filter_map(|value| value.trim().parse::<IpAddr>().ok()).map(|address| address.to_canonical())
+            && let Some(candidate) = request
+                .header(self.client_ip_header.as_str())
+                .rsplit(',')
+                .filter_map(|value| value.trim().parse::<IpAddr>().ok())
+                .map(|address| address.to_canonical())
                 .find(|candidate| !in_trusted(*candidate))
         {
             address = candidate;
         }
         match address {
-            IpAddr::V6(address) => ipnet::Ipv6Net::new(address, 64).expect("fixed IPv6 prefix").trunc().to_string(),
+            IpAddr::V6(address) => ipnet::Ipv6Net::new(address, 64)
+                .expect("fixed IPv6 prefix")
+                .trunc()
+                .to_string(),
             IpAddr::V4(address) => address.to_string(),
         }
     }
@@ -129,11 +178,17 @@ impl RelayFront {
     }
 
     pub(super) async fn dispatch(self: &Arc<Self>, request: Request, peer: SocketAddr) -> Response {
-        let Some(label) = self.host_label(request.header("host")) else { return self.failure(&request, peer) };
+        let Some(label) = self.host_label(request.header("host")) else {
+            return self.failure(&request, peer);
+        };
         let origin = format!("https://{label}.{}", self.domain);
         let path = request.raw_target.split('?').next().unwrap_or_default();
         if path == ENTER_PATH && request.method == "GET" {
-            return if request.raw_target == path { enter() } else { error_response(StatusCode::BAD_REQUEST, None, None) };
+            return if request.raw_target == path {
+                enter()
+            } else {
+                error_response(StatusCode::BAD_REQUEST, None, None)
+            };
         }
         if path == SESSION_PATH && request.method == "POST" {
             return self.exchange(request, peer, &origin, label).await;
@@ -157,7 +212,13 @@ impl RelayFront {
             return error_response(StatusCode::NOT_FOUND, None, None);
         }
         let (mut response, may_refresh) = self.proxy(resolution, &request, &origin).await;
-        if may_refresh && checked.refresh && self.resolve(access.clone(), label.clone()).await.is_ok_and(|value| value.is_some()) {
+        if may_refresh
+            && checked.refresh
+            && self
+                .resolve(access.clone(), label.clone())
+                .await
+                .is_ok_and(|value| value.is_some())
+        {
             let _ = self.set_cookie(&mut response, &access, &label, checked.born_at);
         }
         response
@@ -166,15 +227,31 @@ impl RelayFront {
     async fn resolve(&self, access: RelayAccess, label: String) -> Result<Option<Resolution>, ()> {
         let service = Arc::clone(&self.service);
         tokio::task::spawn_blocking(move || service.resolve(&access, &label))
-            .await.map_err(|_| ())?.map_err(|_| ())
+            .await
+            .map_err(|_| ())?
+            .map_err(|_| ())
     }
 
-    async fn exchange(&self, request: Request, peer: SocketAddr, origin: &str, label: String) -> Response {
+    async fn exchange(
+        &self,
+        request: Request,
+        peer: SocketAddr,
+        origin: &str,
+        label: String,
+    ) -> Response {
         if request.header("origin") != origin {
             return self.failure(&request, peer);
         }
-        let mime = request.header("content-type").split(';').next().unwrap_or_default();
-        if request.raw_target != SESSION_PATH || !mime.trim().eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+        let mime = request
+            .header("content-type")
+            .split(';')
+            .next()
+            .unwrap_or_default();
+        if request.raw_target != SESSION_PATH
+            || !mime
+                .trim()
+                .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        {
             return error_response(StatusCode::BAD_REQUEST, None, None);
         }
         if request.body.len() > BOOTSTRAP_BYTES {
@@ -185,7 +262,8 @@ impl RelayFront {
         };
         let service = Arc::clone(&self.service);
         let lookup_label = label.clone();
-        let result = tokio::task::spawn_blocking(move || service.verify(&lookup_label, &capability)).await;
+        let result =
+            tokio::task::spawn_blocking(move || service.verify(&lookup_label, &capability)).await;
         let (access, resolution) = match result {
             Ok(Ok(Some(values))) => values,
             Ok(Ok(None)) => return self.failure(&request, peer),
@@ -200,34 +278,66 @@ impl RelayFront {
         if decoded_path(start).is_none_or(|path| reserved(&path)) {
             return error_response(StatusCode::FORBIDDEN, None, None);
         }
-        let mut response = Response::small(StatusCode::SEE_OTHER, "text/html; charset=utf-8", Vec::new());
+        let mut response = Response::small(
+            StatusCode::SEE_OTHER,
+            "text/html; charset=utf-8",
+            Vec::new(),
+        );
         response.headers.push(("Location".into(), start.to_owned()));
-        if self.set_cookie(&mut response, &access, &label, None).is_err() {
+        if self
+            .set_cookie(&mut response, &access, &label, None)
+            .is_err()
+        {
             return error_response(StatusCode::INTERNAL_SERVER_ERROR, None, None);
         }
         response
     }
 
-    async fn proxy(&self, resolution: Resolution, request: &Request, origin: &str) -> (Response, bool) {
+    async fn proxy(
+        &self,
+        resolution: Resolution,
+        request: &Request,
+        origin: &str,
+    ) -> (Response, bool) {
         let Ok(policy) = resolution.announcement.request_policy(&self.ports) else {
             return (error_response(StatusCode::FORBIDDEN, None, None), false);
         };
-        let allowed = policy.methods().iter().cloned().collect::<Vec<_>>().join(", ");
-        let fields = match request_headers(&request.headers, &request.method, origin, &policy.origin()) {
-            Ok(fields) => fields,
-            Err(error) => return (error_response(status(error.status), None, Some(&allowed)), false),
-        };
+        let allowed = policy
+            .methods()
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        let fields =
+            match request_headers(&request.headers, &request.method, origin, &policy.origin()) {
+                Ok(fields) => fields,
+                Err(error) => {
+                    return (
+                        error_response(status(error.status), None, Some(&allowed)),
+                        false,
+                    );
+                }
+            };
         if check_method(&policy, &request.method).is_err() {
-            return (error_response(StatusCode::METHOD_NOT_ALLOWED, None, Some(&allowed)), false);
+            return (
+                error_response(StatusCode::METHOD_NOT_ALLOWED, None, Some(&allowed)),
+                false,
+            );
         }
         let target = match check_target(&policy, &request.raw_target) {
             Ok(target) => target,
             Err(error) => {
-                let status = if error.code == "target_denied" { StatusCode::FORBIDDEN } else { StatusCode::BAD_REQUEST };
+                let status = if error.code == "target_denied" {
+                    StatusCode::FORBIDDEN
+                } else {
+                    StatusCode::BAD_REQUEST
+                };
                 return (error_response(status, None, None), false);
             }
         };
-        let Some(path) = decoded_path(target) else { return (error_response(StatusCode::BAD_REQUEST, None, None), false) };
+        let Some(path) = decoded_path(target) else {
+            return (error_response(StatusCode::BAD_REQUEST, None, None), false);
+        };
         if reserved(&path) {
             return (error_response(StatusCode::NOT_FOUND, None, None), false);
         }
@@ -235,8 +345,11 @@ impl RelayFront {
             return (error_response(StatusCode::BAD_REQUEST, None, None), false);
         }
         let definition = RelayRequest {
-            method: request.method.clone(), path: target.to_owned(), headers: fields,
-            window: 8, timeout_ms: 60_000,
+            method: request.method.clone(),
+            path: target.to_owned(),
+            headers: fields,
+            window: 8,
+            timeout_ms: 60_000,
         };
         (self.upstream(resolution, definition).await, true)
     }
@@ -244,7 +357,9 @@ impl RelayFront {
     async fn upstream(&self, resolution: Resolution, request: RelayRequest) -> Response {
         let method_is_head = request.method == "HEAD";
         let broker = self.service.broker.clone();
-        let result = tokio::task::spawn_blocking(move || broker.open(resolution.authorization, request)).await;
+        let result =
+            tokio::task::spawn_blocking(move || broker.open(resolution.authorization, request))
+                .await;
         let stream = match result {
             Ok(Ok(stream)) => stream,
             Ok(Err(error)) => return broker_error(error),
@@ -260,18 +375,34 @@ impl RelayFront {
             stream.reject_provider();
             return error_response(StatusCode::BAD_GATEWAY, None, None);
         };
-        if !(200..=599).contains(&header.status) || (header.body && (method_is_head || no_content_status))
-            || (!header.body && !method_is_head && !no_content_status && policy.content_length.is_some_and(|size| size != 0))
+        if !(200..=599).contains(&header.status)
+            || (header.body && (method_is_head || no_content_status))
+            || (!header.body
+                && !method_is_head
+                && !no_content_status
+                && policy.content_length.is_some_and(|size| size != 0))
         {
             stream.reject_provider();
             return error_response(StatusCode::BAD_GATEWAY, None, None);
         }
-        if !policy.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-type")) {
-            policy.headers.push(("Content-Type".to_owned(), "application/octet-stream".to_owned()));
+        if !policy
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        {
+            policy.headers.push((
+                "Content-Type".to_owned(),
+                "application/octet-stream".to_owned(),
+            ));
         }
         Response {
-            status: status(header.status), headers: policy.headers,
-            body: Body::Proxy(Proxy { stream, head: header, length: policy.content_length }),
+            status: status(header.status),
+            headers: policy.headers,
+            body: Body::Proxy(Proxy {
+                stream,
+                head: header,
+                length: policy.content_length,
+            }),
         }
     }
 
@@ -283,10 +414,16 @@ impl RelayFront {
         born_at: Option<i64>,
     ) -> Result<(), ()> {
         let now = epoch_seconds();
-        let value = self.cookies.issue(access, label, now, born_at).map_err(|_| ())?;
+        let value = self
+            .cookies
+            .issue(access, label, now, born_at)
+            .map_err(|_| ())?;
         let age = cookie_max_age(now, born_at);
-        let expires = now.checked_add(age).and_then(|seconds| u64::try_from(seconds).ok())
-            .and_then(|seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds))).ok_or(())?;
+        let expires = now
+            .checked_add(age)
+            .and_then(|seconds| u64::try_from(seconds).ok())
+            .and_then(|seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds)))
+            .ok_or(())?;
         let expires = httpdate::fmt_http_date(expires);
         response.headers.push(("Set-Cookie".to_owned(), format!(
             "{COOKIE_NAME}={value}; Expires={expires}; Max-Age={age}; Secure; HttpOnly; Path=/; SameSite=Lax"
@@ -305,7 +442,10 @@ fn capability_field(body: &[u8]) -> Option<String> {
         return None;
     }
     let value = value.replace('+', " ");
-    percent_decode_str(&value).decode_utf8().ok().map(|value| value.into_owned())
+    percent_decode_str(&value)
+        .decode_utf8()
+        .ok()
+        .map(|value| value.into_owned())
 }
 
 fn reserved(path: &str) -> bool {
@@ -314,12 +454,18 @@ fn reserved(path: &str) -> bool {
 
 fn decoded_path(target: &str) -> Option<String> {
     let path = target.split('?').next()?;
-    percent_decode_str(path).decode_utf8().ok().map(|value| value.into_owned())
+    percent_decode_str(path)
+        .decode_utf8()
+        .ok()
+        .map(|value| value.into_owned())
 }
 
 fn epoch_seconds() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).ok()
-        .and_then(|duration| i64::try_from(duration.as_secs()).ok()).unwrap_or_default()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_secs()).ok())
+        .unwrap_or_default()
 }
 
 fn status(code: u16) -> StatusCode {
@@ -358,9 +504,11 @@ impl Response {
         let length = body.len().to_string();
         Self {
             status,
-            headers: vec![("Content-Type".to_owned(), mime.to_owned()),
+            headers: vec![
+                ("Content-Type".to_owned(), mime.to_owned()),
                 ("Content-Length".to_owned(), length),
-                ("Content-Security-Policy".to_owned(), DEFAULT_CSP.to_owned())],
+                ("Content-Security-Policy".to_owned(), DEFAULT_CSP.to_owned()),
+            ],
             body: Body::Small(body),
         }
     }
@@ -371,10 +519,18 @@ impl Response {
 }
 
 pub(super) fn transport_rejection(status: StatusCode) -> Response {
-    Response::small(status, "text/plain; charset=utf-8", b"Request rejected.\n".to_vec())
+    Response::small(
+        status,
+        "text/plain; charset=utf-8",
+        b"Request rejected.\n".to_vec(),
+    )
 }
 
-pub(super) fn error_response(status: StatusCode, retry: Option<u64>, allow: Option<&str>) -> Response {
+pub(super) fn error_response(
+    status: StatusCode,
+    retry: Option<u64>,
+    allow: Option<&str>,
+) -> Response {
     let text = match status {
         StatusCode::BAD_REQUEST => "Requête invalide.\n",
         StatusCode::FORBIDDEN => "Accès refusé.\n",
@@ -385,12 +541,20 @@ pub(super) fn error_response(status: StatusCode, retry: Option<u64>, allow: Opti
         StatusCode::INTERNAL_SERVER_ERROR => "Erreur interne.\n",
         _ => "Relais indisponible.\n",
     };
-    let mut response = Response::small(status, "text/plain; charset=utf-8", text.as_bytes().to_vec());
+    let mut response = Response::small(
+        status,
+        "text/plain; charset=utf-8",
+        text.as_bytes().to_vec(),
+    );
     if let Some(wait) = retry {
-        response.headers.push(("Retry-After".to_owned(), wait.to_string()));
+        response
+            .headers
+            .push(("Retry-After".to_owned(), wait.to_string()));
     }
     if status == StatusCode::METHOD_NOT_ALLOWED {
-        response.headers.push(("Allow".to_owned(), allow.unwrap_or("GET, HEAD").to_owned()));
+        response
+            .headers
+            .push(("Allow".to_owned(), allow.unwrap_or("GET, HEAD").to_owned()));
     }
     response
 }
@@ -401,22 +565,31 @@ fn enter() -> Response {
         return error_response(StatusCode::INTERNAL_SERVER_ERROR, None, None);
     }
     let nonce = URL_SAFE_NO_PAD.encode(nonce);
-    let body = format!(concat!(
-        "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\">",
-        "<title>Ouverture de la ressource</title><body><p>Ouverture de la ressource…</p>",
-        "<script nonce=\"{}\">",
-        "const capability = location.hash.slice(1);",
-        "history.replaceState(null, \"\", \"/_relay/enter\");",
-        "if (capability) {{",
-        "const form = document.createElement(\"form\");",
-        "form.method = \"POST\"; form.action = \"/_relay/session\";",
-        "const field = document.createElement(\"input\");",
-        "field.type = \"hidden\"; field.name = \"capability\"; field.value = capability;",
-        "form.appendChild(field); document.body.appendChild(form); form.submit();",
-        "}}</script></body></html>"
-    ), nonce);
-    let mut response = Response::small(StatusCode::OK, "text/html; charset=utf-8", body.into_bytes());
-    response.headers.retain(|(name, _)| name != "Content-Security-Policy");
+    let body = format!(
+        concat!(
+            "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\">",
+            "<title>Ouverture de la ressource</title><body><p>Ouverture de la ressource…</p>",
+            "<script nonce=\"{}\">",
+            "const capability = location.hash.slice(1);",
+            "history.replaceState(null, \"\", \"/_relay/enter\");",
+            "if (capability) {{",
+            "const form = document.createElement(\"form\");",
+            "form.method = \"POST\"; form.action = \"/_relay/session\";",
+            "const field = document.createElement(\"input\");",
+            "field.type = \"hidden\"; field.name = \"capability\"; field.value = capability;",
+            "form.appendChild(field); document.body.appendChild(form); form.submit();",
+            "}}</script></body></html>"
+        ),
+        nonce
+    );
+    let mut response = Response::small(
+        StatusCode::OK,
+        "text/html; charset=utf-8",
+        body.into_bytes(),
+    );
+    response
+        .headers
+        .retain(|(name, _)| name != "Content-Security-Policy");
     response.headers.push(("Content-Security-Policy".into(), format!(
         "default-src 'none'; script-src 'nonce-{nonce}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )));
@@ -429,15 +602,23 @@ pub(super) async fn write_response<S: AsyncWrite + Unpin>(
     response: Response,
 ) -> io::Result<()> {
     let code = response.status;
-    let body_allowed = method != "HEAD" && !matches!(code.as_u16(), 204 | 304) && code.as_u16() >= 200;
+    let body_allowed =
+        method != "HEAD" && !matches!(code.as_u16(), 204 | 304) && code.as_u16() >= 200;
     let fixed = security_headers();
-    let mut header = format!("HTTP/1.1 {} {}\r\nDate: {}\r\n",
-        code.as_u16(), code.canonical_reason().unwrap_or("Status"),
-        httpdate::fmt_http_date(SystemTime::now()));
+    let mut header = format!(
+        "HTTP/1.1 {} {}\r\nDate: {}\r\n",
+        code.as_u16(),
+        code.canonical_reason().unwrap_or("Status"),
+        httpdate::fmt_http_date(SystemTime::now())
+    );
     let mut content_length = false;
     for (name, value) in response.headers {
-        if fixed.iter().any(|(fixed, _)| name.eq_ignore_ascii_case(fixed))
-            || ["Connection", "Transfer-Encoding", "Date"].iter().any(|fixed| name.eq_ignore_ascii_case(fixed))
+        if fixed
+            .iter()
+            .any(|(fixed, _)| name.eq_ignore_ascii_case(fixed))
+            || ["Connection", "Transfer-Encoding", "Date"]
+                .iter()
+                .any(|fixed| name.eq_ignore_ascii_case(fixed))
         {
             continue;
         }
@@ -479,20 +660,39 @@ pub(super) async fn write_response<S: AsyncWrite + Unpin>(
     Ok(())
 }
 
-async fn write_proxy_body<S: AsyncWrite + Unpin>(outgoing: &mut S, proxy: &Proxy, chunked: bool) -> io::Result<()> {
+async fn write_proxy_body<S: AsyncWrite + Unpin>(
+    outgoing: &mut S,
+    proxy: &Proxy,
+    chunked: bool,
+) -> io::Result<()> {
     let mut total = 0usize;
     loop {
-        let chunk = proxy.stream.next_chunk().await
+        let chunk = proxy
+            .stream
+            .next_chunk()
+            .await
             .map_err(|_| io::Error::from(io::ErrorKind::ConnectionAborted))?
             .ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionAborted))?;
         total = total.saturating_add(chunk.data.len());
-        if total > MAX_BODY_BYTES || proxy.length.is_some_and(|size| total > size || (chunk.last && total != size)) {
+        if total > MAX_BODY_BYTES
+            || proxy
+                .length
+                .is_some_and(|size| total > size || (chunk.last && total != size))
+        {
             proxy.stream.reject_provider();
             return Err(io::Error::from(io::ErrorKind::InvalidData));
         }
-        let deadline = proxy.stream.observe().deadline.ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionAborted))?;
-        tokio::time::timeout_at(tokio::time::Instant::from_std(deadline),
-            write_chunk(outgoing, &chunk.data, chunked)).await.map_err(io::Error::from)??;
+        let deadline = proxy
+            .stream
+            .observe()
+            .deadline
+            .ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionAborted))?;
+        tokio::time::timeout_at(
+            tokio::time::Instant::from_std(deadline),
+            write_chunk(outgoing, &chunk.data, chunked),
+        )
+        .await
+        .map_err(io::Error::from)??;
         if !proxy.stream.acknowledge_chunk(&chunk) {
             return Err(io::Error::from(io::ErrorKind::ConnectionAborted));
         }
@@ -502,13 +702,28 @@ async fn write_proxy_body<S: AsyncWrite + Unpin>(outgoing: &mut S, proxy: &Proxy
     }
 }
 
-async fn write_guarded<S: AsyncWrite + Unpin>(outgoing: &mut S, bytes: &[u8], stream: &RelayStream) -> io::Result<()> {
-    let deadline = stream.observe().deadline.ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionAborted))?;
-    tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), write_bytes(outgoing, bytes))
-        .await.map_err(io::Error::from)?
+async fn write_guarded<S: AsyncWrite + Unpin>(
+    outgoing: &mut S,
+    bytes: &[u8],
+    stream: &RelayStream,
+) -> io::Result<()> {
+    let deadline = stream
+        .observe()
+        .deadline
+        .ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionAborted))?;
+    tokio::time::timeout_at(
+        tokio::time::Instant::from_std(deadline),
+        write_bytes(outgoing, bytes),
+    )
+    .await
+    .map_err(io::Error::from)?
 }
 
-async fn write_chunk<S: AsyncWrite + Unpin>(outgoing: &mut S, bytes: &[u8], chunked: bool) -> io::Result<()> {
+async fn write_chunk<S: AsyncWrite + Unpin>(
+    outgoing: &mut S,
+    bytes: &[u8],
+    chunked: bool,
+) -> io::Result<()> {
     if bytes.is_empty() {
         return Ok(());
     }

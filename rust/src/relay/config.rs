@@ -81,7 +81,8 @@ fn load(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| ConfigurationError::Invalid)?;
     let public = announce_catalogue(&resources, &ports).map_err(|_| ConfigurationError::Invalid)?;
-    let announcements = parse_catalogue(&public, &ports).map_err(|_| ConfigurationError::Invalid)?;
+    let announcements =
+        parse_catalogue(&public, &ports).map_err(|_| ConfigurationError::Invalid)?;
     Ok(Some(RelayConfiguration {
         configured: true,
         resources,
@@ -99,7 +100,9 @@ fn read_configuration(directory: &Path) -> Result<Option<Vec<u8>>, Configuration
         Err(_) => return Err(ConfigurationError::Unreadable),
     };
     let file = File::from(descriptor);
-    let metadata = file.metadata().map_err(|_| ConfigurationError::Unreadable)?;
+    let metadata = file
+        .metadata()
+        .map_err(|_| ConfigurationError::Unreadable)?;
     if !metadata.is_file() || metadata.permissions().mode() & 0o077 != 0 {
         return Err(ConfigurationError::Unreadable);
     }
@@ -188,8 +191,11 @@ mod tests {
         );
         let duplicate = load_configuration_with(directory.path(), |_| None);
         assert_eq!(duplicate.error, "config_invalid");
-        fs::set_permissions(directory.path().join(FILE_NAME), fs::Permissions::from_mode(0o640))
-            .unwrap();
+        fs::set_permissions(
+            directory.path().join(FILE_NAME),
+            fs::Permissions::from_mode(0o640),
+        )
+        .unwrap();
         let shared = load_configuration_with(directory.path(), |_| None);
         assert_eq!(shared.error, "config_unreadable");
     }
