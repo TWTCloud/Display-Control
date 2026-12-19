@@ -191,7 +191,7 @@ async fn dashboard(
 ) -> Result<Response, WebError> {
     let worker = Arc::clone(app);
     let now = epoch_seconds();
-    let (rows, lan) = blocking(move || {
+    let (rows, lan, relay) = blocking(move || {
         let rows = worker
             .displays
             .store()
@@ -200,6 +200,12 @@ async fn dashboard(
         let lan = worker
             .accounts
             .lan_access(&workspace)
+            .map_err(WebError::internal)?;
+        let relay = worker
+            .relay
+            .as_ref()
+            .map(|relay| relay.service.dashboard(&workspace, &rows))
+            .transpose()
             .map_err(WebError::internal)?;
         let mut observed_rows = Vec::with_capacity(rows.len());
         for row in rows {
@@ -216,7 +222,7 @@ async fn dashboard(
             };
             observed_rows.push((row, observation));
         }
-        Ok((observed_rows, lan))
+        Ok((observed_rows, lan, relay))
     })
     .await?;
     let discovered = app
@@ -302,6 +308,7 @@ async fn dashboard(
                 controller_url: &app.local_url,
                 fingerprint: &app.local_fingerprint,
                 reader_enabled: app.reader.is_some(),
+                relay: relay.as_ref(),
                 pairing: lan.then(|| state.prefill.form(state.prefilling)),
                 discovery: discovered_cards.as_deref(),
                 displays: &cards,
@@ -316,6 +323,31 @@ async fn dashboard(
             .insert(header::RETRY_AFTER, wait.into());
     }
     Ok(response)
+}
+
+pub(super) async fn relay_feedback_page(
+    app: &Arc<App>,
+    view: View,
+    workspace: String,
+    place: String,
+    status: StatusCode,
+    text: String,
+) -> Result<Response, WebError> {
+    dashboard(
+        app,
+        view,
+        workspace,
+        PageState {
+            notice: Some(Notice {
+                place,
+                text,
+                error: true,
+            }),
+            status,
+            ..PageState::default()
+        },
+    )
+    .await
 }
 
 #[derive(Default, Deserialize)]

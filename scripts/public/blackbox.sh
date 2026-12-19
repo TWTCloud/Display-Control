@@ -24,9 +24,11 @@ case "${GITHUB_WORKFLOW_REF:-}" in
       scenarios+='|Agent LAN, appairage, commandes et isolation des espaces'
       scenarios+='|Lecteur web v2, appairage, commandes et repli HTTPS'
       scenarios+='|Lecteur web, ressources HTTP et séparation des origines'
+      scenarios+='|Façade TLS du relais et hôte de ressource isolé'
       arguments=(--test --test-concurrency=1 --test-name-pattern "^($scenarios)$"
         /contract-tests/blackbox/http-cli.test.mjs /contract-tests/blackbox/lan.test.mjs
-        /contract-tests/blackbox/reader-agent.test.mjs /contract-tests/blackbox/reader-boundary.test.mjs)
+        /contract-tests/blackbox/reader-agent.test.mjs /contract-tests/blackbox/reader-boundary.test.mjs
+        /contract-tests/blackbox/relay-front.test.mjs)
     else
       [[ $# == 2 && -x "$2" ]]
       storage_path="/usr/local/bin/display-control-storage"

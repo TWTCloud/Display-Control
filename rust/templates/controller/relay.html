@@ -1,0 +1,87 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% import "components/forms.html" as relay_forms %}
+{% import "controller/feedback.html" as relay_notices %}
+
+{% macro relay_approval(resource, csrf, locale) %}
+<div class="display-actions">
+{% if resource.enabled %}
+<form method="post" action="{{ resource.action }}/disable">{{ relay_forms::csrf(csrf) }}
+<button class="button button-danger" type="submit" aria-label="{{ locale.text("Désactiver", "Disable") }} {{ resource.label }}">{{ locale.text("Désactiver", "Disable") }}</button>
+</form>
+{% else %}
+<form method="post" action="{{ resource.action }}/enable">{{ relay_forms::csrf(csrf) }}
+<input type="hidden" name="digest" value="{{ resource.digest }}">
+<button class="button button-primary" type="submit" aria-label="{{ locale.text("Activer", "Enable") }} {{ resource.label }}">{{ locale.text("Activer", "Enable") }}</button>
+</form>
+{% endif %}
+</div>
+{% endmacro %}
+
+{% macro relay_navigation(resource, eligible, csrf, locale) %}
+{% if eligible.is_empty() %}
+<p class="muted">{{ locale.text("Ajoutez un écran distant permettant d’afficher une page.", "Add a remote display that can show a web page.") }}</p>
+{% else %}
+<form method="post" action="{{ resource.action }}/assign" class="display-url-form">{{ relay_forms::csrf(csrf) }}
+<label>{{ locale.text("Afficher sur…", "Show on…") }}
+<select name="screen_id" aria-label="{{ locale.text("Afficher sur… (ressource", "Show on… (resource") }} {{ resource.label }})" required>
+{% for screen in eligible.iter() %}<option value="{{ screen.id }}">{{ screen.label }}</option>{% endfor %}
+</select></label>
+<button class="button" type="submit" aria-label="{{ locale.text("Afficher la ressource", "Show the resource") }} {{ resource.label }}"{% if !resource.enabled %} disabled{% endif %}>{{ locale.text("Afficher la ressource", "Show the resource") }}</button>
+</form>
+{% endif %}
+{% endmacro %}
+
+{% let relay_locale = page.screen.locale %}
+<section class="discovery-section" aria-labelledby="relay-title">
+<div class="section-head"><div><span class="eyebrow">{{ relay_locale.text("Relais", "Relay") }}</span>
+<h2 id="relay-title">{{ relay_locale.text("Ressources partagées", "Shared resources") }}</h2></div></div>
+{% for owner in relay.groups %}
+<div class="panel"><div class="panel-head"><div>
+<span class="eyebrow">{{ relay_locale.text("Agent distant", "Remote agent") }}</span>
+<h3>{% if let Some(label) = owner.label %}{{ label }}{% else %}{{ relay_locale.text("Agent distant", "Remote agent") }}{% endif %}</h3>
+</div></div>
+<p class="muted" role="status">{{ owner.status.label(relay_locale) }}</p>
+{% for resource in owner.resources %}
+<article class="display-card resource">
+<div class="panel-head"><h4>{{ resource.label }}</h4>
+<span class="pill {{ resource.status.pill() }}">{{ resource.status.label(relay_locale) }}</span></div>
+{% if let Some(message) = relay_feedback %}
+{% if message.place == resource.feedback_place.as_str() %}{{ relay_notices::notice(relay_feedback) }}{% endif %}
+{% endif %}
+<dl class="resource-facts">
+<dt>{{ relay_locale.text("Identifiant", "Identifier") }}</dt><dd>{{ resource.identifier }}</dd>
+<dt>{{ relay_locale.text("Schéma", "Scheme") }}</dt><dd>{{ resource.scheme }}</dd>
+<dt>{{ relay_locale.text("Hôte", "Host") }}</dt><dd>{{ resource.host }}</dd>
+<dt>{{ relay_locale.text("Port", "Port") }}</dt><dd>{{ resource.port }}</dd>
+<dt>{{ relay_locale.text("Page de départ", "Start page") }}</dt><dd>{{ resource.start }}</dd>
+<dt>{{ relay_locale.text("Chemins autorisés", "Allowed paths") }}</dt><dd>{{ resource.paths }}</dd>
+<dt>{{ relay_locale.text("Méthodes autorisées", "Allowed methods") }}</dt><dd>{{ resource.methods }}</dd>
+<dt>{{ relay_locale.text("Bouclage autorisé", "Loopback allowed") }}</dt>
+<dd>{% if resource.allow_loopback %}{{ relay_locale.text("Oui", "Yes") }}{% else %}{{ relay_locale.text("Non", "No") }}{% endif %}</dd>
+<dt>{{ relay_locale.text("Empreinte TLS présente", "TLS fingerprint present") }}</dt>
+<dd>{% if resource.tls_pinned %}{{ relay_locale.text("Oui", "Yes") }}{% else %}{{ relay_locale.text("Non", "No") }}{% endif %}</dd>
+<dt>{{ relay_locale.text("Réseaux autorisés", "Allowed networks") }}</dt><dd>{{ resource.networks }}</dd>
+</dl>
+{% if resource.broader_networks %}
+<p class="notice notice-warning" role="status">{{ relay_locale.text("Réseaux élargis : cette ressource autorise des réseaux en dehors des plages privées habituelles.", "Expanded networks: this resource allows networks outside the usual private ranges.") }}</p>
+{% endif %}
+{% if resource.enabled %}
+{{ relay_navigation(resource, relay.eligible, fields.csrf, relay_locale) }}
+{{ relay_approval(resource, fields.csrf, relay_locale) }}
+{% else %}
+{{ relay_approval(resource, fields.csrf, relay_locale) }}
+{{ relay_navigation(resource, relay.eligible, fields.csrf, relay_locale) }}
+{% endif %}
+{% for display in resource.grants %}
+<form method="post" action="{{ resource.action }}/unassign" class="resource-grant">{{ relay_forms::csrf(fields.csrf) }}
+<input type="hidden" name="screen_id" value="{{ display.id }}"><span>{{ display.label }}</span>
+<button class="button" type="submit" aria-label="{{ relay_locale.text("Retirer l’accès de", "Remove access for") }} {{ display.label }} {{ relay_locale.text("à", "to") }} {{ resource.label }}">{{ relay_locale.text("Retirer l’accès", "Remove access") }}</button>
+</form>
+{% endfor %}
+</article>
+{% endfor %}
+</div>
+{% else %}
+<p class="muted">{{ relay_locale.text("Aucune ressource annoncée. Pour partager une ressource, vérifiez la configuration et mettez à jour votre agent distant.", "No resources announced. To share a resource, check the configuration and update your remote agent.") }}</p>
+{% endfor %}
+</section>
