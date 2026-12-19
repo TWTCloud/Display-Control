@@ -25,10 +25,10 @@ function parseJson(text, operation) {
   }
 }
 
-async function cli(args, options) {
+async function cli(args, options, stderr = "") {
   const result = await runCli(args, options);
   assert.equal(result.status, 0, args[0]);
-  assert.ok(result.stderr === "", `${args[0]} doit réussir sans diagnostic.`);
+  assert.ok(result.stderr === stderr, `${args[0]} doit fournir le diagnostic attendu.`);
   return parseJson(result.stdout, args[0]);
 }
 
@@ -128,7 +128,8 @@ async function createHistoricalFixture(t) {
   const usage = await cli(["usage-report"], legacy);
   assert.equal(usage.workspaces.length, 1);
   const [{ workspace_id: workspace }] = usage.workspaces;
-  const plan = await cli(["set-plan", workspace, "--max-screens", "4", "--source", "migration-fixture"], legacy);
+  const planEvent = `entitlement event=plan_set workspace=${workspace} max_screens=4 period_end=none source=migration-fixture used=1 over=0\n`;
+  const plan = await cli(["set-plan", workspace, "--max-screens", "4", "--source", "migration-fixture"], legacy, planEvent);
   assert.equal(plan.max_screens, 4);
 
   const originalState = await readDatabase(join(original, dbName));

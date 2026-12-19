@@ -29,9 +29,9 @@ function expectCli(result, operation, status, stdout, stderr = "") {
   assert.ok(result.stderr === stderr, operation + " stderr did not match");
 }
 
-function cliJson(result, operation) {
+function cliJson(result, operation, stderr = "") {
   assert.equal(result.status, 0, operation + " exit status");
-  assert.ok(result.stderr === "", operation + " produced stderr");
+  assert.ok(result.stderr === stderr, operation + " stderr did not match");
   return parseJson(result.stdout, operation);
 }
 
@@ -155,8 +155,9 @@ test("CLI arguments, output, plan, backup and account changes", { timeout: 65_00
     workspace_id: workspace, mode: "allow_all", max_screens: 2, effective_max_screens: null,
     used: 0, state: "active", period_end: null, code: "",
   };
+  const planEvent = `entitlement event=plan_set workspace=${workspace} max_screens=2 period_end=none source=manual used=0 over=0\n`;
   assert.ok(isDeepStrictEqual(
-    cliJson(await run(["set-plan", workspace, "--max-screens", "2"]), "Set plan"), plan
+    cliJson(await run(["set-plan", workspace, "--max-screens", "2"]), "Set plan", planEvent), plan
   ), "Set plan response");
   assert.ok(isDeepStrictEqual(cliJson(await run(["show-plan", workspace]), "Show plan"), plan),
     "Stored plan response");

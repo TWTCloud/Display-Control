@@ -42,7 +42,7 @@ async function dashboard(admin) {
   return reply.body;
 }
 
-async function submit(admin, page, action, fields, status = 302) {
+async function submit(admin, page, action, fields, status = 303) {
   const reply = await admin.request(action, {
     method: "POST",
     form: { ...fields, csrf: csrfToken(page, action) },
