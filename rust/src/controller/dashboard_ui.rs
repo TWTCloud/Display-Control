@@ -6,7 +6,9 @@ use askama::Template;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::auth::ui::{AccessCopy, Locale, Page, Screen};
+use crate::entitlements::{PlanState, Snapshot};
 use crate::relay::dashboard_ui::{RelaySection, present_url};
+use crate::remote::enrolment_ui::RemoteForm;
 
 const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -22,6 +24,9 @@ pub struct DashboardFields<'a> {
     pub reader_enabled: bool,
     pub relay: Option<&'a RelaySection>,
     pub pairing: Option<PairForm<'a>>,
+    pub remote: RemoteForm<'a>,
+    pub quota: Option<Snapshot>,
+    pub quota_unavailable: bool,
     pub discovery: Option<&'a [DiscoveredCard<'a>]>,
     pub displays: &'a [DisplayCard<'a>],
     pub feedback: Option<Feedback<'a>>,
@@ -57,6 +62,7 @@ pub struct DisplayCard<'a> {
     pub render_status: Option<&'a str>,
     pub restore_pending: bool,
     pub web: Option<WebControls>,
+    pub remote: Option<RemoteControls<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -64,6 +70,16 @@ pub struct WebControls {
     pub online: bool,
     pub navigate: bool,
     pub refresh: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct RemoteControls<'a> {
+    pub online: bool,
+    pub waiting: bool,
+    pub navigate: bool,
+    pub refresh: bool,
+    pub power: bool,
+    pub refresh_status: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,11 +133,13 @@ struct CardView<'a> {
     power_text: &'static str,
     link: String,
     render_text: Option<&'static str>,
+    refresh_text: Option<&'static str>,
     restore_pending: bool,
     lan_actions: bool,
     navigate: bool,
     refresh: bool,
     refresh_disabled: bool,
+    power: bool,
     revoke: bool,
     action_id: String,
     input_url: &'a str,
@@ -156,12 +174,16 @@ impl<'a> CardView<'a> {
                     state,
                 )
             }
-            Transport::Remote => (
-                locale.text("Écran distant", "Remote display"),
-                locale.text("distant", "remote"),
-                "pill-off",
-                locale.text("Hors ligne", "Offline"),
-            ),
+            Transport::Remote => {
+                let (class, state) = if !card.remote.is_some_and(|remote| remote.online) {
+                    ("pill-off", locale.text("Hors ligne", "Offline"))
+                } else if card.power == "off" {
+                    ("pill-off", locale.text("Éteint", "Off"))
+                } else {
+                    ("", locale.text("Allumé", "On"))
+                };
+                (locale.text("Écran distant", "Remote display"), locale.text("distant", "remote"), class, state)
+            }
             Transport::Web => (
                 locale.text("Lecteur web expérimental", "Experimental web player"),
                 locale.text("navigateur", "browser"),
@@ -180,6 +202,8 @@ impl<'a> CardView<'a> {
                     "Status recorded at the last command. The controller does not monitor this display continuously.",
                 )
                 .to_owned(),
+            Transport::Remote if card.remote.is_some_and(|remote| remote.online && remote.waiting) => locale.text("En attente d’application", "Waiting to apply").to_owned(),
+            Transport::Remote if card.remote.is_some_and(|remote| remote.online) => locale.text("En ligne", "Online").to_owned(),
             Transport::Remote => remote_link_status(locale, card.offline_for),
             Transport::Web => String::new(),
         };
@@ -196,7 +220,7 @@ impl<'a> CardView<'a> {
         } else {
             ("on", locale.text("Allumer", "Turn on"))
         };
-        let revoke = lan_actions || card.web.is_some();
+        let revoke = lan_actions || card.web.is_some() || card.remote.is_some();
         let (action_id, revoke_confirmation) = if revoke {
             let confirmation = match locale {
                 Locale::French => format!(
@@ -225,11 +249,13 @@ impl<'a> CardView<'a> {
             power_text,
             link,
             render_text,
+            refresh_text: card.remote.and_then(|remote| remote.refresh_status).map(|status| refresh_label(locale, status)),
             restore_pending,
             lan_actions,
-            navigate: lan_actions || card.web.is_some_and(|web| web.navigate),
-            refresh: lan_actions || card.web.is_some_and(|web| web.refresh),
-            refresh_disabled: card.web.is_some_and(|web| !web.online),
+            navigate: lan_actions || card.web.is_some_and(|web| web.navigate) || card.remote.is_some_and(|remote| remote.navigate),
+            refresh: lan_actions || card.web.is_some_and(|web| web.refresh) || card.remote.is_some_and(|remote| remote.refresh),
+            refresh_disabled: card.web.is_some_and(|web| !web.online) || card.remote.is_some_and(|remote| !remote.online),
+            power: lan_actions || card.remote.is_some_and(|remote| remote.power),
             revoke,
             action_id,
             input_url,
@@ -239,6 +265,17 @@ impl<'a> CardView<'a> {
             revoke_confirmation,
             feedback,
         }
+    }
+}
+
+fn refresh_label(locale: Locale, status: &str) -> &'static str {
+    match status {
+        "applied" => locale.text("Rafraîchissement confirmé par l’agent. Le contenu de la page reste non vérifié.", "The agent confirmed the refresh. Page content remains unverified."),
+        "failed" => locale.text("Rafraîchissement échoué.", "Refresh failed."),
+        "pending" => locale.text("Rafraîchissement en attente.", "Refresh pending."),
+        "received" => locale.text("Rafraîchissement autorisé. Résultat en attente.", "Refresh authorized. Waiting for the result."),
+        "expired" => locale.text("Rafraîchissement expiré.", "Refresh expired."),
+        _ => locale.text("Résultat du rafraîchissement inconnu.", "Refresh result unknown."),
     }
 }
 
@@ -302,10 +339,14 @@ struct DashboardTemplate<'a> {
     cards: Vec<CardView<'a>>,
     discovered: Option<Vec<DiscoveredView<'a>>>,
     pairing_feedback: Option<Feedback<'a>>,
+    remote_feedback: Option<Feedback<'a>>,
     relay_feedback: Option<Feedback<'a>>,
     unplaced_feedback: Option<Feedback<'a>>,
     prefilled: bool,
     display_count: String,
+    quota_caption: Option<String>,
+    quota_period_notice: Option<&'static str>,
+    quota_limit_notice: Option<&'static str>,
 }
 
 pub fn render_dashboard(
@@ -345,6 +386,7 @@ pub fn render_dashboard(
     let pairing_feedback = fields
         .pairing
         .and_then(|_| take_feedback(&mut unplaced_feedback, "", "pair"));
+    let remote_feedback = take_feedback(&mut unplaced_feedback, "", "remote");
     let relay_feedback = fields.relay.and_then(|relay| {
         unplaced_feedback.take_if(|message| relay.has_feedback_place(message.place))
     });
@@ -353,6 +395,44 @@ pub fn render_dashboard(
         1 => screen.locale.text("écran", "display"),
         _ => screen.locale.text("écrans", "displays"),
     };
+    let locale = screen.locale;
+    let quota_caption = fields.quota.map(|quota| {
+        let used = quota.used;
+        match (quota.limit, locale) {
+            (Some(limit), Locale::French) => {
+                let unit = if limit == 1 { "écran" } else { "écrans" };
+                format!("Écrans distants : {used} sur {limit} {unit}. Les écrans du réseau local ne sont pas comptés dans cette limite.")
+            }
+            (None, Locale::French) => {
+                let unit = if used == 1 { "écran" } else { "écrans" };
+                format!("Écrans distants : {used} {unit}, sans limite. Les écrans du réseau local ne sont pas comptés dans cette limite.")
+            }
+            (Some(limit), Locale::English) => format!("Remote displays: {used} of {limit}. Local network displays do not count toward this limit."),
+            (None, Locale::English) => format!("Remote displays: {used}, unlimited. Local network displays do not count toward this limit."),
+        }
+    });
+    let quota_period_notice = fields.quota.and_then(|quota| match quota.state {
+        PlanState::Grace => Some(locale.text(
+            "Votre abonnement est arrivé à échéance. Pendant la période de grâce, votre limite actuelle reste disponible. Contactez votre exploitant pour le renouveler.",
+            "Your subscription has ended. Your current limit remains available during the grace period. Contact your operator to renew it.",
+        )),
+        PlanState::Lapsed => Some(locale.text(
+            "Votre abonnement est terminé. La limite par défaut s’applique aux nouveaux écrans. Vos écrans déjà appairés continuent de fonctionner.",
+            "Your subscription has ended. The default limit applies to new displays. Your paired displays will continue working.",
+        )),
+        _ => None,
+    });
+    let quota_limit_notice = if fields.quota_unavailable {
+        Some(locale.text(
+            "La limite d’écrans est momentanément indisponible. Vous pouvez continuer à gérer vos écrans actuels ; réessayez les ajouts plus tard.",
+            "The display limit is temporarily unavailable. You can continue to manage existing displays and try adding more later.",
+        ))
+    } else {
+        fields.remote.limit_reached.then(|| locale.text(
+            "Vous avez atteint votre limite d’écrans. Un nouvel écran serait refusé. Vous pouvez encore remplacer un écran existant.",
+            "You have reached your display limit. You can still replace an existing display.",
+        ))
+    };
 
     DashboardTemplate {
         page,
@@ -360,10 +440,14 @@ pub fn render_dashboard(
         cards,
         discovered,
         pairing_feedback,
+        remote_feedback,
         relay_feedback,
         unplaced_feedback,
         prefilled,
         display_count: format!("{count} {label}"),
+        quota_caption,
+        quota_period_notice,
+        quota_limit_notice,
     }
     .render()
 }

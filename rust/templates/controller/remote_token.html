@@ -1,0 +1,19 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+{% let locale = page.screen.locale %}
+<div class="pair-layout"><section class="instructions">
+<p class="eyebrow">{{ page.text.eyebrow }}</p>
+<h1>{{ page.text.headline_top }}<br>{{ page.text.headline_bottom }}</h1>
+<p class="intro">{{ page.text.intro }}</p></section>
+<section class="pair-card form-card" aria-label="{{ page.text.title }}">
+<h2 class="card-title">{{ page.text.card_title }}</h2>
+<p class="card-note">{{ locale.text("Ajoutez ces deux lignes à la configuration de l’agent, puis démarrez-le. Le jeton n’est affiché qu’une fois, ne sert qu’une fois et expire dans quinze minutes.", "Add these two lines to the agent’s configuration, then start it. The token is shown once, works once and expires in fifteen minutes.") }}</p>
+<pre class="token-block" style="white-space:pre-wrap;overflow-wrap:anywhere">DISPLAY_REMOTE_URL={{ public_url }}
+DISPLAY_ENROLMENT_TOKEN={{ token }}</pre>
+{% if lan_only %}
+<p class="card-note">{{ locale.text("DISPLAY_PUBLIC_URL n’est pas défini sur le contrôleur : l’adresse affichée ci-dessus est son adresse sur le réseau local. Remplacez-la par l’adresse publique du proxy ou du tunnel que l’agent distant peut joindre.", "DISPLAY_PUBLIC_URL is unset on the controller, so the address above is its local network address. Replace it with the public address of a proxy or tunnel the remote agent can reach.") }}</p>
+{% endif %}
+<p class="state-note"><a class="button" href="/">{{ locale.text("Retour au tableau de bord", "Back to the dashboard") }}</a></p>
+</section></div>
+{% endblock %}

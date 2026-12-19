@@ -8,6 +8,9 @@
 <section aria-label="{{ locale.text("Écrans appairés", "Paired displays") }}">
 <div class="section-head"><h2>{{ locale.text("Écrans appairés", "Paired displays") }}</h2>
 <p class="muted">{{ display_count }}</p></div>
+{% if let Some(caption) = quota_caption %}<p class="muted">{{ caption }}</p>{% endif %}
+{% if let Some(notice) = quota_period_notice %}<p class="notice notice-warning" role="status">{{ notice }}</p>{% endif %}
+{% if let Some(notice) = quota_limit_notice %}<p class="notice notice-warning" role="status">{{ notice }}</p>{% endif %}
 <div class="display-list">
 {% for view in cards %}{{ cards_ui::display(view, fields.csrf, locale) }}{% else %}
 <div class="empty-state"><h3>{{ locale.text("Aucun écran appairé", "No paired displays") }}</h3>
@@ -110,6 +113,8 @@
 {% if fields.reader_enabled %}<div class="display-actions">{% endif %}
 {% if fields.pairing.is_some() %}
 <a class="button" href="#pair">{{ locale.text("+ Appairer un écran", "+ Pair a display") }}</a>
+{% else %}
+<a class="button" href="#remote">{{ locale.text("+ Appairer un écran", "+ Pair a display") }}</a>
 {% endif %}
 {% if fields.reader_enabled %}
 <a class="button" href="/claim">{{ locale.text("+ Ajouter un lecteur", "+ Add a player") }}</a>
@@ -118,16 +123,20 @@
 {% endif %}
 </section>
 {{ feedback_ui::notice(unplaced_feedback) }}
-{% if prefilled %}
+{% let remote = fields.remote %}
+{% if remote.prefilled %}
+{% include "controller/remote.html" %}
+{{ display_list(locale) }}
+{% else if prefilled %}
 {% if let Some(pairing) = fields.pairing %}{{ pairing_form(pairing, locale) }}{% endif %}
 {{ display_list(locale) }}
-{% if let Some(relay) = fields.relay %}{% include "controller/relay.html" %}{% endif %}
 {% else %}
 {{ display_list(locale) }}
-{% if let Some(relay) = fields.relay %}{% include "controller/relay.html" %}{% endif %}
 {% if let Some(rows) = discovered %}{{ discovery_list(rows, locale) }}{% endif %}
 {% if let Some(pairing) = fields.pairing %}{{ pairing_form(pairing, locale) }}{% endif %}
+{% include "controller/remote.html" %}
 {% endif %}
+{% if let Some(relay) = fields.relay %}{% include "controller/relay.html" %}{% endif %}
 <p class="controller-info">{{ locale.text("Contrôleur :", "Controller:") }} {{ fields.controller_url }} · {{ locale.text("Empreinte TLS :", "TLS fingerprint:") }} {{ fields.fingerprint }}</p>
 </div>
 {% endblock %}

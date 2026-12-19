@@ -263,6 +263,15 @@ async fn submit(
             return account_page(&app, view, account, status, Some(failure)).await;
         }
         Outcome::Deleted(deleted) => {
+            if let Some(workspace) = &deleted.workspace_id {
+                for display in &deleted.displays {
+                    if display.get("transport").and_then(Value::as_str) == Some("remote")
+                        && let (Some(id), Some(output)) = (display.get("id").and_then(Value::as_str), display.get("display_id").and_then(Value::as_str))
+                    {
+                        app.remote.account_display_removed(workspace, id, output);
+                    }
+                }
+            }
             let worker = Arc::clone(&app);
             tokio::spawn(async move {
                 worker

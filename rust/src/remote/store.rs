@@ -234,6 +234,15 @@ impl RemoteStore {
         Ok(connect(&self.database, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
     }
 
+    pub fn quota(&self, workspace: &str, now: i64) -> Result<Option<entitlements::Snapshot>, StoreError> {
+        if matches!(self.entitlements.mode, entitlements::Mode::AllowAll) {
+            return Ok(None);
+        }
+        entitlements::read_snapshot(&self.read()?, workspace, self.entitlements, now)
+            .map(Some)
+            .map_err(|_| StoreError::storage())
+    }
+
     pub fn write<T>(
         &self,
         action: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,

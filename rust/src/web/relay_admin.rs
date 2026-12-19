@@ -71,16 +71,19 @@ async fn change(
     let worker = Arc::clone(&app);
     let result = blocking(move || Ok(apply(&worker, &scope, &resource, action, &form))).await?;
     match result {
-        Ok((label, screen)) => {
-            let text = match action {
+        Ok((label, screen, queued)) => {
+            let mut text = match action {
                 Action::Enable => view.text(format!("La ressource « {label} » est activée."), format!("Resource “{label}” is enabled.")),
                 Action::Disable => view.text(format!("La ressource « {label} » est désactivée."), format!("Resource “{label}” is disabled.")),
                 Action::Assign => view.text(
-                    format!("La ressource « {label} » est envoyée à « {screen} ». Cet écran est hors ligne : la commande sera appliquée à son retour."),
-                    format!("Resource “{label}” was sent to “{screen}”. The display is offline and will apply the command when it returns."),
+                    format!("La ressource « {label} » est envoyée à « {screen} »."),
+                    format!("Resource “{label}” was sent to “{screen}”."),
                 ),
                 Action::Unassign => view.text(format!("La ressource « {label} » n’est plus accessible depuis « {screen} »."), format!("Resource “{label}” is no longer available from “{screen}”.")),
             };
+            if queued {
+                text.push_str(view.text(" Cet écran est hors ligne : la commande sera appliquée à son retour.", " The display is offline and will apply the command when it returns."));
+            }
             view.session
                 .insert("feedback", json!({" t": [place, text]}));
             view.redirect(&app, StatusCode::SEE_OTHER, "/")
@@ -101,7 +104,7 @@ fn apply(
     key: &str,
     action: Action,
     form: &AdminForm,
-) -> Result<(String, String), ServiceError> {
+) -> Result<(String, String, bool), ServiceError> {
     let relay = app.relay.as_ref().ok_or(ServiceError {
         code: "relay_unavailable",
         status: 503,
@@ -110,6 +113,7 @@ fn apply(
     let resource = service.resource(workspace, key)?;
     let label = clean_display_text(resource.definition["label"].as_str().unwrap_or_default());
     let now = epoch_seconds();
+    let mut queued = false;
     let screen = match action {
         Action::Enable => {
             service.enable(workspace, key, &form.digest, now)?;
@@ -138,13 +142,14 @@ fn apply(
                     });
                 }
                 service.assign_navigation(workspace, key, &screen.id, relay.domain(), now)?;
+                queued = !app.remote.push_committed(workspace, &screen.id).unwrap_or(false);
             } else {
                 service.unassign(workspace, key, &screen.id)?;
             }
             clean_display_text(&screen.label)
         }
     };
-    Ok((label, screen))
+    Ok((label, screen, queued))
 }
 
 fn message(code: &str) -> (&'static str, &'static str) {

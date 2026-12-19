@@ -27,6 +27,7 @@ use crate::reader::protocol::{MAX_FRAME_BYTES, WS_PATH};
 use crate::reader::service::{
     PAIRING_COOKIE, READER_COOKIE, ReaderError, ReaderPost, ReaderResult, ReaderService,
 };
+use crate::remote::hub::{RemoteHub, Version as RemoteVersion};
 
 use super::{App, WebError, epoch_seconds, reader_socket, session};
 
@@ -106,6 +107,7 @@ impl ReaderSettings {
         local_url: &str,
         local_addresses: &[IpAddr],
         entitlements: entitlements::Settings,
+        remote: Arc<RemoteHub>,
     ) -> Result<ReaderSite, String> {
         let reader = self.reader.origin().ascii_serialization();
         let admin = self.admin.origin().ascii_serialization();
@@ -132,7 +134,8 @@ impl ReaderSettings {
                 }
             },
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+        .with_code_in_use(move |code| remote.find_request(code, epoch_seconds()).is_some());
         service
             .startup_cleanup(epoch_seconds())
             .map_err(|error| error.to_string())?;
@@ -646,11 +649,12 @@ fn parse_range(value: &str, length: usize) -> Option<(usize, usize)> {
 
 async fn reader_upgrade(
     State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, ReaderError> {
     if !headers.contains_key(header::ORIGIN) {
-        return Err(ReaderError::protocol("not_found", 404));
+        return Ok(super::remote_admin::upgrade_agent(&app, peer, &headers, upgrade, RemoteVersion::Two));
     }
     let site = app
         .reader
