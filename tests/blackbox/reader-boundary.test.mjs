@@ -87,7 +87,15 @@ test("Lecteur web, ressources HTTP et séparation des origines", { timeout: 35_0
   await login(admin, account);
   const adminCookie = admin.cookieHeader();
   assert.ok(adminCookie.startsWith("__Host-session="));
-  const bootstrap = await reader.request(sessionPath, { headers: { Cookie: adminCookie } });
+  const bootstrapWithAdmin = await controller.client(readerHost).request(sessionPath, {
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(bootstrapWithAdmin.status, 200);
+  assert.equal(JSON.parse(bootstrapWithAdmin.body).screen, "pairing");
+  assert.ok(!(bootstrapWithAdmin.headers["set-cookie"] ?? []).some(
+    (cookie) => /^__Host-reader(?:-pairing)?=/.test(cookie),
+  ), "Un cookie administrateur ne donne aucun accès lecteur.");
+  const bootstrap = await reader.request(sessionPath);
   assert.equal(bootstrap.status, 200);
   assert.equal(bootstrap.headers["cache-control"], "no-store");
   assert.ok(!bootstrap.headers["set-cookie"], "Le bootstrap reste sans cookie lecteur.");
