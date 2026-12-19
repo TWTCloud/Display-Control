@@ -10,7 +10,7 @@ Chaque ligne correspond à une PR vers `main`. Le processus Python reste le poin
 
 | Lot | Périmètre | Preuve avant fusion |
 | --- | --- | --- |
-| 1 | Cette spec et la comparaison des moteurs de kiosque | Qualification Python du commit et relevé local reproductible sous Xvfb. Consigner le choix du moteur avec les mesures et la compatibilité des certificats. |
+| 1 | Cette spec et la comparaison des moteurs de kiosque | Qualification Python du commit, relevés sous Xvfb et choix du moteur à intégrer. Documenter les contrôles de certificat à reprendre dans l'agent Rust. |
 | 2 | Référence boîte noire sur le serveur et l'agent Python | Parcours HTTP, CLI, WebSocket, lecteur v2, agent, relais et MQTT sur des instances fictives. Conserver les captures et le générateur de fixture v0.8.3-beta1. |
 | 3 | Socle Cargo, configuration, migration SQLite et restauration | Ouvrir la base historique, comparer son schéma et ses données, restaurer sa sauvegarde. Vérifier la réouverture et le refus propre d'une migration inconnue ou interrompue. |
 | 4 | Comptes maison, sessions, sécurité et commandes | Rejouer création de compte, trois modes historiques de démarrage, CSRF, expiration, TOTP, codes de secours et révocation. Qualifier les premiers composants Askama. |
@@ -117,13 +117,41 @@ Le contrôleur Python sert les pages HTML en français. Préserver les chaînes 
 
 ## Choix du moteur de kiosque
 
-Premier candidat à mesurer sous Debian 13 et Xvfb : Chromium piloté, avec rendu logiciel comme QtWebEngine. CEF permet d'évaluer une intégration Chromium avec contrôle des certificats au niveau de la navigation. Wry utilise WebKitGTK sous Linux et constitue un candidat si son rendu et ses coûts passent les mêmes contrôles. La décision et les relevés sont à consigner ici après l'essai.
+**Retenir Wry avec WebKitGTK sous Linux pour le lot 11.** À 720p, Chromium piloté utilise 19,2 Mio de PSS de plus en médiane que sa référence QtWebEngine. WebKitGTK réduit la mémoire et le délai médian d'affichage aux deux résolutions de sa série. CEF reste un candidat Chromium si l'intégration Wry échoue à un contrôle du lot 11. [Moteur Linux de Wry](https://docs.rs/wry/latest/wry/#linux)
 
 Réutiliser les scénarios de [kiosk-performance.md](../kiosk-performance.md) avec Xvfb en 1280 × 720 et 1920 × 1080. Comparer dans le même environnement local la page d'appairage avec QR et compteur, le pied de page, le responsive, l'absence de barre de défilement et l'état hors ligne. Garder les animations bornées et tester `DISPLAY_LOW_POWER=1`. Épingler le navigateur, les polices et la configuration de rendu dans le rapport. Les valeurs historiques de l'Atom donnent le contexte. Les mesures comparables sous Xvfb proviennent d'une paire QtWebEngine/candidat du même environnement.
 
 Alterner au moins cinq lancements de chaque moteur, avec profils jetables et scène identique. Pour chaque lancement, relever le délai monotone jusqu'à la première image utile, la somme des PSS du processus du kiosque et des processus du navigateur, puis cinq échantillons CPU à trois secondes d'intervalle après stabilisation. Consigner les séries, leurs médianes et leurs valeurs maximales. Un candidat est retenu lorsque ses captures et les usages du lecteur sont conformes et que les mesures de mémoire et de démarrage restent au niveau de la référence ou en dessous aux deux résolutions. En cas de dispersion, répéter dans le même environnement local pour établir la comparaison. Qualifier de nouveau avec l'agent Rust complet au lot 11.
 
 L'essai de l'agent couvre le plein écran par sortie, les commandes de page et d'alimentation dans un environnement X11 fictif, la perte et le retour du contrôleur, la navigation et les exceptions TLS. Le certificat d'un agent ou contrôleur déjà appairé est reconnu uniquement pour l'origine prévue et l'empreinte enregistrée. Préserver cette vérification dans le backend retenu. Les essais sous Xvfb documentent le rendu logiciel et le comportement X11 simulé.
+
+WebKitGTK fournit l'URI et le certificat lors d'une erreur TLS. Son API d'exception prend un hôte. Le lot 11 vérifie le confinement à l'origine complète, port compris, pour la navigation et les ressources chargées par la page. Il vérifie aussi le refus d'un certificat remplacé. La vérification s'applique dans le lanceur Wry livré, avec le lecteur et l'agent complets. [Signal TLS WebKitGTK](https://webkitgtk.org/reference/webkit2gtk/stable/class.WebView.html#load-failed-with-tls-errors)
+
+### Relevés locaux du 19 décembre 2026
+
+Debian 13 arm64 sous Xvfb en rendu logiciel, à partir de la source Python de référence. Cinq lancements alternés par moteur et par résolution. Les cellules indiquent la médiane et le maximum. Le CPU est rapporté à un cœur.
+
+| Série | Résolution | Moteur | Image utile (ms) | PSS (Mio) | CPU (%) |
+| --- | --- | --- | ---: | ---: | ---: |
+| Chromium | 1280 × 720 | QtWebEngine 6.8.2 | 1610,2 / 2041,2 | 383,3 / 386,2 | 3,65 / 5,94 |
+| Chromium | 1280 × 720 | Chromium 156.0.8078.129 | 1390,5 / 1813,1 | 402,5 / 405,6 | 0,66 / 40,94 |
+| Chromium | 1920 × 1080 | QtWebEngine 6.8.2 | 1171,6 / 1263,2 | 431,5 / 434,0 | 5,32 / 8,95 |
+| Chromium | 1920 × 1080 | Chromium 156.0.8078.129 | 1098,7 / 1695,4 | 418,2 / 420,9 | 0,67 / 2,00 |
+| WebKitGTK | 1280 × 720 | QtWebEngine 6.8.2 | 1241,7 / 1688,7 | 383,3 / 385,6 | 2,66 / 4,65 |
+| WebKitGTK | 1280 × 720 | WebKitGTK 2.54.3 | 1087,7 / 1120,7 | 244,2 / 247,1 | 2,00 / 2,99 |
+| WebKitGTK | 1920 × 1080 | QtWebEngine 6.8.2 | 1165,2 / 1181,3 | 430,6 / 439,8 | 8,27 / 9,29 |
+| WebKitGTK | 1920 × 1080 | WebKitGTK 2.54.3 | 1093,0 / 1127,1 | 260,4 / 265,2 | 4,33 / 5,32 |
+
+La page fictive conserve son cadrage, ses retours à la ligne, son pied de page et un QR décodable aux deux résolutions. Après masquage de l'horloge, de la date et du compteur, les écarts Chromium se concentrent sur le lissage des glyphes. Avec WebKitGTK, on relève aussi de petits écarts de métriques typographiques et de lissage des bordures et du fond. Le premier essai WebKitGTK sans bus de session a rencontré une fenêtre noire au-delà du délai de 15 secondes. La série complète avec un bus de session jetable a rendu chaque fenêtre. Les mesures WebKitGTK utilisent un lanceur GTK3 et PyGObject. Le lot 11 mesure le lanceur Wry Rust avec l'agent complet.
+
+Avec `DISPLAY_LOW_POWER=1`, une paire à chaque résolution a aussi affiché le code, le QR et le pied de page en plein écran. À 720p, WebKitGTK a rendu l'image utile en 244,5 ms contre 361,6 ms pour QtWebEngine. À 1080p, les délais ont été de 251,2 et 380,8 ms.
+
+Le pilote local prend une image Python construite depuis la source et un répertoire vide. Il produit les captures, les différences et les relevés bruts. Exemple avec un contexte Docker Unix local et une architecture native.
+
+```sh
+DOCKER_CONTEXT="$contexte_local" KIOSK_PILOT_ENGINE=webkitgtk \
+  bash scripts/public/kiosk-pilot.sh "$image_python" "$repertoire_vide"
+```
 
 ## Qualification des PR
 
@@ -142,6 +170,6 @@ Conserver `node --test tests/reader_frontend_checks.mjs`, la boîte noire et `sc
 
 ## Choix à confirmer
 
-- Chromium piloté est le premier candidat. L'essai de rendu, mémoire, démarrage et gestion du certificat décide du moteur livré.
+- Wry et WebKitGTK sont retenus pour l'intégration sur la base de l'essai local. La qualification de l'agent Rust décide de la livraison.
 - Le français demeure la langue par défaut. La traduction anglaise explicite complète les écrans qui n'en ont pas dans la référence.
 - Le mode local reste activé par défaut avec one-auth. Le provisionnement par domaine et la désactivation du mode local se règlent à l'instance comme prévu dans la spec des comptes.
