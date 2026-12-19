@@ -40,6 +40,11 @@ mod session;
 mod setup;
 
 pub use runtime::serve_from_environment;
+#[cfg(all(target_os = "linux", feature = "kiosk"))]
+pub(crate) use runtime::{
+    certificate_fingerprint, listen, local_identity, serve_for_kiosk, wait_for_kiosk_shutdown,
+    wait_for_shutdown,
+};
 
 struct App {
     directory: PathBuf,

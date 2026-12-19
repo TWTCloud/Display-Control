@@ -7,6 +7,10 @@ rust-version = "1.95"
 license = "AGPL-3.0-only"
 publish = false
 
+[features]
+default = ["kiosk"]
+kiosk = ["dep:gtk", "dep:rcgen", "dep:webkit2gtk", "dep:wry"]
+
 [dependencies]
 askama = { version = "0.16", default-features = false, features = ["derive", "std"] }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
@@ -55,3 +59,9 @@ url = "2"
 unicode-general-category = "1"
 uuid = { version = "1", features = ["v4"] }
 x509-parser = "0.18"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }
+rcgen = { version = "0.14.9", default-features = false, features = ["aws_lc_rs", "pem"], optional = true }
+webkit2gtk = { version = "2.0.2", features = ["v2_40"], optional = true }
+wry = { version = "0.57.0", default-features = false, features = ["os-webview"], optional = true }

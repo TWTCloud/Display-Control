@@ -1,0 +1,17 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+{% let locale = page.screen.locale %}
+<section class="state-panel">
+<div class="state-icon" aria-hidden="true"><span class="tv-loader"><i></i><i></i><i></i><i></i></span></div>
+{% if connecting %}
+<p class="eyebrow">{{ locale.text("Un instant…", "One moment…") }}</p><h1>{{ locale.text("Connexion en cours.", "Connecting.") }}</h1>
+<p class="description">{{ locale.text("Cet écran contacte le contrôleur pour obtenir son code d’appairage.", "This display is contacting the controller to get a pairing code.") }}</p>
+<p class="state-note">{{ locale.text("Le code s’affichera ici dans quelques secondes.", "The code will appear here in a few seconds.") }}</p>
+{% else %}
+<p class="eyebrow">{{ locale.text("Un instant…", "One moment…") }}</p><h1>{{ locale.text("On se reconnecte.", "Reconnecting.") }}</h1>
+<p class="description">{{ locale.text("Le contrôleur est momentanément indisponible. Votre contenu reviendra dès que la connexion sera rétablie.", "The controller is temporarily unavailable. Your content will return when the connection is restored.") }}</p>
+<p class="state-note">{{ locale.text("Si l’attente se prolonge, vérifiez le réseau et le contrôleur.", "If this continues, check the network and the controller.") }}</p>
+{% endif %}
+</section>
+{% endblock %}

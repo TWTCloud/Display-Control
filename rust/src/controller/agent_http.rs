@@ -360,6 +360,17 @@ async fn connect(
 ) -> Result<TlsStream<TcpStream>, AgentHttpError> {
     let server_name = ServerName::try_from(endpoint.tls_host().to_owned())
         .map_err(|_| AgentHttpError::AgentUnreachable)?;
+    let connector = tls_connector(trust)?;
+    let socket = TcpStream::connect((endpoint.host.as_str(), endpoint.port))
+        .await
+        .map_err(|_| AgentHttpError::AgentUnreachable)?;
+    connector
+        .connect(server_name, socket)
+        .await
+        .map_err(handshake_error)
+}
+
+fn tls_connector(trust: CertificateTrust) -> Result<TlsConnector, AgentHttpError> {
     let provider = Arc::new(aws_lc_rs::default_provider());
     let verifier = AgentCertificateVerifier {
         trust,
@@ -373,13 +384,26 @@ async fn connect(
         .with_no_client_auth();
     // Each request performs a full handshake and checks the presented certificate.
     config.resumption = Resumption::disabled();
-    let socket = TcpStream::connect((endpoint.host.as_str(), endpoint.port))
-        .await
-        .map_err(|_| AgentHttpError::AgentUnreachable)?;
-    TlsConnector::from(Arc::new(config))
+    Ok(TlsConnector::from(Arc::new(config)))
+}
+
+/// Verify the certificate on a socket whose IP address was already selected by the relay policy.
+pub(crate) async fn tls_with_pin(
+    socket: TcpStream,
+    server_name: ServerName<'static>,
+    pin: &str,
+) -> Result<TlsStream<TcpStream>, AgentHttpError> {
+    tls_connector(checked_pin(pin)?)?
         .connect(server_name, socket)
         .await
         .map_err(handshake_error)
+}
+
+fn checked_pin(pin: &str) -> Result<CertificateTrust, AgentHttpError> {
+    if pin.len() != 64 || !pin.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(AgentHttpError::InvalidFingerprint);
+    }
+    Ok(CertificateTrust::Pinned(pin.to_ascii_lowercase()))
 }
 
 /// Read the certificate fingerprint from a completed TLS handshake, with no HTTP exchange.
@@ -398,6 +422,18 @@ pub(crate) async fn fetch_fingerprint(
         .and_then(|certificates| certificates.first())
         .map(fingerprint)
         .ok_or(AgentHttpError::AgentUnreachable)
+}
+
+/// Open a TLS stream for the exact origin selected by the kiosk.
+pub(crate) async fn pinned_stream(
+    origin: &str,
+    pin: &str,
+    limit: Duration,
+) -> Result<TlsStream<TcpStream>, AgentHttpError> {
+    let endpoint = AgentEndpoint::parse(origin)?;
+    timeout(limit, connect(&endpoint, checked_pin(pin)?))
+        .await
+        .map_err(|_| AgentHttpError::AgentUnreachable)?
 }
 
 /// Send a single request on the TLS connection that authenticated the configured pin.
