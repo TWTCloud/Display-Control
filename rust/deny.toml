@@ -6,3 +6,8 @@ allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "
 [[licenses.exceptions]]
 crate = "fernet@0.2.2"
 allow = ["MPL-2.0"]
+
+# Certificate data from the Android verifier. It is absent from the Linux runtime graph.
+[[licenses.exceptions]]
+crate = "webpki-root-certs@1.0.12"
+allow = ["CDLA-Permissive-2.0"]

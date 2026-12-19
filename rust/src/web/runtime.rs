@@ -18,10 +18,12 @@ use ipnet::IpNet;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
+use crate::auth::email_accounts::EmailAccounts;
 use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
+use crate::mail::{MailDispatcher, SmtpConfig};
 use crate::mqtt::{MqttBridge, MqttConfig};
 use crate::relay::{
     self,
@@ -49,7 +51,7 @@ const TRUSTED_PROXIES_ERROR: &str =
 
 /// Start the controller HTTPS interface and its loopback metrics listener.
 pub async fn serve_from_environment() -> Result<(), String> {
-    let settings = Settings::from_environment()?;
+    let mut settings = Settings::from_environment()?;
     fs::create_dir_all(&settings.directory)
         .map_err(|_| "Le dossier de données du contrôleur est inaccessible.".to_owned())?;
     let (certificate, key) =
@@ -72,7 +74,15 @@ pub async fn serve_from_environment() -> Result<(), String> {
         .port();
     let local_url = controller_url(&settings.host, local_port);
     let relay_port = settings.relay_port;
-    let app = Arc::new(settings.into_app(local_url.clone(), fingerprint.clone())?);
+    let mailer = settings
+        .smtp
+        .take()
+        .map(MailDispatcher::new)
+        .transpose()
+        .map_err(|error| error.to_string())?
+        .map(Arc::new);
+    let app =
+        Arc::new(settings.into_app(local_url.clone(), fingerprint.clone(), mailer.as_ref())?);
     let relay_listener = if let Some(front) = &app.relay {
         let relay_address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, relay_port));
         let socket = listen(relay_address)
@@ -145,6 +155,9 @@ pub async fn serve_from_environment() -> Result<(), String> {
     if let Some(mqtt) = mqtt {
         mqtt.shutdown().await;
     }
+    if let Some(mailer) = mailer {
+        mailer.close().await;
+    }
     result.map_err(|_| "Le service du contrôleur s’est interrompu.".to_owned())
 }
 
@@ -161,6 +174,7 @@ struct Settings {
     admin_email: String,
     admin_password: String,
     signup_enabled: bool,
+    smtp: Option<SmtpConfig>,
     session_hours: i64,
     trusted_proxies: Vec<IpNet>,
     client_ip_header: HeaderName,
@@ -186,8 +200,9 @@ impl Settings {
         let relay_port = relay_port()?;
         let admin_email = normalize_email(&env_setting("DISPLAY_ADMIN_EMAIL", "")?);
         let admin_password = admin_password()?;
+        let smtp = SmtpConfig::from_environment().map_err(|error| error.to_string())?;
         if signup_enabled {
-            if public_url.is_empty() || env_setting("DISPLAY_SMTP_HOST", "")?.is_empty() {
+            if public_url.is_empty() || smtp.is_none() {
                 return Err(
                     "DISPLAY_SIGNUP_ENABLED requires DISPLAY_PUBLIC_URL and SMTP".to_owned(),
                 );
@@ -197,7 +212,6 @@ impl Settings {
                     "DISPLAY_SIGNUP_ENABLED cannot be combined with a shared password".to_owned(),
                 );
             }
-            return Err("DISPLAY_SIGNUP_ENABLED requires the Rust e-mail transport".to_owned());
         }
         if !admin_email.is_empty() && admin_password.is_empty() {
             return Err("DISPLAY_ADMIN_PASSWORD is required with DISPLAY_ADMIN_EMAIL".to_owned());
@@ -241,6 +255,7 @@ impl Settings {
             admin_email,
             admin_password,
             signup_enabled,
+            smtp,
             session_hours: session_hours(&env_setting("DISPLAY_SESSION_HOURS", "")?)?,
             trusted_proxies: trusted_proxies(&env_setting("DISPLAY_TRUSTED_PROXIES", "")?)?,
             client_ip_header,
@@ -249,7 +264,12 @@ impl Settings {
         })
     }
 
-    fn into_app(self, local_url: String, local_fingerprint: String) -> Result<App, String> {
+    fn into_app(
+        self,
+        local_url: String,
+        local_fingerprint: String,
+        mailer: Option<&Arc<MailDispatcher>>,
+    ) -> Result<App, String> {
         let now = epoch_seconds();
         let path = self.directory.join(DATABASE_NAME);
         let secrets = Secrets::load(&self.directory).map_err(|error| error.to_string())?;
@@ -296,6 +316,19 @@ impl Settings {
             self.admin_password.is_empty() && self.admin_email.is_empty() && !self.signup_enabled;
         let shared_password = (!self.admin_password.is_empty() && self.admin_email.is_empty())
             .then_some(self.admin_password);
+        let email_accounts = mailer
+            .filter(|_| shared_password.is_none() && !self.public_url.is_empty())
+            .map(|mailer| {
+                EmailAccounts::new(
+                    path.clone(),
+                    &self.public_url,
+                    Arc::clone(mailer),
+                    secrets.session_key(),
+                )
+                .map(Arc::new)
+            })
+            .transpose()
+            .map_err(|error| error.to_string())?;
         let (dummy_hash, session_seconds) = if shared_password.is_some() {
             (String::new(), SHARED_PASSWORD_SECONDS)
         } else {
@@ -378,6 +411,7 @@ impl Settings {
             setup_code: Mutex::new(setup_code),
             onboarding,
             signup_enabled: self.signup_enabled,
+            email_accounts,
             session_seconds,
             shared_password,
             configured_account,

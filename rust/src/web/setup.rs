@@ -97,6 +97,9 @@ pub(super) async fn submit(
     form: Result<Form<SetupForm>, FormRejection>,
 ) -> Result<Response, WebError> {
     let mut view = View::new(&app, &headers)?;
+    if app.signup_enabled {
+        return view.redirect(&app, StatusCode::SEE_OTHER, "/signup");
+    }
     let Some(code) = code(&app)? else {
         return view.error(&app, StatusCode::NOT_FOUND, None);
     };

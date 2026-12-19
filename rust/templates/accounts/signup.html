@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "accounts/access.html" %}
+{% block fields %}
+{% let locale = page.screen.locale %}
+<div><label for="signup-email">{{ locale.text("Adresse e-mail", "Email address") }}</label>
+<input id="signup-email" type="email" name="email" autocomplete="username" value="{{ email }}" maxlength="254" autofocus required></div>
+<div><label for="signup-password">{{ locale.text("Mot de passe (", "Password (at least ") }}{{ minimum }}{{ locale.text(" caractères minimum)", " characters)") }}</label>
+<input id="signup-password" type="password" name="password" autocomplete="new-password" minlength="{{ minimum }}" required></div>
+{% endblock %}
+{% block extra %}
+<p class="card-note">{{ page.screen.locale.text("Vous avez déjà un compte ?", "Already have an account?") }} <a href="/login">{{ page.screen.locale.text("Se connecter", "Sign in") }}</a></p>
+{% endblock %}

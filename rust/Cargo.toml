@@ -26,6 +26,7 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 indexmap = "2"
 ipnet = "2"
+mail-send = { version = "0.6.1", default-features = false, features = ["builder", "cram-md5", "aws_lc_rs", "tls12"] }
 mdns-sd = { version = "0.23.1", default-features = false }
 pbkdf2 = "0.13"
 percent-encoding = "2.3"
@@ -42,6 +43,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
 sha1 = "0.11"
 sha2 = "0.11"
+smtp-proto = "0.2"
 subtle = "2.6"
 tempfile = "3"
 thiserror = "2"

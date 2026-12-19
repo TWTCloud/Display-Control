@@ -4,6 +4,7 @@ pub mod auth;
 pub mod controller;
 pub mod discovery;
 pub mod entitlements;
+pub mod mail;
 pub mod mqtt;
 pub mod operator;
 pub mod reader;

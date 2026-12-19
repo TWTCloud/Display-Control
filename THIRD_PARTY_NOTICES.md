@@ -85,6 +85,15 @@ aux conditions de la MPL-2.0 ainsi qu'aux conditions de la licence secondaire
 applicable à l'œuvre combinée.
 [Conditions Mozilla pour la distribution](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
 
+## Données de certificats de la dépendance SMTP
+
+Le verrou Cargo répertorie `webpki-root-certs` 1.0.12 pour le vérificateur de
+la chaîne SMTP sur Android. Le graphe d'exécution Linux utilise le magasin
+de confiance système. Le jeu de certificats relève de la CDLA-Permissive-2.0,
+qui autorise sa redistribution avec le texte de la licence. Le contrôle Cargo
+conserve cette dépendance dans le graphe audité et autorise cette version précise.
+[CDLA-Permissive-2.0, §§2–3](https://cdla.dev/permissive-2-0/)
+
 ## Annexe A. Eclipse Distribution License 1.0 (paho-mqtt)
 
 Texte du fichier `edl-v10` du tag v2.1.0 de
