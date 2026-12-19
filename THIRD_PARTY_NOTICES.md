@@ -85,6 +85,18 @@ aux conditions de la MPL-2.0 ainsi qu'aux conditions de la licence secondaire
 applicable à l'œuvre combinée.
 [Conditions Mozilla pour la distribution](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
 
+## Dépendances du kiosque Wry
+
+Le verrou Cargo sélectionne des versions sous MPL-2.0 pour `cssparser`
+0.38.0, `cssparser-macros` 0.7.1, `dtoa-short` 0.3.5, `option-ext` 0.2.0 et
+`selectors` 0.41.0. Leurs sources publiées ne portent pas la mention de
+l'annexe B. Les archives référencées dans `Cargo.lock` donnent accès au code
+correspondant sous les conditions du §3.3. `target-lexicon` 0.12.16 intervient
+dans la résolution des dépendances système à la compilation sous licence
+Apache-2.0 avec exception LLVM.
+[MPL 2.0, §§1 et 3](https://www.mozilla.org/en-US/MPL/2.0/)
+· [Licence et exception LLVM](https://llvm.org/docs/DeveloperPolicy.html#license)
+
 ## Annexe A. Eclipse Distribution License 1.0 (paho-mqtt)
 
 Texte du fichier `edl-v10` du tag v2.1.0 de
