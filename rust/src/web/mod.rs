@@ -28,6 +28,7 @@ use crate::storage::sessions::SessionStore;
 mod access;
 mod account;
 mod dashboard;
+mod email;
 mod reader;
 mod reader_claim;
 mod reader_socket;
@@ -55,6 +56,7 @@ struct App {
     setup_code: Mutex<Option<String>>,
     onboarding: bool,
     signup_enabled: bool,
+    email_accounts: Option<Arc<crate::auth::email_accounts::EmailAccounts>>,
     session_seconds: i64,
     shared_password: Option<String>,
     configured_account: Option<String>,
@@ -116,6 +118,7 @@ fn routes(app: Arc<App>) -> Router {
     Router::new()
         .merge(access::router())
         .merge(account::router())
+        .merge(email::router())
         .merge(dashboard::router())
         .merge(reader::router())
         .merge(reader_claim::router())

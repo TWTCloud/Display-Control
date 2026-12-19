@@ -1,0 +1,14 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "accounts/access.html" %}
+{% block fields %}
+<div><label for="recover-email">{{ page.screen.locale.text("Adresse e-mail", "Email address") }}</label>
+<input id="recover-email" type="email" name="email" value="{{ email }}" autocomplete="username" maxlength="254" autofocus required></div>
+{% endblock %}
+{% block extra %}
+<p class="card-note"><a href="/recover/confirm">{{ page.screen.locale.text("Saisir un jeton reçu par e-mail", "Enter a token sent by email") }}</a></p>
+{% endblock %}
+{% block script %}
+if (/^#t=[A-Za-z0-9_-]{43}$/.test(location.hash)) {
+  location.replace("/recover/confirm" + location.hash);
+}
+{% endblock %}

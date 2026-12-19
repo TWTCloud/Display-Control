@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+{% let locale = page.screen.locale %}
+<div class="pair-layout"><section class="instructions">
+<p class="eyebrow">{{ page.text.eyebrow }}</p><h1>{{ page.text.headline_top }}<br>{{ page.text.headline_bottom }}</h1><p class="intro">{{ page.text.intro }}</p></section>
+<section class="pair-card form-card" aria-label="{{ page.text.title }}">
+<h2 class="card-title">{{ page.text.card_title }}</h2>
+<p class="card-note">{{ locale.text("Si cette adresse peut être utilisée, un e-mail vient d’être envoyé. Le lien est à usage unique.", "If this address can be used, an email has been sent. The link can only be used once.") }}</p>
+<p class="card-note"><a href="/login">{{ locale.text("Revenir à la connexion", "Back to sign in") }}</a></p>
+</section></div>
+{% endblock %}
