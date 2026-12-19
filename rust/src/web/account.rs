@@ -428,11 +428,16 @@ fn rejected(failure: AccountFailure<'static>) -> Outcome {
 
 fn notify_deleted_readers(app: &App, deleted: &DeletionResult) {
     let Some(reader) = &app.reader else { return };
-    let Some(workspace) = deleted.workspace_id.as_deref() else { return };
+    let Some(workspace) = deleted.workspace_id.as_deref() else {
+        return;
+    };
     for snapshot in &deleted.displays {
         let transport = snapshot.get("transport");
         let id = snapshot.get("id");
-        if let (Some(rusqlite::types::Value::Text(transport)), Some(rusqlite::types::Value::Text(id))) = (transport, id)
+        if let (
+            Some(rusqlite::types::Value::Text(transport)),
+            Some(rusqlite::types::Value::Text(id)),
+        ) = (transport, id)
             && transport == "web"
             && reader.hub.notify_revocation(workspace, id).is_err()
         {

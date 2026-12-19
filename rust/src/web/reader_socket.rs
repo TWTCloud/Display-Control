@@ -232,7 +232,10 @@ fn final_notice(outbox: &mut Outbox, reason: &str) -> Option<String> {
 }
 
 async fn send(socket: &mut WebSocket, message: Message) -> bool {
-    matches!(timeout(WRITE_TIMEOUT, socket.send(message)).await, Ok(Ok(())))
+    matches!(
+        timeout(WRITE_TIMEOUT, socket.send(message)).await,
+        Ok(Ok(()))
+    )
 }
 
 async fn work<T: Send + 'static>(

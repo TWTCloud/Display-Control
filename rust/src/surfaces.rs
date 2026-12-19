@@ -45,7 +45,8 @@ pub fn capability(action: &str) -> Option<&'static str> {
 }
 
 pub fn next_generation(current: i64) -> Result<i64, SurfaceError> {
-    current.checked_add(1)
+    current
+        .checked_add(1)
         .filter(|generation| *generation <= MAX_SAFE_INTEGER)
         .ok_or_else(SurfaceError::stale)
 }
@@ -72,7 +73,9 @@ pub fn adopt_revision(
     if applied_revision > MAX_SAFE_INTEGER / 2 {
         return Err(SurfaceError::new("stale_revision", 409));
     }
-    let revision = applied_revision.max(surface.revision).checked_add(1)
+    let revision = applied_revision
+        .max(surface.revision)
+        .checked_add(1)
         .filter(|revision| *revision <= MAX_SAFE_INTEGER)
         .ok_or_else(|| SurfaceError::new("stale_revision", 409))?;
     db.execute(
@@ -93,7 +96,8 @@ pub struct CommandBinding<'a> {
 
 impl CommandBinding<'_> {
     fn can(&self, action: &str) -> bool {
-        capability(action).is_some_and(|need| self.capabilities.iter().any(|provided| provided == need))
+        capability(action)
+            .is_some_and(|need| self.capabilities.iter().any(|provided| provided == need))
     }
 }
 
@@ -141,15 +145,28 @@ impl Command {
     }
 }
 
-fn get(db: &Connection, workspace: &str, surface: &str, id: &str) -> Result<Option<Command>, SurfaceError> {
-    Ok(db.query_row(
-        "SELECT * FROM commands WHERE surface_id=? AND workspace_id=? AND command_id=?",
-        params![surface, workspace, id],
-        Command::from_row,
-    ).optional()?)
+fn get(
+    db: &Connection,
+    workspace: &str,
+    surface: &str,
+    id: &str,
+) -> Result<Option<Command>, SurfaceError> {
+    Ok(db
+        .query_row(
+            "SELECT * FROM commands WHERE surface_id=? AND workspace_id=? AND command_id=?",
+            params![surface, workspace, id],
+            Command::from_row,
+        )
+        .optional()?)
 }
 
-pub fn sweep(db: &Connection, workspace: &str, surface: &str, revision: i64, now: i64) -> Result<(), SurfaceError> {
+pub fn sweep(
+    db: &Connection,
+    workspace: &str,
+    surface: &str,
+    revision: i64,
+    now: i64,
+) -> Result<(), SurfaceError> {
     db.execute(
         "UPDATE commands SET status='expired' WHERE surface_id=? AND workspace_id=?
          AND status='pending' AND (expires_at<=? OR target_revision<>?)",
@@ -163,7 +180,12 @@ pub fn sweep(db: &Connection, workspace: &str, surface: &str, revision: i64, now
     Ok(())
 }
 
-pub fn retire(db: &Connection, workspace: &str, surface: &str, now: i64) -> Result<(), SurfaceError> {
+pub fn retire(
+    db: &Connection,
+    workspace: &str,
+    surface: &str,
+    now: i64,
+) -> Result<(), SurfaceError> {
     db.execute(
         "UPDATE commands SET status=CASE status WHEN 'pending' THEN 'expired' ELSE 'unknown' END,
          result_at=? WHERE surface_id=? AND workspace_id=? AND status IN ('pending','received')",
@@ -203,7 +225,8 @@ pub fn resume(
         "SELECT * FROM commands WHERE surface_id=? AND workspace_id=? AND status='pending'
          AND instance=? ORDER BY created_at,command_id",
     )?;
-    let pending = statement.query_map(params![id, workspace, binding.instance], Command::from_row)?;
+    let pending =
+        statement.query_map(params![id, workspace, binding.instance], Command::from_row)?;
     let commands = pending.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut messages = Vec::new();
     for command in commands {
@@ -258,7 +281,9 @@ pub fn receive(
                  AND workspace_id=? AND command_id=? AND status='pending'",
                 params![now, surface, workspace, id],
             )?;
-            Ok(Some(json!({ "output": binding.output, "generation": binding.generation, "command_id": id })))
+            Ok(Some(
+                json!({ "output": binding.output, "generation": binding.generation, "command_id": id }),
+            ))
         }
         (Some(result), "received") => {
             db.execute(
@@ -293,14 +318,17 @@ pub fn create<'a>(
 ) -> Result<(Command, bool), SurfaceError> {
     let invalid = || SurfaceError::new("invalid_message", 422);
     if request.value.is_some_and(|value| !value.is_empty())
-        || request.expected_revision.is_some_and(|revision| !(0..=MAX_SAFE_INTEGER).contains(&revision))
+        || request
+            .expected_revision
+            .is_some_and(|revision| !(0..=MAX_SAFE_INTEGER).contains(&revision))
     {
         return Err(invalid());
     }
     let id = match request.command_id {
         Some(id) => Uuid::parse_str(id).map_err(|_| invalid())?,
         None => Uuid::new_v4(),
-    }.to_string();
+    }
+    .to_string();
     let workspace = surface.workspace_id;
     let surface_id = surface.id;
     let revision = request.expected_revision.unwrap_or(surface.revision);
@@ -311,16 +339,23 @@ pub fn create<'a>(
         }
         return Ok((existing, false));
     }
-    let required = capability(request.action)
-        .ok_or_else(|| SurfaceError::new("capability_missing", 409))?;
-    if !request.capabilities.iter().any(|provided| provided == required) {
+    let required =
+        capability(request.action).ok_or_else(|| SurfaceError::new("capability_missing", 409))?;
+    if !request
+        .capabilities
+        .iter()
+        .any(|provided| provided == required)
+    {
         return Err(SurfaceError::new("capability_missing", 409));
     }
     if revision != surface.revision {
         return Err(SurfaceError::new("stale_revision", 409));
     }
     let binding = resolve_binding()?;
-    if binding.workspace_id != workspace || binding.surface_id != surface_id || binding.generation != surface.generation {
+    if binding.workspace_id != workspace
+        || binding.surface_id != surface_id
+        || binding.generation != surface.generation
+    {
         return Err(SurfaceError::stale());
     }
     if !binding.can(request.action) {

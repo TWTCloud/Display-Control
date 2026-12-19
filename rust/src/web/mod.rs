@@ -135,17 +135,30 @@ async fn secure_controller_response(
     {
         request.headers_mut().insert(header::HOST, host);
     }
-    let restricted = app.reader.as_ref().is_some_and(|reader| !reader.allowed(&request));
+    let restricted = app
+        .reader
+        .as_ref()
+        .is_some_and(|reader| !reader.allowed(&request));
     let reader_api = app.reader.is_some() && request.uri().path().starts_with("/v2/reader/");
-    let reader_host = app.reader.as_ref().is_some_and(|reader| reader.is_reader(request.headers()));
+    let reader_host = app
+        .reader
+        .as_ref()
+        .is_some_and(|reader| reader.is_reader(request.headers()));
     let cookie = if restricted || reader_api || reader_host {
         None
     } else {
         request.headers().get(header::COOKIE).cloned()
     };
-    let mut response = if restricted { StatusCode::NOT_FOUND.into_response() } else { next.run(request).await };
+    let mut response = if restricted {
+        StatusCode::NOT_FOUND.into_response()
+    } else {
+        next.run(request).await
+    };
     if reader_api {
-        response.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        );
     }
     if !response
         .headers()

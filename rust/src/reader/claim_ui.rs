@@ -104,7 +104,14 @@ pub fn render_reader_claim(
         fields.name
     };
     ClaimTemplate {
-        page: Page::new(screen, copy, "/reader/claim", fields.csrf, "", fields.failure),
+        page: Page::new(
+            screen,
+            copy,
+            "/reader/claim",
+            fields.csrf,
+            "",
+            fields.failure,
+        ),
         fields,
         name,
         note,
@@ -165,7 +172,9 @@ fn confirmation_note(locale: Locale, facts: &Claimable, replacement: Option<&str
 
 fn format_age(locale: Locale, seconds: i64) -> String {
     if seconds < 60 {
-        locale.text("moins d’une minute", "less than a minute").to_owned()
+        locale
+            .text("moins d’une minute", "less than a minute")
+            .to_owned()
     } else if seconds < 3_600 {
         format!("{} min", seconds / 60)
     } else if seconds < 86_400 {

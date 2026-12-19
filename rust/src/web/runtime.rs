@@ -196,7 +196,8 @@ impl Settings {
         ensure_relay_secret(&self.directory)?;
         let accounts = Accounts::new(path.clone());
         let sessions = SessionStore::new(path.clone());
-        let displays = DisplayService::new(path.clone(), local_url.clone(), local_fingerprint.clone());
+        let displays =
+            DisplayService::new(path.clone(), local_url.clone(), local_fingerprint.clone());
         let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
         let agent_port = env_setting("DISPLAY_AGENT_PORT", "8781")?;
         let discovery = match DisplayDiscovery::start(&network, &self.host, &agent_port) {
@@ -257,9 +258,18 @@ impl Settings {
         if let Ok(address) = self.host.parse() {
             local_addresses.push(address);
         }
-        let reader = self.reader.map(|settings| {
-            settings.create(path, secrets.session_key(), &local_url, &local_addresses, self.entitlements)
-        }).transpose()?;
+        let reader = self
+            .reader
+            .map(|settings| {
+                settings.create(
+                    path,
+                    secrets.session_key(),
+                    &local_url,
+                    &local_addresses,
+                    self.entitlements,
+                )
+            })
+            .transpose()?;
         Ok(App {
             directory: self.directory,
             accounts,

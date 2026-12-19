@@ -17,9 +17,9 @@ fn allow_all(_: &Connection, _: &str, _: u32, _: u32, _: i64) -> Result<(), Read
 
 fn fixture(
     admission: impl Fn(&Connection, &str, u32, u32, i64) -> Result<(), ReaderError>
-        + Send
-        + Sync
-        + 'static,
+    + Send
+    + Sync
+    + 'static,
 ) -> (TempDir, ReaderService, String) {
     let directory = tempdir().unwrap();
     let database = directory.path().join(DATABASE_NAME);
@@ -81,11 +81,24 @@ fn exchange_survives_restart_until_an_authenticated_post() {
     let pairing = pending.pairing_cookie.as_deref().unwrap();
     let cookie = first.reader_cookie.as_deref().unwrap();
     let now = NOW + REFRESH_SECONDS;
-    let service = ReaderService::new(first_service.path.clone(), SECRET, ORIGIN, ADMIN, None, allow_all)
-        .unwrap();
+    let service = ReaderService::new(
+        first_service.path.clone(),
+        SECRET,
+        ORIGIN,
+        ADMIN,
+        None,
+        allow_all,
+    )
+    .unwrap();
     service.startup_cleanup(now).unwrap();
-    assert_eq!(service.bootstrap("", pairing, now).unwrap()["screen"], "waiting");
-    assert_eq!(service.authenticate(cookie, now).unwrap().expires_at, NOW + SESSION_SECONDS);
+    assert_eq!(
+        service.bootstrap("", pairing, now).unwrap()["screen"],
+        "waiting"
+    );
+    assert_eq!(
+        service.authenticate(cookie, now).unwrap().expires_at,
+        NOW + SESSION_SECONDS
+    );
     let recovered = service
         .pairing(post(pairing, field(&pending, "csrf_token"), now))
         .unwrap();
@@ -93,13 +106,28 @@ fn exchange_survives_restart_until_an_authenticated_post() {
     assert!(recovered.clear_pairing);
     assert_eq!(recovered.cookie_max_age, SESSION_SECONDS - REFRESH_SECONDS);
 
-    let issued = service.ticket(post(cookie, field(&first, "csrf_token"), now)).unwrap();
+    let issued = service
+        .ticket(post(cookie, field(&first, "csrf_token"), now))
+        .unwrap();
     let ticket = field(&issued, "ticket");
-    protocol_error(service.consume_ticket(cookie, ticket, Some(2), now), "invalid_ticket", 403);
-    let identity = service.consume_ticket(cookie, ticket, Some(1), now).unwrap();
+    protocol_error(
+        service.consume_ticket(cookie, ticket, Some(2), now),
+        "invalid_ticket",
+        403,
+    );
+    let identity = service
+        .consume_ticket(cookie, ticket, Some(1), now)
+        .unwrap();
     assert_eq!(identity.surface_id, display.id);
-    protocol_error(service.consume_ticket(cookie, ticket, Some(1), now), "invalid_ticket", 403);
-    assert_eq!(service.bootstrap("", pairing, now).unwrap()["screen"], "expired");
+    protocol_error(
+        service.consume_ticket(cookie, ticket, Some(1), now),
+        "invalid_ticket",
+        403,
+    );
+    assert_eq!(
+        service.bootstrap("", pairing, now).unwrap()["screen"],
+        "expired"
+    );
 }
 
 #[test]
@@ -119,12 +147,19 @@ fn quota_decision_follows_expired_binding_cleanup_and_does_not_consume_refused_c
     let (_, first, exchanged) = begin(&service, &workspace);
     let next = service.pairing(post("", "", NOW + 100)).unwrap();
     let code = field(&next, "code");
-    protocol_error(service.claim(&workspace, code, "Bureau", "", NOW + 100), "screen_limit_reached", 403);
+    protocol_error(
+        service.claim(&workspace, code, "Bureau", "", NOW + 100),
+        "screen_limit_reached",
+        403,
+    );
     assert!(service.claimable(code, NOW + 100).unwrap().is_some());
 
     let now = NOW + EXCHANGE_SECONDS;
     let cookie = exchanged.reader_cookie.as_deref().unwrap();
-    assert_eq!(service.bootstrap(cookie, "", now).unwrap()["screen"], "revoked");
+    assert_eq!(
+        service.bootstrap(cookie, "", now).unwrap()["screen"],
+        "revoked"
+    );
     assert_eq!(display_count(&service), 1);
     let replacement = service.claim(&workspace, code, "Bureau", "", now).unwrap();
     assert!(replacement.id != first.id);
@@ -154,5 +189,9 @@ fn repeated_rotation_recovers_cookie_and_thereafter_enforces_the_grace_window() 
         "revoked",
         403,
     );
-    protocol_error(service.authenticate(current, now + ROTATION_GRACE_SECONDS), "revoked", 403);
+    protocol_error(
+        service.authenticate(current, now + ROTATION_GRACE_SECONDS),
+        "revoked",
+        403,
+    );
 }

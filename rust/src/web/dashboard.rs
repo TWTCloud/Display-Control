@@ -259,7 +259,9 @@ async fn dashboard(
                 transport,
                 offline_for: row.last_seen.map(|seen| now.saturating_sub(seen)),
                 render_status: if transport == Transport::Web {
-                    observation.as_ref().map(|state| state.render_status.as_str())
+                    observation
+                        .as_ref()
+                        .map(|state| state.render_status.as_str())
                 } else {
                     Some(row.render_status.as_str())
                 },
@@ -548,13 +550,25 @@ async fn display_action(
         };
         if display.transport == "web" {
             let queued = blocking(move || {
-                Ok(reader_action(&worker, &scope, &display_id, &operation, &value))
+                Ok(reader_action(
+                    &worker,
+                    &scope,
+                    &display_id,
+                    &operation,
+                    &value,
+                ))
             })
             .await?;
-            return Ok(queued.map(|queued| ActionOutcome { label: display.label, queued }));
+            return Ok(queued.map(|queued| ActionOutcome {
+                label: display.label,
+                queued,
+            }));
         }
         let result = if operation == "revoke" {
-            worker.displays.revoke(&worker.secrets, &scope, &display_id).await
+            worker
+                .displays
+                .revoke(&worker.secrets, &scope, &display_id)
+                .await
         } else {
             worker
                 .displays
@@ -613,7 +627,10 @@ fn reader_action(
     };
     let now = epoch_seconds();
     if operation == "revoke" {
-        reader.hub.revoke(workspace, surface, now).map_err(display_error)?;
+        reader
+            .hub
+            .revoke(workspace, surface, now)
+            .map_err(display_error)?;
         return Ok(false);
     }
     reader

@@ -14,7 +14,6 @@ use serde_json::Value;
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use thiserror::Error;
-use uuid::Uuid;
 
 use crate::storage::connect;
 
@@ -162,9 +161,9 @@ impl ReaderService {
         admin_origin: &str,
         max_days: Option<i64>,
         admission: impl Fn(&Connection, &str, u32, u32, i64) -> Result<(), ReaderError>
-            + Send
-            + Sync
-            + 'static,
+        + Send
+        + Sync
+        + 'static,
     ) -> Result<Self, ReaderError> {
         let max_lifetime = match max_days {
             None => None,
@@ -244,7 +243,8 @@ impl ReaderService {
 }
 
 fn keyed_digest(key: &[u8; 32], value: &str) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC accepts a 32-byte key");
+    let mut mac =
+        <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC accepts a 32-byte key");
     mac.update(value.as_bytes());
     let mut digest = [0; 32];
     digest.copy_from_slice(&mac.finalize().into_bytes());
@@ -276,7 +276,11 @@ fn identifier() -> Result<String, ReaderError> {
 }
 
 fn browser_family(user_agent: &str) -> &'static str {
-    let agent = user_agent.chars().take(2048).collect::<String>().to_lowercase();
+    let agent = user_agent
+        .chars()
+        .take(2048)
+        .collect::<String>()
+        .to_lowercase();
     for (marker, family) in [
         ("edg/", "Edge"),
         ("edgios/", "Edge"),

@@ -82,7 +82,10 @@ fn compact_frames_preserve_utf8_field_order_and_number_spelling() {
 #[test]
 fn frame_and_envelope_limits_are_independent() {
     let heartbeat = r#"{"protocol_version":2,"type":"heartbeat"}"#;
-    let raw = format!("{heartbeat}{}", " ".repeat(MAX_FRAME_BYTES - heartbeat.len()));
+    let raw = format!(
+        "{heartbeat}{}",
+        " ".repeat(MAX_FRAME_BYTES - heartbeat.len())
+    );
     assert!(matches!(decode_client(&raw), Ok(ClientMessage::Heartbeat)));
     assert_eq!(decode(&format!("{raw} "), CLIENT_MESSAGES), Err(TOO_LARGE));
 
@@ -98,7 +101,8 @@ fn frame_and_envelope_limits_are_independent() {
         Err(TOO_LARGE)
     );
     let message = json!({"future":{"values":["é",1e-5]}, "type":"heartbeat", "protocol_version":2});
-    let expected_sync = r#"{"future": {"values": ["é", 1e-05]}, "type": "heartbeat", "protocol_version": 2}"#;
+    let expected_sync =
+        r#"{"future": {"values": ["é", 1e-05]}, "type": "heartbeat", "protocol_version": 2}"#;
     assert_eq!(sync_message_size(&message).unwrap(), expected_sync.len());
 }
 
@@ -115,7 +119,11 @@ fn hello_keeps_future_minor_and_optional_web_ticket() {
 
     let mut value = serde_json::from_str::<Value>(&raw).unwrap();
     value.as_object_mut().unwrap().shift_remove("ticket");
-    assert!(parse_hello(&value).ok().is_some_and(|hello| hello.ticket.is_empty()));
+    assert!(
+        parse_hello(&value)
+            .ok()
+            .is_some_and(|hello| hello.ticket.is_empty())
+    );
 }
 
 #[test]

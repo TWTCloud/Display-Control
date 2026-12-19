@@ -27,7 +27,10 @@ use super::protocol::{
 use super::service::{Identity, ReaderService};
 
 const WEB_CAPABILITIES: [&str; 4] = [
-    "content.navigate", "content.reload", "player.reload", "render.cooperative-report",
+    "content.navigate",
+    "content.reload",
+    "player.reload",
+    "render.cooperative-report",
 ];
 const MAX_SYNC_MESSAGES: usize = 64;
 
@@ -50,7 +53,11 @@ impl Link {
         let (outgoing, frames) = mpsc::channel(64);
         let (closed, closing) = watch::channel(None);
         (
-            Self { id: Uuid::new_v4(), outgoing, closed },
+            Self {
+                id: Uuid::new_v4(),
+                outgoing,
+                closed,
+            },
             Outbox { frames, closing },
         )
     }
@@ -87,13 +94,17 @@ struct Lease {
 
 impl Lease {
     fn active(&self, at: Instant) -> bool {
-        self.connected && at.saturating_duration_since(self.seen) < Duration::from_secs(OFFLINE_AFTER_SECONDS)
+        self.connected
+            && at.saturating_duration_since(self.seen) < Duration::from_secs(OFFLINE_AFTER_SECONDS)
     }
 
     fn binding(&self) -> CommandBinding<'_> {
         CommandBinding {
-            workspace_id: &self.identity.workspace_id, surface_id: &self.identity.surface_id,
-            output: "web", generation: self.generation, instance: &self.instance,
+            workspace_id: &self.identity.workspace_id,
+            surface_id: &self.identity.surface_id,
+            output: "web",
+            generation: self.generation,
+            instance: &self.instance,
             capabilities: &self.capabilities,
         }
     }
@@ -113,7 +124,11 @@ impl Registry {
             && Some(link.id) != new_link
         {
             self.links.remove(&link.id);
-            link.close(if old.active(now) { "replaced" } else { "silence_timeout" });
+            link.close(if old.active(now) {
+                "replaced"
+            } else {
+                "silence_timeout"
+            });
         }
         if let Some(link) = new_link {
             self.links.insert(link, key);
@@ -147,16 +162,25 @@ struct RowState {
 impl RowState {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
-            id: row.get("id")?, workspace: row.get("workspace_id")?, url: row.get("url")?,
-            revision: row.get("revision")?, generation: row.get("generation")?,
-            restore_pending: row.get("restore_pending")?, capabilities: row.get("capabilities")?,
-            last_seen: row.get("last_seen")?, applied_revision: row.get("applied_revision")?,
+            id: row.get("id")?,
+            workspace: row.get("workspace_id")?,
+            url: row.get("url")?,
+            revision: row.get("revision")?,
+            generation: row.get("generation")?,
+            restore_pending: row.get("restore_pending")?,
+            capabilities: row.get("capabilities")?,
+            last_seen: row.get("last_seen")?,
+            applied_revision: row.get("applied_revision")?,
             render_status: row.get("render_status")?,
         })
     }
 
     fn content(&self) -> Value {
-        if self.url.is_empty() { Value::Null } else { json!({ "kind": "web_url", "url": self.url }) }
+        if self.url.is_empty() {
+            Value::Null
+        } else {
+            json!({ "kind": "web_url", "url": self.url })
+        }
     }
 
     fn state(&self, generation: i64) -> Value {
@@ -165,14 +189,20 @@ impl RowState {
 
     fn surface(&self) -> Surface<'_> {
         Surface {
-            workspace_id: &self.workspace, id: &self.id, revision: self.revision,
-            generation: self.generation, restore_pending: self.restore_pending,
+            workspace_id: &self.workspace,
+            id: &self.id,
+            revision: self.revision,
+            generation: self.generation,
+            restore_pending: self.restore_pending,
         }
     }
 
     fn capabilities(&self) -> Result<Option<Vec<String>>, SurfaceError> {
-        self.capabilities.as_ref().map(|caps| serde_json::from_str(caps))
-            .transpose().map_err(|_| SurfaceError::new("storage_unavailable", 503))
+        self.capabilities
+            .as_ref()
+            .map(|caps| serde_json::from_str(caps))
+            .transpose()
+            .map_err(|_| SurfaceError::new("storage_unavailable", 503))
     }
 }
 
@@ -194,15 +224,27 @@ pub struct SyncBatch {
 impl SyncBatch {
     pub fn from_json(value: &Value) -> Result<Self, SurfaceError> {
         let invalid = || SurfaceError::new("invalid_message", 422);
-        let instance = value.get("instance").and_then(Value::as_str).ok_or_else(invalid)?;
-        if !Uuid::parse_str(instance).is_ok_and(|id| id.to_string().eq_ignore_ascii_case(instance)) {
+        let instance = value
+            .get("instance")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        if !Uuid::parse_str(instance).is_ok_and(|id| id.to_string().eq_ignore_ascii_case(instance))
+        {
             return Err(invalid());
         }
-        let applied_revision = value.get("applied_revision").and_then(Value::as_i64)
-            .filter(|value| (0..=MAX_SAFE_INTEGER).contains(value)).ok_or_else(invalid)?;
+        let applied_revision = value
+            .get("applied_revision")
+            .and_then(Value::as_i64)
+            .filter(|value| (0..=MAX_SAFE_INTEGER).contains(value))
+            .ok_or_else(invalid)?;
         let generation = match value.get("generation") {
             Some(Value::Null) | None => None,
-            Some(value) => Some(value.as_i64().filter(|value| (1..=MAX_SAFE_INTEGER).contains(value)).ok_or_else(invalid)?),
+            Some(value) => Some(
+                value
+                    .as_i64()
+                    .filter(|value| (1..=MAX_SAFE_INTEGER).contains(value))
+                    .ok_or_else(invalid)?,
+            ),
         };
         let messages = match value.get("messages") {
             None | Some(Value::Null) => &[][..],
@@ -227,7 +269,12 @@ impl SyncBatch {
             }
             parsed.push(message);
         }
-        Ok(Self { instance: instance.to_owned(), applied_revision, generation, messages: parsed })
+        Ok(Self {
+            instance: instance.to_owned(),
+            applied_revision,
+            generation,
+            messages: parsed,
+        })
     }
 }
 
@@ -256,11 +303,19 @@ impl ReaderHub {
         reader_origin: String,
         admin_origin: String,
     ) -> Self {
-        Self { service, database, reader_origin, admin_origin, registry: Mutex::default() }
+        Self {
+            service,
+            database,
+            reader_origin,
+            admin_origin,
+            registry: Mutex::default(),
+        }
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Registry>, SurfaceError> {
-        self.registry.lock().map_err(|_| SurfaceError::new("storage_unavailable", 503))
+        self.registry
+            .lock()
+            .map_err(|_| SurfaceError::new("storage_unavailable", 503))
     }
 
     fn connection(&self) -> Result<Connection, SurfaceError> {
@@ -294,7 +349,11 @@ impl ReaderHub {
         if surface.output != "web" {
             return Err(SurfaceError::new("invalid_message", 422));
         }
-        if surface.capabilities.iter().any(|value| value.starts_with("display.power.")) {
+        if surface
+            .capabilities
+            .iter()
+            .any(|value| value.starts_with("display.power."))
+        {
             return Err(SurfaceError::new("capability_missing", 409));
         }
         let mut registry = self.lock()?;
@@ -305,13 +364,28 @@ impl ReaderHub {
         let seen = Instant::now();
         reject_other_instance(registry.leases.get(&key), &hello.instance, seen)?;
         let generation = surfaces::next_generation(row.generation)?;
-        row.revision = surfaces::adopt_revision(&transaction, &row.surface(), surface.applied_revision)?;
-        let capabilities = WEB_CAPABILITIES.iter().filter(|capability| {
-            surface.capabilities.iter().any(|value| value == **capability)
-        }).map(|capability| (*capability).to_owned()).collect();
+        row.revision =
+            surfaces::adopt_revision(&transaction, &row.surface(), surface.applied_revision)?;
+        let capabilities = WEB_CAPABILITIES
+            .iter()
+            .filter(|capability| {
+                surface
+                    .capabilities
+                    .iter()
+                    .any(|value| value == **capability)
+            })
+            .map(|capability| (*capability).to_owned())
+            .collect();
         let lease = Lease {
-            identity, instance: hello.instance, generation, capabilities, link: Some(link.clone()),
-            is_https: false, seen, pushed_revision: row.revision, connected: true,
+            identity,
+            instance: hello.instance,
+            generation,
+            capabilities,
+            link: Some(link.clone()),
+            is_https: false,
+            seen,
+            pushed_revision: row.revision,
+            connected: true,
         };
         transaction.execute(
             "UPDATE displays SET generation=?,protocol_major=2,protocol_minor=?,application_version=?,
@@ -341,7 +415,9 @@ impl ReaderHub {
 
     pub fn check(&self, link: &Link, now: i64) -> Result<bool, SurfaceError> {
         let mut registry = self.lock()?;
-        let Some(lease) = current_lease(&registry, link).cloned() else { return Ok(false) };
+        let Some(lease) = current_lease(&registry, link).cloned() else {
+            return Ok(false);
+        };
         let mut database = self.connection()?;
         let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let row = identity_row(&transaction, &lease.identity, now);
@@ -357,7 +433,12 @@ impl ReaderHub {
                 Ok(active)
             }
             Err(error) if matches!(error.code, "revoked" | "session_expired") => {
-                surfaces::retire(&transaction, &lease.identity.workspace_id, &lease.identity.surface_id, now)?;
+                surfaces::retire(
+                    &transaction,
+                    &lease.identity.workspace_id,
+                    &lease.identity.surface_id,
+                    now,
+                )?;
                 let failure = frame("error", json!({"code":error.code}))?;
                 transaction.commit()?;
                 link.send(failure);
@@ -369,10 +450,23 @@ impl ReaderHub {
         }
     }
 
-    pub fn handle(&self, link: &Link, message: ClientMessage, now: i64) -> Result<(), SurfaceError> {
+    pub fn handle(
+        &self,
+        link: &Link,
+        message: ClientMessage,
+        now: i64,
+    ) -> Result<(), SurfaceError> {
         let mut registry = self.lock()?;
-        let key = registry.links.get(&link.id).cloned().ok_or_else(stale_generation)?;
-        let mut lease = registry.leases.get(&key).cloned().ok_or_else(stale_generation)?;
+        let key = registry
+            .links
+            .get(&link.id)
+            .cloned()
+            .ok_or_else(stale_generation)?;
+        let mut lease = registry
+            .leases
+            .get(&key)
+            .cloned()
+            .ok_or_else(stale_generation)?;
         let mut database = self.connection()?;
         let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let row = match identity_row(&transaction, &lease.identity, now) {
@@ -392,7 +486,9 @@ impl ReaderHub {
         let seen = Instant::now();
         let outcome = apply_message(&transaction, &row, &mut lease, message, seen, now);
         let result = outcome.and_then(|outcome| {
-            outcome.map(|(kind, fields)| frame(kind, fields)).transpose()
+            outcome
+                .map(|(kind, fields)| frame(kind, fields))
+                .transpose()
         });
         transaction.commit()?;
         let response = result?;
@@ -416,7 +512,9 @@ impl ReaderHub {
     }
 
     pub fn revoke(&self, workspace: &str, surface: &str, now: i64) -> Result<bool, SurfaceError> {
-        let removed = self.service.revoke(workspace, surface, now)
+        let removed = self
+            .service
+            .revoke(workspace, surface, now)
             .map_err(|error| SurfaceError::new(error.code(), error.status()))?;
         self.notify_revocation(workspace, surface)?;
         Ok(removed)
@@ -424,7 +522,9 @@ impl ReaderHub {
 
     pub fn notify_revocation(&self, workspace: &str, surface: &str) -> Result<(), SurfaceError> {
         let mut registry = self.lock()?;
-        if let Some(lease) = registry.leases.remove(&(workspace.to_owned(), surface.to_owned()))
+        if let Some(lease) = registry
+            .leases
+            .remove(&(workspace.to_owned(), surface.to_owned()))
             && let Some(link) = lease.link
         {
             registry.links.remove(&link.id);
@@ -434,7 +534,12 @@ impl ReaderHub {
         Ok(())
     }
 
-    pub fn sync(&self, identity: Identity, batch: SyncBatch, now: i64) -> Result<Value, SurfaceError> {
+    pub fn sync(
+        &self,
+        identity: Identity,
+        batch: SyncBatch,
+        now: i64,
+    ) -> Result<Value, SurfaceError> {
         let mut registry = self.lock()?;
         let mut database = self.connection()?;
         let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -443,31 +548,52 @@ impl ReaderHub {
         let seen = Instant::now();
         let old = registry.leases.get(&key);
         reject_other_instance(old, &batch.instance, seen)?;
-        if batch.generation.is_some_and(|generation| generation != row.generation) {
+        if batch
+            .generation
+            .is_some_and(|generation| generation != row.generation)
+        {
             return Err(stale_generation());
         }
-        let existing = old.filter(|old| old.is_https && old.active(seen) && old.generation == row.generation);
-        let ceiling = existing.map_or(row.revision, |lease| lease.pushed_revision.min(row.revision));
+        let existing =
+            old.filter(|old| old.is_https && old.active(seen) && old.generation == row.generation);
+        let ceiling = existing.map_or(row.revision, |lease| {
+            lease.pushed_revision.min(row.revision)
+        });
         if !row.restore_pending && batch.applied_revision > ceiling {
             return Err(SurfaceError::new("stale_revision", 409));
         }
-        row.revision = surfaces::adopt_revision(&transaction, &row.surface(), batch.applied_revision)?;
+        row.revision =
+            surfaces::adopt_revision(&transaction, &row.surface(), batch.applied_revision)?;
         surfaces::sweep(&transaction, &row.workspace, &row.id, row.revision, now)?;
         let mut replies = Vec::new();
         let mut lease = if let Some(existing) = existing {
             existing.clone()
         } else {
             let lease = Lease {
-                identity, instance: batch.instance, generation: surfaces::next_generation(row.generation)?,
+                identity,
+                instance: batch.instance,
+                generation: surfaces::next_generation(row.generation)?,
                 capabilities: row.capabilities()?.unwrap_or_else(|| {
-                    WEB_CAPABILITIES[..3].iter().map(|value| (*value).to_owned()).collect()
+                    WEB_CAPABILITIES[..3]
+                        .iter()
+                        .map(|value| (*value).to_owned())
+                        .collect()
                 }),
-                link: None, is_https: true, seen, pushed_revision: row.revision, connected: true,
+                link: None,
+                is_https: true,
+                seen,
+                pushed_revision: row.revision,
+                connected: true,
             };
             transaction.execute(
                 "UPDATE displays SET generation=?,protocol_major=2,protocol_minor=0,capabilities=?,
                  render_status='unknown' WHERE id=? AND workspace_id=?",
-                params![lease.generation, json_capabilities(&lease.capabilities)?, row.id, row.workspace],
+                params![
+                    lease.generation,
+                    json_capabilities(&lease.capabilities)?,
+                    row.id,
+                    row.workspace
+                ],
             )?;
             row.generation = lease.generation;
             replies.push(payload("welcome", self.welcome(&row, &lease, now))?);
@@ -479,12 +605,17 @@ impl ReaderHub {
             params![now, batch.applied_revision, row.id, row.workspace],
         )?;
         for message in batch.messages {
-            if let Some((kind, value)) = apply_message(&transaction, &row, &mut lease, message, seen, now)? {
+            if let Some((kind, value)) =
+                apply_message(&transaction, &row, &mut lease, message, seen, now)?
+            {
                 replies.push(payload(kind, value)?);
             }
         }
         lease.pushed_revision = row.revision;
-        let snapshot = payload("snapshot", json!({"surfaces":[row.state(lease.generation)]}))?;
+        let snapshot = payload(
+            "snapshot",
+            json!({"surfaces":[row.state(lease.generation)]}),
+        )?;
         if lease.connected {
             for command in surfaces::resume(&transaction, &row.surface(), &lease.binding(), now)? {
                 replies.push(payload("command", command)?);
@@ -496,7 +627,12 @@ impl ReaderHub {
         Ok(json!({ "snapshot": snapshot, "messages": replies }))
     }
 
-    pub fn observation(&self, workspace: &str, surface: &str, now: i64) -> Result<Observation, SurfaceError> {
+    pub fn observation(
+        &self,
+        workspace: &str,
+        surface: &str,
+        now: i64,
+    ) -> Result<Observation, SurfaceError> {
         let key = (workspace.to_owned(), surface.to_owned());
         let mut registry = self.lock()?;
         let mut database = self.connection()?;
@@ -523,9 +659,13 @@ impl ReaderHub {
             }
         }
         let result = Observation {
-            presence, applied_revision: row.applied_revision,
-            capabilities: row.capabilities()?.unwrap_or_default(), render_status: row.render_status,
-            generation: row.generation, last_seen: row.last_seen, revision: row.revision,
+            presence,
+            applied_revision: row.applied_revision,
+            capabilities: row.capabilities()?.unwrap_or_default(),
+            render_status: row.render_status,
+            generation: row.generation,
+            last_seen: row.last_seen,
+            revision: row.revision,
         };
         transaction.commit()?;
         if let Some((link, code)) = removed {
@@ -546,7 +686,10 @@ impl ReaderHub {
         input: UserAction<'_>,
         now: i64,
     ) -> Result<Value, SurfaceError> {
-        if input.expected_revision.is_some_and(|revision| !(0..=MAX_SAFE_INTEGER).contains(&revision)) {
+        if input
+            .expected_revision
+            .is_some_and(|revision| !(0..=MAX_SAFE_INTEGER).contains(&revision))
+        {
             return Err(SurfaceError::new("invalid_message", 422));
         }
         let mut registry = self.lock()?;
@@ -554,39 +697,69 @@ impl ReaderHub {
         let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut row = scoped_row(&transaction, workspace, surface)?;
         let capabilities = row.capabilities()?.unwrap_or_default();
-        let action = if input.action == "refresh" { "reload_content" } else { input.action };
+        let action = if input.action == "refresh" {
+            "reload_content"
+        } else {
+            input.action
+        };
         let key = (workspace.to_owned(), surface.to_owned());
         let seen = Instant::now();
         let lease = registry.leases.get_mut(&key);
         if surfaces::capability(action).is_some() {
             let binding = || {
-                let lease = lease.as_ref().filter(|lease| lease.active(seen))
+                let lease = lease
+                    .as_ref()
+                    .filter(|lease| lease.active(seen))
                     .ok_or_else(|| SurfaceError::new("display_offline", 409))?;
                 identity_row(&transaction, &lease.identity, now)?;
                 Ok(lease.binding())
             };
             let (command, created) = surfaces::create(
-                &transaction, &row.surface(), CommandRequest {
-                    action, value: input.value, command_id: input.command_id,
-                    expected_revision: input.expected_revision, capabilities: &capabilities,
-                }, binding, now,
+                &transaction,
+                &row.surface(),
+                CommandRequest {
+                    action,
+                    value: input.value,
+                    command_id: input.command_id,
+                    expected_revision: input.expected_revision,
+                    capabilities: &capabilities,
+                },
+                binding,
+                now,
             )?;
-            let frame = created.then(|| frame("command", command.message("web"))).transpose()?;
-            let value = serde_json::to_value(command).map_err(|_| SurfaceError::new("invalid_message", 422))?;
+            let frame = created
+                .then(|| frame("command", command.message("web")))
+                .transpose()?;
+            let value = serde_json::to_value(command)
+                .map_err(|_| SurfaceError::new("invalid_message", 422))?;
             transaction.commit()?;
             if let Some((link, frame)) = lease.and_then(|lease| lease.link.as_ref()).zip(frame) {
                 link.send(frame);
             }
             return Ok(value);
         }
-        if action != "url" || !capabilities.iter().any(|capability| capability == "content.navigate") {
+        if action != "url"
+            || !capabilities
+                .iter()
+                .any(|capability| capability == "content.navigate")
+        {
             return Err(SurfaceError::new("capability_missing", 409));
         }
-        if input.expected_revision.is_some_and(|revision| revision != row.revision) {
+        if input
+            .expected_revision
+            .is_some_and(|revision| revision != row.revision)
+        {
             return Err(SurfaceError::new("stale_revision", 409));
         }
-        row.url = normalize_web_url(input.value.unwrap_or_default(), &[&self.reader_origin, &self.admin_origin])?.to_owned();
-        row.revision = row.revision.checked_add(1).filter(|revision| *revision <= MAX_SAFE_INTEGER)
+        row.url = normalize_web_url(
+            input.value.unwrap_or_default(),
+            &[&self.reader_origin, &self.admin_origin],
+        )?
+        .to_owned();
+        row.revision = row
+            .revision
+            .checked_add(1)
+            .filter(|revision| *revision <= MAX_SAFE_INTEGER)
             .ok_or_else(|| SurfaceError::new("stale_revision", 409))?;
         let state = frame("state", row.state(row.generation))?;
         transaction.execute(
@@ -643,8 +816,16 @@ fn apply_message(
                 return Err(SurfaceError::new("stale_revision", 409));
             }
             if ack.revision == row.revision {
-                let render = ack.render.as_ref().map_or("unknown", |status| status.as_str());
-                if render == "ready_cooperative" && !lease.capabilities.iter().any(|cap| cap == "render.cooperative-report") {
+                let render = ack
+                    .render
+                    .as_ref()
+                    .map_or("unknown", |status| status.as_str());
+                if render == "ready_cooperative"
+                    && !lease
+                        .capabilities
+                        .iter()
+                        .any(|cap| cap == "render.cooperative-report")
+                {
                     return Err(SurfaceError::new("capability_missing", 409));
                 }
                 let applied = (ack.status.as_str() == "applied").then_some(ack.revision);
@@ -656,14 +837,33 @@ fn apply_message(
             }
             None
         }
-        ClientMessage::CommandReceived(identity) => surfaces::receive(db, &lease.binding(), CommandReceipt {
-            output: &identity.output, generation: identity.generation, command_id: &identity.command_id, result: None,
-        }, now)?.map(|value| ("execute_grant", value)),
-        ClientMessage::CommandResult(result) => surfaces::receive(db, &lease.binding(), CommandReceipt {
-            output: &result.identity.output, generation: result.identity.generation,
-            command_id: &result.identity.command_id,
-            result: Some(CommandResult { status: result.status.as_str(), error: result.error.as_deref().unwrap_or_default() }),
-        }, now)?.map(|value| ("execute_grant", value)),
+        ClientMessage::CommandReceived(identity) => surfaces::receive(
+            db,
+            &lease.binding(),
+            CommandReceipt {
+                output: &identity.output,
+                generation: identity.generation,
+                command_id: &identity.command_id,
+                result: None,
+            },
+            now,
+        )?
+        .map(|value| ("execute_grant", value)),
+        ClientMessage::CommandResult(result) => surfaces::receive(
+            db,
+            &lease.binding(),
+            CommandReceipt {
+                output: &result.identity.output,
+                generation: result.identity.generation,
+                command_id: &result.identity.command_id,
+                result: Some(CommandResult {
+                    status: result.status.as_str(),
+                    error: result.error.as_deref().unwrap_or_default(),
+                }),
+            },
+            now,
+        )?
+        .map(|value| ("execute_grant", value)),
     };
     db.execute(
         "UPDATE displays SET last_seen=? WHERE id=? AND workspace_id=?",
@@ -678,10 +878,17 @@ fn lease_key(identity: &Identity) -> Key {
 }
 
 fn current_lease<'a>(registry: &'a Registry, link: &Link) -> Option<&'a Lease> {
-    registry.links.get(&link.id).and_then(|key| registry.leases.get(key))
+    registry
+        .links
+        .get(&link.id)
+        .and_then(|key| registry.leases.get(key))
 }
 
-fn reject_other_instance(old: Option<&Lease>, instance: &str, now: Instant) -> Result<(), SurfaceError> {
+fn reject_other_instance(
+    old: Option<&Lease>,
+    instance: &str,
+    now: Instant,
+) -> Result<(), SurfaceError> {
     if old.is_some_and(|lease| lease.active(now) && lease.instance != instance) {
         return Err(SurfaceError::new("already_open", 409));
     }
@@ -691,18 +898,33 @@ fn reject_other_instance(old: Option<&Lease>, instance: &str, now: Instant) -> R
 fn scoped_row(db: &Connection, workspace: &str, id: &str) -> Result<RowState, SurfaceError> {
     db.query_row(
         "SELECT * FROM displays WHERE id=? AND workspace_id=? AND transport='web'",
-        params![id, workspace], RowState::read,
-    ).optional()?.ok_or_else(|| SurfaceError::new("unknown_display", 404))
+        params![id, workspace],
+        RowState::read,
+    )
+    .optional()?
+    .ok_or_else(|| SurfaceError::new("unknown_display", 404))
 }
 
 fn identity_row(db: &Connection, identity: &Identity, now: i64) -> Result<RowState, SurfaceError> {
-    let (row, expires) = db.query_row(
-        "SELECT d.*,s.expires_at AS session_expires_at FROM displays d JOIN reader_sessions s
+    let (row, expires) = db
+        .query_row(
+            "SELECT d.*,s.expires_at AS session_expires_at FROM displays d JOIN reader_sessions s
          ON s.surface_id=d.id AND s.workspace_id=d.workspace_id
          WHERE d.id=? AND d.workspace_id=? AND d.transport='web' AND s.id=?",
-        params![identity.surface_id, identity.workspace_id, identity.session_id],
-        |row| Ok((RowState::read(row)?, row.get::<_, i64>("session_expires_at")?)),
-    ).optional()?.ok_or_else(|| SurfaceError::new("revoked", 403))?;
+            params![
+                identity.surface_id,
+                identity.workspace_id,
+                identity.session_id
+            ],
+            |row| {
+                Ok((
+                    RowState::read(row)?,
+                    row.get::<_, i64>("session_expires_at")?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| SurfaceError::new("revoked", 403))?;
     if expires <= now {
         return Err(SurfaceError::new("session_expired", 401));
     }
@@ -721,22 +943,36 @@ fn frame(kind: &str, payload: Value) -> Result<String, SurfaceError> {
 }
 
 fn payload(kind: &str, fields_value: Value) -> Result<Value, SurfaceError> {
-    protocol::encode_value(kind, fields(fields_value)?).map_err(|error| SurfaceError::new(error.code, 422))
+    protocol::encode_value(kind, fields(fields_value)?)
+        .map_err(|error| SurfaceError::new(error.code, 422))
 }
 
 fn json_capabilities(capabilities: &[String]) -> Result<String, SurfaceError> {
     serde_json::to_string(capabilities).map_err(|_| SurfaceError::new("invalid_message", 422))
 }
 
-fn resume_ws(db: &Connection, row: &RowState, lease: &Lease, now: i64) -> Result<Vec<String>, SurfaceError> {
+fn resume_ws(
+    db: &Connection,
+    row: &RowState,
+    lease: &Lease,
+    now: i64,
+) -> Result<Vec<String>, SurfaceError> {
     surfaces::resume(db, &row.surface(), &lease.binding(), now)?
-        .into_iter().map(|message| frame("command", message)).collect()
+        .into_iter()
+        .map(|message| frame("command", message))
+        .collect()
 }
 
-pub fn normalize_web_url<'a>(value: &'a str, forbidden_origins: &[&str]) -> Result<&'a str, SurfaceError> {
+pub fn normalize_web_url<'a>(
+    value: &'a str,
+    forbidden_origins: &[&str],
+) -> Result<&'a str, SurfaceError> {
     let invalid = || SurfaceError::new("invalid_url", 422);
-    if value.is_empty() || value != value.trim() || value.len() > MAX_URL_BYTES
-        || value.contains('\\') || value.bytes().any(|byte| byte.is_ascii_control())
+    if value.is_empty()
+        || value != value.trim()
+        || value.len() > MAX_URL_BYTES
+        || value.contains('\\')
+        || value.bytes().any(|byte| byte.is_ascii_control())
     {
         return Err(invalid());
     }
@@ -746,19 +982,27 @@ pub fn normalize_web_url<'a>(value: &'a str, forbidden_origins: &[&str]) -> Resu
     if !scheme.eq_ignore_ascii_case("https") {
         return Err(SurfaceError::new("https_url_required", 422));
     }
-    let authority = remainder.strip_prefix("//").ok_or_else(invalid)?
-        .split(['/', '?', '#']).next().ok_or_else(invalid)?;
+    let authority = remainder
+        .strip_prefix("//")
+        .ok_or_else(invalid)?
+        .split(['/', '?', '#'])
+        .next()
+        .ok_or_else(invalid)?;
     if authority.contains('@') {
         return Err(SurfaceError::new("url_credentials_forbidden", 422));
     }
-    if authority.is_empty() || authority.contains('%') || authority.chars().any(char::is_whitespace) {
+    if authority.is_empty() || authority.contains('%') || authority.chars().any(char::is_whitespace)
+    {
         return Err(invalid());
     }
     let url = Url::parse(value).map_err(|_| invalid())?;
     let host = url.host_str().ok_or_else(invalid)?;
     let raw_host = if authority.starts_with('[') {
-        authority.strip_prefix('[').and_then(|host| host.split_once(']'))
-            .map(|(host, _)| host).ok_or_else(invalid)?
+        authority
+            .strip_prefix('[')
+            .and_then(|host| host.split_once(']'))
+            .map(|(host, _)| host)
+            .ok_or_else(invalid)?
     } else {
         authority.split(':').next().ok_or_else(invalid)?
     };
@@ -772,15 +1016,23 @@ pub fn normalize_web_url<'a>(value: &'a str, forbidden_origins: &[&str]) -> Resu
         }
     } else {
         let last_label = normalized_host.rsplit('.').next().ok_or_else(invalid)?;
-        if last_label.is_empty() || last_label.chars().all(char::is_numeric) || last_label.starts_with("0x") {
+        if last_label.is_empty()
+            || last_label.chars().all(char::is_numeric)
+            || last_label.starts_with("0x")
+        {
             return Err(invalid());
         }
     }
-    if forbidden_origins.iter().flat_map(|origin| Url::parse(origin)).any(|origin| {
-        origin.host_str().is_some_and(|origin_host| origin_host.trim_end_matches('.') == host.trim_end_matches('.'))
-            && origin.port_or_known_default() == url.port_or_known_default()
-            && origin.scheme() == url.scheme()
-    }) {
+    if forbidden_origins
+        .iter()
+        .flat_map(|origin| Url::parse(origin))
+        .any(|origin| {
+            origin.host_str().is_some_and(|origin_host| {
+                origin_host.trim_end_matches('.') == host.trim_end_matches('.')
+            }) && origin.port_or_known_default() == url.port_or_known_default()
+                && origin.scheme() == url.scheme()
+        })
+    {
         return Err(SurfaceError::new("url_forbidden_origin", 422));
     }
     Ok(value)

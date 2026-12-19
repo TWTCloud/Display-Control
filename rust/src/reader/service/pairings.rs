@@ -103,8 +103,8 @@ impl ReaderService {
         candidate: Candidate,
     ) -> Result<PairingStep, ReaderError> {
         let displayed = self.pairing_code(cookie, &pending.code_nonce);
-        let fresh = pending.code_expires_at > now
-            && equal(&self.code_hash(&displayed), &pending.code_hash);
+        let fresh =
+            pending.code_expires_at > now && equal(&self.code_hash(&displayed), &pending.code_hash);
         let (code, remaining) = if fresh {
             (displayed, pending.code_expires_at.saturating_sub(now))
         } else {
@@ -126,7 +126,11 @@ impl ReaderService {
         if now.saturating_sub(pending.refreshed_at) >= REFRESH_SECONDS {
             db.execute(
                 "UPDATE reader_pairing_requests SET refreshed_at=?, expires_at=? WHERE id_hash=?",
-                params![now, now.saturating_add(PAIRING_SECONDS), pending.data.id_hash],
+                params![
+                    now,
+                    now.saturating_add(PAIRING_SECONDS),
+                    pending.data.id_hash
+                ],
             )?;
         }
         Ok(PairingStep::Waiting { code, remaining })
@@ -224,7 +228,10 @@ impl ReaderService {
             let replaced_label = if replace_surface_id.is_empty() {
                 None
             } else {
-                Some(replacement(db, workspace, replace_surface_id)?.ok_or_else(invalid_enrolment_code)?)
+                Some(
+                    replacement(db, workspace, replace_surface_id)?
+                        .ok_or_else(invalid_enrolment_code)?,
+                )
             };
             (self.admission)(db, workspace, 1, u32::from(replaced_label.is_some()), now)?;
             let (id, label) = if let Some(existing_label) = replaced_label {
@@ -235,7 +242,11 @@ impl ReaderService {
                         params![label, replace_surface_id, workspace],
                     )?;
                 }
-                let label = if label.is_empty() { existing_label } else { label.to_owned() };
+                let label = if label.is_empty() {
+                    existing_label
+                } else {
+                    label.to_owned()
+                };
                 (replace_surface_id.to_owned(), label)
             } else {
                 let id = identifier()?;
@@ -252,10 +263,25 @@ impl ReaderService {
                 "INSERT INTO reader_pairings
                  (id_hash, surface_id, workspace_id, created_at, expires_at, ip, browser_family)
                  VALUES (?,?,?,?,?,?,?)",
-                params![row.id_hash, id, workspace, row.created_at, row.expires_at, row.ip, row.browser_family],
+                params![
+                    row.id_hash,
+                    id,
+                    workspace,
+                    row.created_at,
+                    row.expires_at,
+                    row.ip,
+                    row.browser_family
+                ],
             )?;
-            db.execute("DELETE FROM reader_pairing_requests WHERE id_hash=?", [&row.id_hash])?;
-            Ok(ClaimedDisplay { id, label, workspace_id: workspace.to_owned() })
+            db.execute(
+                "DELETE FROM reader_pairing_requests WHERE id_hash=?",
+                [&row.id_hash],
+            )?;
+            Ok(ClaimedDisplay {
+                id,
+                label,
+                workspace_id: workspace.to_owned(),
+            })
         })
         .map_err(|error| match error {
             ReaderError::Database(_) => ReaderError::protocol("entitlements_unavailable", 503),
@@ -270,7 +296,11 @@ impl ReaderService {
         now: i64,
         pairing_cookie: &str,
     ) -> Result<ReaderResult, ReaderError> {
-        let PairingBinding { data, surface_id, workspace_id } = binding;
+        let PairingBinding {
+            data,
+            surface_id,
+            workspace_id,
+        } = binding;
         let exists: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM displays WHERE id=? AND workspace_id=? AND transport='web')",
             params![surface_id, workspace_id],
@@ -293,13 +323,27 @@ impl ReaderService {
             }
             session.expires_at.saturating_sub(now)
         } else {
-            let lifetime = self.max_lifetime.unwrap_or(SESSION_SECONDS).min(SESSION_SECONDS);
+            let lifetime = self
+                .max_lifetime
+                .unwrap_or(SESSION_SECONDS)
+                .min(SESSION_SECONDS);
             let expires_at = now.saturating_add(lifetime);
             db.execute(
                 "INSERT INTO reader_sessions
                  (id, surface_id, workspace_id, created_at, refreshed_at, expires_at, rotated_at,
                   current_secret_hash, ip, browser_family) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                params![ident, surface_id, workspace_id, now, now, expires_at, now, digest, data.ip, data.browser_family],
+                params![
+                    ident,
+                    surface_id,
+                    workspace_id,
+                    now,
+                    now,
+                    expires_at,
+                    now,
+                    digest,
+                    data.ip,
+                    data.browser_family
+                ],
             )?;
             db.execute(
                 "INSERT INTO reader_session_secrets (id_hash, session_id, surface_id, workspace_id)
@@ -308,7 +352,11 @@ impl ReaderService {
             )?;
             db.execute(
                 "UPDATE reader_pairings SET expires_at=? WHERE id_hash=? AND workspace_id=?",
-                params![now.saturating_add(EXCHANGE_SECONDS).min(expires_at), data.id_hash, workspace_id],
+                params![
+                    now.saturating_add(EXCHANGE_SECONDS).min(expires_at),
+                    data.id_hash,
+                    workspace_id
+                ],
             )?;
             lifetime
         };
@@ -373,7 +421,10 @@ impl ReaderService {
             }
         }
         let svg = qr.render::<svg::Color>().module_dimensions(4, 4).build();
-        Ok(format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg)))
+        Ok(format!(
+            "data:image/svg+xml;base64,{}",
+            STANDARD.encode(svg)
+        ))
     }
 }
 
@@ -385,7 +436,11 @@ fn code_exists(db: &Connection, hash: &str) -> rusqlite::Result<bool> {
     )
 }
 
-fn replacement(db: &Connection, workspace: &str, surface: &str) -> rusqlite::Result<Option<String>> {
+fn replacement(
+    db: &Connection,
+    workspace: &str,
+    surface: &str,
+) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT label FROM displays AS d WHERE d.id=?1 AND d.workspace_id=?2
          AND d.transport='web' AND d.restore_pending=1
@@ -401,7 +456,9 @@ fn replacement(db: &Connection, workspace: &str, surface: &str) -> rusqlite::Res
 
 fn normal_code(code: &str) -> Option<String> {
     let value: String = code
-        .trim_matches(|character: char| character.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&character))
+        .trim_matches(|character: char| {
+            character.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&character)
+        })
         .chars()
         .flat_map(char::to_uppercase)
         .filter(|&character| !matches!(character, ' ' | '-'))

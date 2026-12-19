@@ -130,7 +130,11 @@ impl ReaderService {
         })
     }
 
-    fn post(&self, request: ReaderPost<'_>, operation: Operation) -> Result<ReaderResult, ReaderError> {
+    fn post(
+        &self,
+        request: ReaderPost<'_>,
+        operation: Operation,
+    ) -> Result<ReaderResult, ReaderError> {
         self.check_envelope(request)?;
         let now = request.now;
         let outcome = self.write(|db| {
@@ -144,9 +148,10 @@ impl ReaderService {
             if credential == Credential::Retired {
                 let just_confirmed = session.previous_confirmed
                     && session.previous_until.is_some_and(|until| until > now)
-                    && session.previous_secret_hash.as_deref().is_some_and(|hash| {
-                        equal(hash, &token_hash(request.cookie))
-                    });
+                    && session
+                        .previous_secret_hash
+                        .as_deref()
+                        .is_some_and(|hash| equal(hash, &token_hash(request.cookie)));
                 if just_confirmed {
                     return Err(ReaderError::protocol("invalid_csrf", 403));
                 }
@@ -288,7 +293,12 @@ impl ReaderService {
         db.execute(
             "INSERT INTO reader_session_secrets (id_hash, session_id, surface_id, workspace_id)
              VALUES (?,?,?,?)",
-            params![digest, identity.session_id, identity.surface_id, identity.workspace_id],
+            params![
+                digest,
+                identity.session_id,
+                identity.surface_id,
+                identity.workspace_id
+            ],
         )?;
         Ok(secret)
     }
@@ -349,7 +359,10 @@ fn lookup(
         Credential::Current
     } else if !session.previous_confirmed
         && session.previous_until.is_some_and(|until| until > now)
-        && session.previous_secret_hash.as_deref().is_some_and(|previous| equal(previous, &hash))
+        && session
+            .previous_secret_hash
+            .as_deref()
+            .is_some_and(|previous| equal(previous, &hash))
     {
         Credential::Previous
     } else if allow_retired {

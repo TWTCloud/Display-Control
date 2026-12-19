@@ -374,6 +374,10 @@ async fn logout(
 }
 
 fn resume_signed_in(app: &App, view: View) -> Result<Response, WebError> {
-    let destination = if app.reader.is_some() && view.session.get("web_claim").is_some() { "/claim" } else { "/" };
+    let destination = if app.reader.is_some() && view.session.get("web_claim").is_some() {
+        "/claim"
+    } else {
+        "/"
+    };
     view.redirect(app, StatusCode::FOUND, destination)
 }

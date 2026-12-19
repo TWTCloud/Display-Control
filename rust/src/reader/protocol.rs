@@ -385,7 +385,9 @@ fn validate_kind(fields: &Fields, kind: &str) -> Result<Option<ClientMessage>, P
         "release" => return Ok(Some(ClientMessage::Release)),
         "state_ack" => return Ok(Some(ClientMessage::StateAck(state_ack(fields)?))),
         "command_received" => {
-            return Ok(Some(ClientMessage::CommandReceived(command_identity(fields)?)));
+            return Ok(Some(ClientMessage::CommandReceived(command_identity(
+                fields,
+            )?)));
         }
         "command_result" => return Ok(Some(ClientMessage::CommandResult(command_result(fields)?))),
         "welcome" => welcome(fields)?,
@@ -450,33 +452,34 @@ fn hello(fields: &Fields) -> Result<HelloV2, ProtocolError> {
         surfaces.push(surface);
     }
 
-    let (agent_id, hostname, enrolment_token, ticket) = match client_kind {
-        ClientKind::Web => {
-            require(surfaces.len() == 1 && surfaces[0].output == "web")?;
-            require(absent(fields, &["agent_id", "hostname", "enrolment_token"]))?;
-            require(!surfaces[0].capabilities.iter().any(|name| {
-                matches!(name.as_str(), "display.power.on" | "display.power.off")
-            }))?;
-            (
-                String::new(),
-                String::new(),
-                String::new(),
-                optional_token(fields, "ticket", 0)?,
-            )
-        }
-        ClientKind::Docker => {
-            require(!fields.contains_key("ticket"))?;
-            let agent_id = uuid(fields.get("agent_id"))?;
-            let hostname = text_bytes(fields.get("hostname"), 0, MAX_VERSION_BYTES)?;
-            require(hostname.chars().all(printable))?;
-            (
-                agent_id.to_owned(),
-                hostname.to_owned(),
-                optional_token(fields, "enrolment_token", 0)?,
-                String::new(),
-            )
-        }
-    };
+    let (agent_id, hostname, enrolment_token, ticket) =
+        match client_kind {
+            ClientKind::Web => {
+                require(surfaces.len() == 1 && surfaces[0].output == "web")?;
+                require(absent(fields, &["agent_id", "hostname", "enrolment_token"]))?;
+                require(!surfaces[0].capabilities.iter().any(|name| {
+                    matches!(name.as_str(), "display.power.on" | "display.power.off")
+                }))?;
+                (
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    optional_token(fields, "ticket", 0)?,
+                )
+            }
+            ClientKind::Docker => {
+                require(!fields.contains_key("ticket"))?;
+                let agent_id = uuid(fields.get("agent_id"))?;
+                let hostname = text_bytes(fields.get("hostname"), 0, MAX_VERSION_BYTES)?;
+                require(hostname.chars().all(printable))?;
+                (
+                    agent_id.to_owned(),
+                    hostname.to_owned(),
+                    optional_token(fields, "enrolment_token", 0)?,
+                    String::new(),
+                )
+            }
+        };
 
     Ok(HelloV2 {
         client_kind,
@@ -508,7 +511,10 @@ fn welcome(fields: &Fields) -> Result<(), ProtocolError> {
 }
 
 fn state(fields: &Fields) -> Result<(), ProtocolError> {
-    require(absent(fields, &["capabilities", "applied_revision", "screen_token"]))?;
+    require(absent(
+        fields,
+        &["capabilities", "applied_revision", "screen_token"],
+    ))?;
     surface(fields)?;
     integer(fields.get("revision"), 0)?;
     let content = fields.get("content").ok_or(INVALID)?;
@@ -551,7 +557,10 @@ fn command_identity(fields: &Fields) -> Result<CommandIdentity, ProtocolError> {
 
 fn command(fields: &Fields) -> Result<(), ProtocolError> {
     command_identity(fields)?;
-    require(matches!(string(fields.get("action"))?, "reload_content" | "reload_player"))?;
+    require(matches!(
+        string(fields.get("action"))?,
+        "reload_content" | "reload_player"
+    ))?;
     integer(fields.get("target_revision"), 0)?;
     timestamp(fields.get("expires_at"))
 }
@@ -606,7 +615,9 @@ fn surface_capabilities(value: Option<&Value>) -> Result<&[Value], ProtocolError
     let values = value.and_then(Value::as_array).ok_or(INVALID)?;
     require(values.len() <= MAX_CAPABILITIES)?;
     require(values.iter().all(|value| {
-        value.as_str().is_some_and(|name| name.is_ascii() && name.len() <= MAX_CAPABILITY_CHARS)
+        value
+            .as_str()
+            .is_some_and(|name| name.is_ascii() && name.len() <= MAX_CAPABILITY_CHARS)
     }))?;
     Ok(values)
 }
@@ -700,9 +711,11 @@ fn integer(value: Option<&Value>, minimum: i64) -> Result<i64, ProtocolError> {
 }
 
 fn timestamp(value: Option<&Value>) -> Result<(), ProtocolError> {
-    require(value.and_then(Value::as_f64).is_some_and(|value| {
-        value.is_finite() && (0.0..=MAX_SAFE_INTEGER as f64).contains(&value)
-    }))
+    require(
+        value.and_then(Value::as_f64).is_some_and(|value| {
+            value.is_finite() && (0.0..=MAX_SAFE_INTEGER as f64).contains(&value)
+        }),
+    )
 }
 
 fn uuid(value: Option<&Value>) -> Result<&str, ProtocolError> {
@@ -743,7 +756,9 @@ fn extension_name(kind: &str) -> bool {
     kind.contains('.')
         && kind.split('.').all(|segment| {
             let mut characters = segment.bytes();
-            characters.next().is_some_and(|first| first.is_ascii_lowercase())
+            characters
+                .next()
+                .is_some_and(|first| first.is_ascii_lowercase())
                 && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
         })
 }

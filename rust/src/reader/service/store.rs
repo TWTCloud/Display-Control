@@ -145,10 +145,7 @@ pub(super) struct Session {
     pub previous_confirmed: bool,
 }
 
-pub(super) fn session_for_secret(
-    db: &Connection,
-    hash: &str,
-) -> rusqlite::Result<Option<Session>> {
+pub(super) fn session_for_secret(db: &Connection, hash: &str) -> rusqlite::Result<Option<Session>> {
     db.query_row(
         "SELECT s.*, d.generation FROM reader_session_secrets AS k
          JOIN reader_sessions AS s ON s.id=k.session_id AND s.workspace_id=k.workspace_id
@@ -204,7 +201,13 @@ pub(super) fn revoke_session(
              (id_hash, surface_id, workspace_id, revoked_at, expires_at)
          SELECT id_hash, ?3, ?2, ?4, ?5 FROM reader_session_secrets
          WHERE session_id=?1 AND workspace_id=?2",
-        params![id, workspace, surface, now, now.saturating_add(SESSION_SECONDS)],
+        params![
+            id,
+            workspace,
+            surface,
+            now,
+            now.saturating_add(SESSION_SECONDS)
+        ],
     )?;
     for sql in [
         "DELETE FROM reader_tickets WHERE session_id=? AND workspace_id=?",
@@ -264,7 +267,11 @@ pub(super) fn delete_surface(
     Ok(true)
 }
 
-pub(super) fn purge_pairings(db: &Connection, now: i64, all_requests: bool) -> rusqlite::Result<()> {
+pub(super) fn purge_pairings(
+    db: &Connection,
+    now: i64,
+    all_requests: bool,
+) -> rusqlite::Result<()> {
     let mut statement = db.prepare(
         "SELECT surface_id, workspace_id, expires_at FROM reader_pairings
          WHERE ?1 OR expires_at<=?2",

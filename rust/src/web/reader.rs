@@ -6,10 +6,15 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use axum::body::{Body, to_bytes};
-use axum::extract::{ConnectInfo, Path, Request, State, WebSocketUpgrade, ws::rejection::WebSocketUpgradeRejection};
+use axum::extract::{
+    ConnectInfo, Path, Request, State, WebSocketUpgrade, ws::rejection::WebSocketUpgradeRejection,
+};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header, uri::Authority};
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router, routing::{get, post}};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
 use data_encoding::HEXLOWER;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -19,25 +24,40 @@ use uuid::Uuid;
 use crate::entitlements;
 use crate::reader::hub::{ReaderHub, SyncBatch};
 use crate::reader::protocol::{MAX_FRAME_BYTES, WS_PATH};
-use crate::reader::service::{PAIRING_COOKIE, READER_COOKIE, ReaderError, ReaderPost, ReaderResult, ReaderService};
+use crate::reader::service::{
+    PAIRING_COOKIE, READER_COOKIE, ReaderError, ReaderPost, ReaderResult, ReaderService,
+};
 
 use super::{App, WebError, epoch_seconds, reader_socket, session};
 
 const READER_MAX_FORM_BYTES: usize = 16_384;
 const JSON_TYPE: &str = "application/json";
-const READER_ORIGIN_ERROR: &str =
-    "DISPLAY_READER_URL doit être une origine HTTPS valide avec un hôte distinct de DISPLAY_PUBLIC_URL.";
+const READER_ORIGIN_ERROR: &str = "DISPLAY_READER_URL doit être une origine HTTPS valide avec un hôte distinct de DISPLAY_PUBLIC_URL.";
 
 macro_rules! asset {
     ($name:literal) => {
-        ($name, include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../display_control/reader/", $name)))
+        (
+            $name,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../display_control/reader/",
+                $name
+            )),
+        )
     };
 }
 
 // Keep this ordered for the reader build id (Python hashes names and bytes).
 const ASSETS: [(&str, &[u8]); 9] = [
-    asset!("commands.js"), asset!("connection.js"), asset!("index.html"), asset!("instance.js"),
-    asset!("main.js"), asset!("pairing.js"), asset!("player.js"), asset!("reader.css"), asset!("screens.js"),
+    asset!("commands.js"),
+    asset!("connection.js"),
+    asset!("index.html"),
+    asset!("instance.js"),
+    asset!("main.js"),
+    asset!("pairing.js"),
+    asset!("player.js"),
+    asset!("reader.css"),
+    asset!("screens.js"),
 ];
 
 pub(super) struct ReaderSettings {
@@ -65,13 +85,18 @@ impl ReaderSettings {
             }
             Some((reader, admin))
         };
-        let max_days = if max_days.is_empty() {
-            None
-        } else {
-            Some(entitlements::nonnegative_integer::<i64>(max_days).filter(|days| *days > 0)
+        let max_days =
+            if max_days.is_empty() {
+                None
+            } else {
+                Some(entitlements::nonnegative_integer::<i64>(max_days).filter(|days| *days > 0)
                 .ok_or("DISPLAY_READER_MAX_DAYS doit être un entier ASCII strictement positif.")?)
-        };
-        Ok(origins.map(|(reader, admin)| Self { reader, admin, max_days }))
+            };
+        Ok(origins.map(|(reader, admin)| Self {
+            reader,
+            admin,
+            max_days,
+        }))
     }
 
     pub(super) fn create(
@@ -84,19 +109,33 @@ impl ReaderSettings {
     ) -> Result<ReaderSite, String> {
         let reader = self.reader.origin().ascii_serialization();
         let admin = self.admin.origin().ascii_serialization();
-        let service = ReaderService::new(path.clone(), key, &reader, &admin, self.max_days,
+        let service = ReaderService::new(
+            path.clone(),
+            key,
+            &reader,
+            &admin,
+            self.max_days,
             move |db, workspace, adding, replacing, now| {
-                let id = Uuid::parse_str(workspace).map_err(|_| ReaderError::protocol("entitlements_unavailable", 503))?;
-                let decision = entitlements::decide_new_screens(db, id, adding, replacing, entitlements, now);
+                let id = Uuid::parse_str(workspace)
+                    .map_err(|_| ReaderError::protocol("entitlements_unavailable", 503))?;
+                let decision =
+                    entitlements::decide_new_screens(db, id, adding, replacing, entitlements, now);
                 if decision.allowed {
                     Ok(())
                 } else {
-                    let status = if decision.code == "entitlements_unavailable" { 503 } else { 403 };
+                    let status = if decision.code == "entitlements_unavailable" {
+                        503
+                    } else {
+                        403
+                    };
                     Err(ReaderError::protocol(decision.code, status))
                 }
             },
-        ).map_err(|error| error.to_string())?;
-        service.startup_cleanup(epoch_seconds()).map_err(|error| error.to_string())?;
+        )
+        .map_err(|error| error.to_string())?;
+        service
+            .startup_cleanup(epoch_seconds())
+            .map_err(|error| error.to_string())?;
         let reader_host = host(&self.reader);
         let mut admin_hosts = vec![host(&self.admin)];
         if let Ok(local) = Url::parse(local_url) {
@@ -115,8 +154,16 @@ impl ReaderSettings {
             reader.strip_prefix("https://").ok_or(READER_ORIGIN_ERROR)?,
         );
         Ok(ReaderSite {
-            hub: Arc::new(ReaderHub::new(Arc::new(service), path, reader.clone(), admin)),
-            origin: reader, reader_host, admin_hosts, build_id: HEXLOWER.encode(&build_id.finalize()),
+            hub: Arc::new(ReaderHub::new(
+                Arc::new(service),
+                path,
+                reader.clone(),
+                admin,
+            )),
+            origin: reader,
+            reader_host,
+            admin_hosts,
+            build_id: HEXLOWER.encode(&build_id.finalize()),
             policy: HeaderValue::from_str(&policy).map_err(|_| READER_ORIGIN_ERROR)?,
         })
     }
@@ -125,7 +172,9 @@ impl ReaderSettings {
 fn normalize_origin(value: &str) -> Option<Url> {
     let (_, address) = value.split_once("://")?;
     let raw = address.strip_suffix('/').unwrap_or(address);
-    if raw.chars().any(|ch| matches!(ch, '/' | '\\' | '@' | '%' | '?' | '#') || ch.is_control() || ch.is_whitespace()) {
+    if raw.chars().any(|ch| {
+        matches!(ch, '/' | '\\' | '@' | '%' | '?' | '#') || ch.is_control() || ch.is_whitespace()
+    }) {
         return None;
     }
     let parsed = Url::parse(value).ok()?;
@@ -139,12 +188,22 @@ fn normalize_origin(value: &str) -> Option<Url> {
         }
     }
     if let Some(domain) = parsed.domain()
-        && (domain.len() > 254 || !domain.trim_end_matches('.').split('.').all(|label| {
-            !label.is_empty() && label.len() <= 63
-                && label.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-                && label.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
-                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        }))
+        && (domain.len() > 254
+            || !domain.trim_end_matches('.').split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && label
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    && label
+                        .as_bytes()
+                        .last()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    && label
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            }))
     {
         return None;
     }
@@ -152,12 +211,27 @@ fn normalize_origin(value: &str) -> Option<Url> {
 }
 
 fn host(url: &Url) -> String {
-    url.host_str().unwrap_or_default().trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase()
+    url.host_str()
+        .unwrap_or_default()
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
 }
 
 fn request_host(headers: &HeaderMap) -> Option<String> {
-    let authority = headers.get(header::HOST)?.to_str().ok()?.parse::<Authority>().ok()?;
-    Some(authority.host().trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase())
+    let authority = headers
+        .get(header::HOST)?
+        .to_str()
+        .ok()?
+        .parse::<Authority>()
+        .ok()?;
+    Some(
+        authority
+            .host()
+            .trim_matches(['[', ']'])
+            .trim_end_matches('.')
+            .to_ascii_lowercase(),
+    )
 }
 
 pub(super) struct ReaderSite {
@@ -177,28 +251,47 @@ impl ReaderSite {
     pub(super) fn allowed(&self, request: &Request) -> bool {
         let path = request.uri().path();
         let api = path.starts_with("/v2/reader/");
-        let asset = path.strip_prefix("/reader/").and_then(named_asset).is_some();
+        let asset = path
+            .strip_prefix("/reader/")
+            .and_then(named_asset)
+            .is_some();
         if self.is_reader(request.headers()) {
             let root = path == "/" && matches!(*request.method(), Method::GET | Method::HEAD);
-            return root || api || asset || matches!(path, "/v1/health" | "/v1/agent/ws" | WS_PATH)
+            return root
+                || api
+                || asset
+                || matches!(path, "/v1/health" | "/v1/agent/ws" | WS_PATH)
                 || path.starts_with("/pairing/success/");
         }
-        let known_admin = request_host(request.headers()).is_some_and(|host| self.admin_hosts.contains(&host));
-        known_admin && !api && (!path.starts_with("/reader/") || matches!(path, "/reader/claim" | "/reader/claim/confirm"))
+        let known_admin =
+            request_host(request.headers()).is_some_and(|host| self.admin_hosts.contains(&host));
+        known_admin
+            && !api
+            && (!path.starts_with("/reader/")
+                || matches!(path, "/reader/claim" | "/reader/claim/confirm"))
     }
 
     pub(super) fn shell(&self) -> Result<Response, WebError> {
-        let data = ASSETS.iter().find(|(name, _)| *name == "index.html")
-            .map(|(_, data)| *data).ok_or_else(|| WebError::internal("reader shell"))?;
-        let mut response = ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], data).into_response();
+        let data = ASSETS
+            .iter()
+            .find(|(name, _)| *name == "index.html")
+            .map(|(_, data)| *data)
+            .ok_or_else(|| WebError::internal("reader shell"))?;
+        let mut response =
+            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], data).into_response();
         session::secure_response(&mut response, None)?;
-        response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, self.policy.clone());
+        response
+            .headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, self.policy.clone());
         Ok(response)
     }
 }
 
 fn named_asset(name: &str) -> Option<&'static [u8]> {
-    ASSETS.iter().find(|(key, _)| key == &name && *key != "index.html").map(|(_, data)| *data)
+    ASSETS
+        .iter()
+        .find(|(key, _)| key == &name && *key != "index.html")
+        .map(|(_, data)| *data)
 }
 
 pub(super) fn router() -> Router<Arc<App>> {
@@ -221,25 +314,37 @@ impl IntoResponse for ReaderError {
 }
 
 fn request_header<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
-    headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or_default()
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
 }
 
 fn request_cookie<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
-    headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';')).filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(key, value)| (key == name).then_some(value)).unwrap_or_default()
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+        .unwrap_or_default()
 }
 
 async fn reader_session(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
 ) -> Result<Response, ReaderError> {
-    let site = app.reader.as_ref().filter(|site| site.is_reader(&headers))
+    let site = app
+        .reader
+        .as_ref()
+        .filter(|site| site.is_reader(&headers))
         .ok_or_else(|| ReaderError::protocol("not_found", 404))?;
     let hub = Arc::clone(&site.hub);
     let reader = request_cookie(&headers, READER_COOKIE).to_owned();
     let pairing = request_cookie(&headers, PAIRING_COOKIE).to_owned();
-    let mut body = worker(move || hub.service.bootstrap(&reader, &pairing, epoch_seconds())).await?;
+    let mut body =
+        worker(move || hub.service.bootstrap(&reader, &pairing, epoch_seconds())).await?;
     body["application_version"] = json!(env!("CARGO_PKG_VERSION"));
     body["build_id"] = json!(site.build_id);
     Ok(Json(body).into_response())
@@ -248,7 +353,9 @@ async fn reader_session(
 async fn worker<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ReaderError> + Send + 'static,
 ) -> Result<T, ReaderError> {
-    tokio::task::spawn_blocking(work).await.map_err(|_| ReaderError::protocol("internal_error", 500))?
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| ReaderError::protocol("internal_error", 500))?
 }
 
 async fn reader_post(
@@ -258,7 +365,10 @@ async fn reader_post(
     request: Request,
 ) -> Result<Response, ReaderError> {
     let (parts, body) = request.into_parts();
-    let site = app.reader.as_ref().filter(|site| site.is_reader(&parts.headers))
+    let site = app
+        .reader
+        .as_ref()
+        .filter(|site| site.is_reader(&parts.headers))
         .ok_or_else(|| ReaderError::protocol("not_found", 404))?;
     let maximum = match operation.as_str() {
         "pairing" | "renew" | "ticket" => READER_MAX_FORM_BYTES,
@@ -269,24 +379,48 @@ async fn reader_post(
         return Err(ReaderError::protocol("origin_refused", 403));
     }
     let mime = request_header(&parts.headers, "content-type");
-    if !mime.split(';').next().is_some_and(|kind| kind.trim().eq_ignore_ascii_case(JSON_TYPE)) {
+    if !mime
+        .split(';')
+        .next()
+        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case(JSON_TYPE))
+    {
         return Err(ReaderError::protocol("invalid_message", 415));
     }
-    let bytes = to_bytes(body, maximum).await.map_err(|_| ReaderError::protocol("frame_too_large", 413))?;
-    let body: Value = serde_json::from_slice(&bytes).map_err(|_| ReaderError::protocol("invalid_message", 400))?;
-    let object = body.as_object().ok_or_else(|| ReaderError::protocol("invalid_message", 400))?;
+    let bytes = to_bytes(body, maximum)
+        .await
+        .map_err(|_| ReaderError::protocol("frame_too_large", 413))?;
+    let body: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| ReaderError::protocol("invalid_message", 400))?;
+    let object = body
+        .as_object()
+        .ok_or_else(|| ReaderError::protocol("invalid_message", 400))?;
     let sync = if operation == "sync" {
-        if !["instance", "applied_revision", "messages"].iter().all(|key| object.contains_key(*key))
-            || object.keys().any(|key| !matches!(key.as_str(), "instance" | "applied_revision" | "messages" | "generation"))
+        if !["instance", "applied_revision", "messages"]
+            .iter()
+            .all(|key| object.contains_key(*key))
+            || object.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "instance" | "applied_revision" | "messages" | "generation"
+                )
+            })
         {
             return Err(ReaderError::protocol("invalid_message", 400));
         }
-        Some(SyncBatch::from_json(&body).map_err(|error| ReaderError::protocol(error.code, error.status))?)
+        Some(
+            SyncBatch::from_json(&body)
+                .map_err(|error| ReaderError::protocol(error.code, error.status))?,
+        )
     } else {
         None
     };
     let ip = app.request_ip(peer, &parts.headers);
-    let live = ReaderRequest { headers: parts.headers, ip, operation, sync };
+    let live = ReaderRequest {
+        headers: parts.headers,
+        ip,
+        operation,
+        sync,
+    };
     let hub = Arc::clone(&site.hub);
     let (result, clear_reader) = worker(move || live.process(&hub)).await?;
     reader_result(result, clear_reader, site)
@@ -305,21 +439,35 @@ impl ReaderRequest {
         let pairing = request_cookie(&self.headers, PAIRING_COOKIE);
         let now = epoch_seconds();
         let post = ReaderPost {
-            cookie: if self.operation == "pairing" { pairing } else { reader },
+            cookie: if self.operation == "pairing" {
+                pairing
+            } else {
+                reader
+            },
             csrf_token: request_header(&self.headers, "x-csrf-token"),
             origin: request_header(&self.headers, "origin"),
             content_type: request_header(&self.headers, "content-type"),
-            ip: &self.ip, user_agent: request_header(&self.headers, "user-agent"), now,
+            ip: &self.ip,
+            user_agent: request_header(&self.headers, "user-agent"),
+            now,
         };
         let service = &hub.service;
         match self.operation.as_str() {
             "pairing" => {
                 if !reader.is_empty() {
                     match service.authenticate(reader, now) {
-                        Ok(_) => return Ok((ReaderResult {
-                            payload: service.bootstrap(reader, "", now)?, reader_cookie: None,
-                            pairing_cookie: None, clear_pairing: false, cookie_max_age: 0,
-                        }, false)),
+                        Ok(_) => {
+                            return Ok((
+                                ReaderResult {
+                                    payload: service.bootstrap(reader, "", now)?,
+                                    reader_cookie: None,
+                                    pairing_cookie: None,
+                                    clear_pairing: false,
+                                    cookie_max_age: 0,
+                                },
+                                false,
+                            ));
+                        }
                         Err(error) if matches!(error.code(), "session_expired" | "revoked") => {}
                         Err(error) => return Err(error),
                     }
@@ -331,10 +479,13 @@ impl ReaderRequest {
             "renew" => Ok((service.renew(post)?, false)),
             "ticket" => Ok((service.ticket(post)?, false)),
             "sync" => {
-                let batch = self.sync.ok_or_else(|| ReaderError::protocol("invalid_message", 400))?;
+                let batch = self
+                    .sync
+                    .ok_or_else(|| ReaderError::protocol("invalid_message", 400))?;
                 let mut result = service.refresh(post)?;
                 let identity = service.authenticate(reader, now)?;
-                result.payload = hub.sync(identity, batch, now)
+                result.payload = hub
+                    .sync(identity, batch, now)
                     .map_err(|error| ReaderError::protocol(error.code, error.status))?;
                 Ok((result, false))
             }
@@ -378,13 +529,22 @@ fn append_reader_cookie(
     let expiry = if max_age == 0 {
         UNIX_EPOCH
     } else {
-        let timestamp = epoch_seconds().checked_add(max_age).and_then(|seconds| u64::try_from(seconds).ok())
+        let timestamp = epoch_seconds()
+            .checked_add(max_age)
+            .and_then(|seconds| u64::try_from(seconds).ok())
             .ok_or_else(internal)?;
-        UNIX_EPOCH.checked_add(Duration::from_secs(timestamp)).ok_or_else(internal)?
+        UNIX_EPOCH
+            .checked_add(Duration::from_secs(timestamp))
+            .ok_or_else(internal)?
     };
     let expires = httpdate::fmt_http_date(expiry);
-    let cookie = format!("{name}={value}; Expires={expires}; Max-Age={max_age}; Secure; HttpOnly; Path=/; SameSite=Strict");
-    headers.append(header::SET_COOKIE, HeaderValue::from_str(&cookie).map_err(|_| internal())?);
+    let cookie = format!(
+        "{name}={value}; Expires={expires}; Max-Age={max_age}; Secure; HttpOnly; Path=/; SameSite=Strict"
+    );
+    headers.append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).map_err(|_| internal())?,
+    );
     Ok(())
 }
 
@@ -394,19 +554,35 @@ async fn reader_asset(
     Path(name): Path<String>,
 ) -> Result<Response, ReaderError> {
     let not_found = || ReaderError::protocol("not_found", 404);
-    if !app.reader.as_ref().is_some_and(|reader| reader.is_reader(&headers)) {
+    if !app
+        .reader
+        .as_ref()
+        .is_some_and(|reader| reader.is_reader(&headers))
+    {
         return Err(not_found());
     }
     let data = named_asset(&name).ok_or_else(not_found)?;
     let etag = format!("\"{}\"", HEXLOWER.encode(&Sha256::digest(data)));
-    let content_type = if name.ends_with(".css") { "text/css; charset=utf-8" } else { "text/javascript; charset=utf-8" };
-    let matches_tag = |header_name: &str, weak: bool| {
-        request_header(&headers, header_name).split(',').any(|value| {
-            let value = value.trim();
-            value == "*" || if weak { value.strip_prefix("W/").unwrap_or(value) == etag } else { value == etag }
-        })
+    let content_type = if name.ends_with(".css") {
+        "text/css; charset=utf-8"
+    } else {
+        "text/javascript; charset=utf-8"
     };
-    let mut response = if headers.contains_key(header::IF_MATCH) && !matches_tag("if-match", false) {
+    let matches_tag = |header_name: &str, weak: bool| {
+        request_header(&headers, header_name)
+            .split(',')
+            .any(|value| {
+                let value = value.trim();
+                value == "*"
+                    || if weak {
+                        value.strip_prefix("W/").unwrap_or(value) == etag
+                    } else {
+                        value == etag
+                    }
+            })
+    };
+    let mut response = if headers.contains_key(header::IF_MATCH) && !matches_tag("if-match", false)
+    {
         StatusCode::PRECONDITION_FAILED.into_response()
     } else if matches_tag("if-none-match", true) {
         StatusCode::NOT_MODIFIED.into_response()
@@ -416,7 +592,10 @@ async fn reader_asset(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    headers.insert(header::ETAG, HeaderValue::from_str(&etag).map_err(|_| ReaderError::protocol("internal_error", 500))?);
+    headers.insert(
+        header::ETAG,
+        HeaderValue::from_str(&etag).map_err(|_| ReaderError::protocol("internal_error", 500))?,
+    );
     Ok(response)
 }
 
@@ -428,7 +607,8 @@ fn asset_body(data: &'static [u8], headers: &HeaderMap, etag: &str) -> Response 
     }
     let length = data.len();
     let mut response = if let Some((start, end)) = parse_range(range, length) {
-        let mut response = (StatusCode::PARTIAL_CONTENT, Body::from(&data[start..=end])).into_response();
+        let mut response =
+            (StatusCode::PARTIAL_CONTENT, Body::from(&data[start..=end])).into_response();
         if let Ok(value) = HeaderValue::from_str(&format!("bytes {start}-{end}/{length}")) {
             response.headers_mut().insert(header::CONTENT_RANGE, value);
         }
@@ -440,7 +620,9 @@ fn asset_body(data: &'static [u8], headers: &HeaderMap, etag: &str) -> Response 
         }
         response
     };
-    response.headers_mut().insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    response
+        .headers_mut()
+        .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     response
 }
 
@@ -452,7 +634,11 @@ fn parse_range(value: &str, length: usize) -> Option<(usize, usize)> {
         (length.saturating_sub(suffix), last)
     } else {
         let start = start.parse().ok()?;
-        let end = if end.is_empty() { last } else { end.parse::<usize>().ok()?.min(last) };
+        let end = if end.is_empty() {
+            last
+        } else {
+            end.parse::<usize>().ok()?.min(last)
+        };
         (start, end)
     };
     (start <= end && end < length).then_some((start, end))
@@ -466,8 +652,12 @@ async fn reader_upgrade(
     if !headers.contains_key(header::ORIGIN) {
         return Err(ReaderError::protocol("not_found", 404));
     }
-    let site = app.reader.as_ref()
-        .filter(|site| site.is_reader(&headers) && request_header(&headers, "origin") == site.origin)
+    let site = app
+        .reader
+        .as_ref()
+        .filter(|site| {
+            site.is_reader(&headers) && request_header(&headers, "origin") == site.origin
+        })
         .ok_or_else(|| ReaderError::protocol("origin_refused", 403))?;
     let hub = Arc::clone(&site.hub);
     let cookie = request_cookie(&headers, READER_COOKIE).to_owned();
@@ -475,8 +665,11 @@ async fn reader_upgrade(
         let hub = Arc::clone(&hub);
         let cookie = cookie.clone();
         move || hub.service.authenticate(&cookie, epoch_seconds())
-    }).await?;
+    })
+    .await?;
     let upgrade = upgrade.map_err(|_| ReaderError::protocol("invalid_message", 400))?;
-    Ok(upgrade.max_message_size(MAX_FRAME_BYTES).max_frame_size(MAX_FRAME_BYTES)
+    Ok(upgrade
+        .max_message_size(MAX_FRAME_BYTES)
+        .max_frame_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| reader_socket::serve(socket, hub, identity, cookie)))
 }
