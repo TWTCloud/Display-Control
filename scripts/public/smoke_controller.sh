@@ -7,22 +7,26 @@ set -euo pipefail
 project="display-release-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 candidate="${1:-}"
 receipt_dir="$(mktemp -d "${RUNNER_TEMP:?}/display-controller.XXXXXX")"
-dc=(docker compose --project-name "$project" -f compose/controller.yaml)
-if [[ -n "$candidate" ]]; then
-  printf 'services:\n  display-control:\n    image: %s\n    pull_policy: never\n' "$candidate" \
-    > "$receipt_dir/candidate.yaml"
-  dc+=(-f "$receipt_dir/candidate.yaml")
-fi
+dc=(docker compose --env-file /dev/null --project-name "$project"
+    -f compose/controller.yaml -f "$receipt_dir/qualification.yaml")
 cleanup() {
   "${dc[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   rm -rf -- "$receipt_dir"
 }
 trap cleanup EXIT
+{
+  printf 'services:\n  display-control:\n    ports: !override\n      - "127.0.0.1::8780"\n'
+  if [[ -n "$candidate" ]]; then
+    printf '    image: %s\n    pull_policy: never\n' "$candidate"
+  fi
+} > "$receipt_dir/qualification.yaml"
 "${dc[@]}" config --quiet
 if [[ -z "$candidate" ]]; then "${dc[@]}" pull; fi
 "${dc[@]}" up -d
 cid="$("${dc[@]}" ps -q display-control)"
 test -n "$cid"
+endpoint="$("${dc[@]}" port display-control 8780)"
+[[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 image="${candidate:-ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917}"
 [[ "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
 [[ "$(docker inspect "$cid" --format '{{.Image}}')" == "$(docker image inspect "$image" --format '{{.Id}}')" ]]
@@ -43,12 +47,12 @@ for attempt in {1..30}; do
   fi
   sleep 1
 done
-python3 - "$receipt_dir/server.pem" <<'PY'
+python3 - "$receipt_dir/server.pem" "$endpoint" <<'PY'
 import ssl, sys, time, urllib.request
 context = ssl.create_default_context(cafile=sys.argv[1])
 for attempt in range(30):
     try:
-        with urllib.request.urlopen('https://127.0.0.1:8780/setup', context=context, timeout=2) as response:
+        with urllib.request.urlopen(f'https://{sys.argv[2]}/setup', context=context, timeout=2) as response:
             assert response.status == 200
             assert 'text/html' in response.headers['Content-Type']
             assert b'<html' in response.read().lower()
