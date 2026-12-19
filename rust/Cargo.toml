@@ -19,6 +19,7 @@ flate2 = "1"
 getrandom = "0.4"
 hmac = "0.13"
 httpdate = "1"
+httparse = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
@@ -30,6 +31,7 @@ percent-encoding = "2.3"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rpassword = "7"
 rusqlite = { version = "0.43", features = ["backup", "bundled"] }
+rustix = { version = "1", features = ["fs"] }
 rustls-pemfile = "2"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 scrypt = "0.12"
