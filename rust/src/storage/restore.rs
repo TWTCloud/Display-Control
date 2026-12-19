@@ -76,7 +76,7 @@ pub fn invalidate(directory: &Path, now: i64) -> Result<RestoreReport, RestoreEr
     let mut db = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let schema_version = version(&tx)?;
-    if schema_version != schema::LATEST {
+    if schema_version != 8 && schema_version != schema::LATEST {
         return Err(RestoreError::IncompatibleSchema);
     }
     if tx.query_row(
@@ -108,6 +108,11 @@ pub fn invalidate(directory: &Path, now: i64) -> Result<RestoreReport, RestoreEr
         .and_then(|name| name.to_str())
         .ok_or(RestoreError::BackupFailed)?
         .to_owned();
+
+    if schema_version == 8 {
+        schema::federation(&tx, now)?;
+        tx.pragma_update(None, "user_version", schema::LATEST)?;
+    }
 
     let invalidated = CredentialCounts {
         auth_sessions: tx.execute("DELETE FROM auth_sessions", [])?,
@@ -145,7 +150,7 @@ pub fn invalidate(directory: &Path, now: i64) -> Result<RestoreReport, RestoreEr
     };
     tx.commit()?;
     Ok(RestoreReport {
-        schema_version,
+        schema_version: schema::LATEST,
         backup,
         invalidated,
         commands,
@@ -190,7 +195,7 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_700_000_000;
-    const BACKUP: &str = "controller.sqlite3.v8-20231114T221320Z.bak";
+    const BACKUP: &str = "controller.sqlite3.v9-20231114T221320Z.bak";
 
     fn fixture(wal: bool) -> (TempDir, PathBuf, Connection) {
         let temporary = tempdir().unwrap();
@@ -267,7 +272,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&report).unwrap(),
             json!({
-                "schema_version": 8, "backup": BACKUP,
+                "schema_version": schema::LATEST, "backup": BACKUP,
                 "invalidated": {
                     "auth_sessions": 1, "auth_challenges": 1, "reader_sessions": 1,
                     "reader_session_secrets": 1, "reader_tickets": 1, "reader_pairings": 1,
@@ -398,13 +403,12 @@ mod tests {
     #[test]
     fn invalid_version_and_unincrementable_generations_are_refused_before_backup() {
         let (_temporary, directory, db) = fixture(false);
-        db.pragma_update(None, "user_version", schema::LATEST - 1)
-            .unwrap();
+        db.pragma_update(None, "user_version", 7).unwrap();
         assert_eq!(
             invalidate(&directory, NOW).unwrap_err(),
             RestoreError::IncompatibleSchema
         );
-        assert_eq!(version(&db).unwrap(), schema::LATEST - 1);
+        assert_eq!(version(&db).unwrap(), 7);
         db.pragma_update(None, "user_version", schema::LATEST)
             .unwrap();
         db.execute(

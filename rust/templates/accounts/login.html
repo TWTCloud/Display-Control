@@ -1,5 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-only #}
 {% extends "accounts/access.html" %}
+{% import "components/forms.html" as forms %}
 {% block fields %}
 {% if fields.email_mode %}<div><label for="admin-email">{{ labels.email }}</label>
 <input id="admin-email" type="text" inputmode="email" name="email" value="{{ fields.email }}" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required></div>{% endif %}
@@ -7,6 +8,13 @@
 <input id="admin-password" type="password" name="password" autocomplete="current-password"{% if !fields.email_mode %} autofocus{% endif %} required></div>
 {% endblock %}
 {% block extra %}
+{% for provider in fields.providers %}
+<p class="card-note"><a class="button button-wide" href="{{ provider.href }}">{{ page.screen.locale.text("Se connecter avec", "Sign in with") }} {{ provider.label }}</a></p>
+{% endfor %}
+{% if fields.proxy_enabled %}
+<form method="post" action="/login/proxy">{{ forms::csrf(page.csrf) }}
+<button class="button button-wide" type="submit">{{ page.screen.locale.text("Se connecter via le proxy", "Sign in through the proxy") }}</button></form>
+{% endif %}
 {% if fields.recovery %}<p class="card-note"><a href="/recover">{{ labels.forgot_password }}</a></p>{% endif %}
 {% if fields.signup %}<p class="card-note">{{ labels.no_account }} <a href="/signup">{{ labels.create_account }}</a></p>{% endif %}
 {% endblock %}

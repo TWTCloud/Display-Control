@@ -29,6 +29,7 @@ mod access;
 mod account;
 mod dashboard;
 mod email;
+mod identity;
 mod reader;
 mod reader_claim;
 mod reader_socket;
@@ -44,6 +45,7 @@ pub use runtime::serve_from_environment;
 struct App {
     directory: PathBuf,
     accounts: Accounts,
+    federation: crate::auth::federation::Federation,
     sessions: SessionStore,
     secrets: Arc<Secrets>,
     displays: Arc<DisplayService>,
@@ -119,6 +121,7 @@ fn routes(app: Arc<App>) -> Router {
         .merge(access::router())
         .merge(account::router())
         .merge(email::router())
+        .merge(identity::router())
         .merge(dashboard::router())
         .merge(reader::router())
         .merge(reader_claim::router())

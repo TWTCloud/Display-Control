@@ -188,11 +188,19 @@ test("Base et sauvegarde réelles de v0.8.3-beta1, reprise du compte et de l’�
     const database = join(opened, dbName);
     const options = { command: [storageExecutable], directory: opened };
     const report = await cli(["migrate", database], options);
-    assert.deepEqual(report, { schema_version: fixture.originalState.version, backup: null });
-    assert.deepEqual(await readDatabase(database), fixture.originalState);
+    assert.ok(report.schema_version >= fixture.originalState.version);
+    if (report.schema_version > fixture.originalState.version) {
+      assert.ok(/^controller\.sqlite3\.v8-\d{8}T\d{6}Z\.bak$/.test(report.backup));
+      const sourceBackup = join(opened, report.backup);
+      assert.equal((await stat(sourceBackup)).mode & 0o777, 0o600);
+      assert.deepEqual(await readDatabase(sourceBackup), fixture.originalState);
+    } else {
+      assert.equal(report.backup, null);
+    }
+    assert.deepEqual(await readDatabase(database), { ...fixture.originalState, version: report.schema_version });
     const fresh = join(fixture.directory, "rust-initialized.sqlite3");
     const created = await cli(["migrate", fresh], options);
-    assert.deepEqual(created, report);
+    assert.deepEqual(created, { schema_version: report.schema_version, backup: null });
     assert.deepEqual(await schemaObjects(fresh), await schemaObjects(database));
     t.diagnostic("Le stockage Rust ouvre la base v0.8.3-beta1 et conserve ses données.");
   }

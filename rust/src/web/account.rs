@@ -14,10 +14,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::auth::account_ui::{
-    AccountFailure, AccountFields, RecoveryDisclosure, TotpState, render_account,
+    AccountFailure, AccountFields, IdentityFields, RecoveryDisclosure, TotpState, render_account,
 };
 use crate::auth::manage::{ManageAuth, PasswordChange, TotpEnable};
-use crate::auth::ui::qr_data_uri;
+use crate::auth::ui::{ProviderButton, qr_data_uri};
 use crate::controller::displays::snapshot_text;
 use crate::storage::account_commands::DeletionResult;
 use crate::storage::accounts::Account;
@@ -67,6 +67,37 @@ async fn account_page(
     failure: Option<AccountFailure<'static>>,
 ) -> Result<Response, WebError> {
     let sid = view.session.sid().unwrap_or_default().to_owned();
+    let external = app
+        .federation
+        .external_session(&sid)
+        .await
+        .map_err(WebError::internal)?;
+    let providers: Vec<_> = app
+        .federation
+        .providers()
+        .map(|provider| ProviderButton {
+            name: provider.name.to_owned(),
+            label: provider.label.to_owned(),
+            href: String::new(),
+        })
+        .collect();
+    let proxy_enabled = app.federation.proxy_enabled();
+    let identity =
+        (external.is_some() || !providers.is_empty() || proxy_enabled).then(|| IdentityFields {
+            provider: external.as_ref().map(|session| session.provider.as_str()),
+            can_confirm: view.on_public_origin()
+                && external.as_ref().is_some_and(|session| session.can_confirm),
+            confirmed: external.as_ref().is_some_and(|session| session.confirmed),
+            local_enabled: app.federation.local_enabled(),
+            proxy_enabled,
+            providers: if view.on_public_origin() {
+                &providers
+            } else {
+                &[]
+            },
+            public_origin: (!view.on_public_origin() && !providers.is_empty())
+                .then_some(app.public_url.as_str()),
+        });
     let pending = view
         .session
         .get("totp_setup")
@@ -121,6 +152,7 @@ async fn account_page(
                 totp,
                 password_changed,
                 failure,
+                identity,
             },
         )
         .map_err(WebError::internal)
@@ -245,6 +277,30 @@ async fn submit(
     let account = principal.account;
     let actor = account.clone();
     let sid = view.session.sid().unwrap_or_default().to_owned();
+    let external = app
+        .federation
+        .external_session(&sid)
+        .await
+        .map_err(WebError::internal)?;
+    let local_proof = app.federation.local_enabled()
+        && match action {
+            Action::Password => !form.current.is_empty(),
+            Action::StartTotp | Action::EnableTotp => false,
+            _ => !form.password.is_empty(),
+        };
+    let use_confirmation = external.is_some() && !local_proof;
+    if (use_confirmation && !external.is_some_and(|session| session.confirmed))
+        || (!app.federation.local_enabled() && !use_confirmation)
+    {
+        return account_page(
+            &app,
+            view,
+            account,
+            StatusCode::FORBIDDEN,
+            Some(AccountFailure::IdentityProof),
+        )
+        .await;
+    }
     let pending = view
         .session
         .get("totp_setup")
@@ -253,8 +309,21 @@ async fn submit(
         .to_owned();
     let ip = app.request_ip(peer, &headers);
     let worker = Arc::clone(&app);
-    let outcome =
-        blocking(move || apply(&worker, &actor, &sid, &pending, &ip, action, form)).await?;
+    let outcome = blocking(move || {
+        apply(
+            &worker,
+            Actor {
+                account: &actor,
+                sid: &sid,
+                ip: &ip,
+                use_confirmation,
+            },
+            &pending,
+            action,
+            form,
+        )
+    })
+    .await?;
     match outcome {
         Outcome::NotFound => return view.error(&app, StatusCode::NOT_FOUND, None),
         Outcome::Blocked(wait) => {
@@ -301,15 +370,26 @@ async fn submit(
     view.redirect(&app, StatusCode::FOUND, "/account")
 }
 
+struct Actor<'a> {
+    account: &'a str,
+    sid: &'a str,
+    ip: &'a str,
+    use_confirmation: bool,
+}
+
 fn apply(
     app: &App,
-    account: &str,
-    sid: &str,
+    actor: Actor<'_>,
     pending: &str,
-    ip: &str,
     action: Action,
     form: SecurityForm,
 ) -> Result<Outcome, WebError> {
+    let Actor {
+        account,
+        sid,
+        ip,
+        use_confirmation,
+    } = actor;
     let Some(user) = app.accounts.user(account).map_err(WebError::internal)? else {
         return Ok(Outcome::NotFound);
     };
@@ -330,10 +410,17 @@ fn apply(
             .map_or(Outcome::Redirect, Outcome::Pending));
     }
     if action == Action::EnableTotp {
-        return match auth
-            .enable_totp(account, sid, pending, &form.code, now)
-            .map_err(WebError::internal)?
-        {
+        let enabled = if use_confirmation {
+            auth.enable_totp_confirmed(account, sid, pending, &form.code, now)
+        } else {
+            auth.enable_totp(account, sid, pending, &form.code, now)
+        }
+        .map_err(WebError::internal)?;
+        return match enabled {
+            TotpEnable::Unavailable if use_confirmation => Ok(Outcome::Failed(
+                StatusCode::FORBIDDEN,
+                AccountFailure::IdentityProof,
+            )),
             TotpEnable::Unavailable => Ok(Outcome::Redirect),
             TotpEnable::IncorrectCode => Ok(Outcome::Failed(
                 StatusCode::BAD_REQUEST,
@@ -354,17 +441,26 @@ fn apply(
         return Ok(Outcome::Blocked(wait));
     }
     let (outcome, event) = match action {
-        Action::Password => match auth
-            .change_password(
+        Action::Password => match if use_confirmation {
+            auth.change_password_confirmed(account, sid, &form.password, &form.confirmation)
+        } else {
+            auth.change_password(
                 account,
                 sid,
                 &form.current,
                 &form.password,
                 &form.confirmation,
             )
-            .map_err(WebError::internal)?
+        }
+        .map_err(WebError::internal)?
         {
             PasswordChange::Unavailable => return Ok(Outcome::NotFound),
+            PasswordChange::IncorrectPassword if use_confirmation => {
+                return Ok(Outcome::Failed(
+                    StatusCode::FORBIDDEN,
+                    AccountFailure::IdentityProof,
+                ));
+            }
             PasswordChange::IncorrectPassword => (
                 rejected(AccountFailure::CurrentPassword),
                 "password_change_failed",
@@ -378,19 +474,30 @@ fn apply(
             PasswordChange::Changed => (Outcome::ChangedPassword, "password_changed"),
         },
         Action::DisableTotp => {
-            if auth
-                .disable_totp(account, sid, &form.password, &form.code, now)
-                .map_err(WebError::internal)?
-            {
+            let disabled = if use_confirmation {
+                auth.disable_confirmed(account, sid)
+            } else {
+                auth.disable_totp(account, sid, &form.password, &form.code, now)
+            }
+            .map_err(WebError::internal)?;
+            if disabled {
                 (Outcome::Redirect, "totp_disabled")
+            } else if use_confirmation {
+                return Ok(Outcome::Failed(
+                    StatusCode::FORBIDDEN,
+                    AccountFailure::IdentityProof,
+                ));
             } else {
                 (rejected(AccountFailure::TotpCredentials), "totp_failed")
             }
         }
         Action::RecoveryCodes => {
-            let reference = auth
-                .regenerate_recovery_codes(account, sid, &form.password, &form.code, now)
-                .map_err(WebError::internal)?;
+            let reference = if use_confirmation {
+                auth.regenerate_confirmed(account, sid, now)
+            } else {
+                auth.regenerate_recovery_codes(account, sid, &form.password, &form.code, now)
+            }
+            .map_err(WebError::internal)?;
             match reference {
                 Some(reference) => (
                     Outcome::Disclose {
@@ -399,6 +506,12 @@ fn apply(
                     },
                     "recovery_codes_regenerated",
                 ),
+                None if use_confirmation => {
+                    return Ok(Outcome::Failed(
+                        StatusCode::FORBIDDEN,
+                        AccountFailure::IdentityProof,
+                    ));
+                }
                 None => (
                     rejected(AccountFailure::RecoveryCredentials),
                     "recovery_codes_failed",
@@ -406,9 +519,12 @@ fn apply(
             }
         }
         Action::Delete => {
-            let deleted = auth
-                .delete(account, &form.password, &form.code, now)
-                .map_err(|_| WebError(StatusCode::SERVICE_UNAVAILABLE))?;
+            let deleted = if use_confirmation {
+                auth.delete_confirmed(account, sid, now)
+            } else {
+                auth.delete(account, &form.password, &form.code, now)
+            }
+            .map_err(|_| WebError(StatusCode::SERVICE_UNAVAILABLE))?;
             if let Some(deleted) = deleted {
                 notify_deleted_readers(app, &deleted);
                 if app.onboarding {
@@ -417,6 +533,11 @@ fn apply(
                         .map_err(WebError::internal)?;
                 }
                 (Outcome::Deleted(deleted), "account_deleted")
+            } else if use_confirmation {
+                return Ok(Outcome::Failed(
+                    StatusCode::FORBIDDEN,
+                    AccountFailure::IdentityProof,
+                ));
             } else {
                 (
                     rejected(AccountFailure::DeleteCredentials),

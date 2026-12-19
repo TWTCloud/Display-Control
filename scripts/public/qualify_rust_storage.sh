@@ -16,7 +16,8 @@ trap 'exit 143' TERM
 
 (
   cd "$root/rust"
-  cargo build --locked --bin display-control-storage
+  cargo build --locked --bin display-control-storage --bin display-control
 )
 docker build --platform linux/amd64 --pull --tag "$image" "$root"
-bash "$root/scripts/public/blackbox.sh" "$image" "$root/rust/target/debug/display-control-storage"
+bash "$root/scripts/public/blackbox.sh" "$image" "$root/rust/target/debug/display-control-storage" \
+  "$root/rust/target/debug/display-control"

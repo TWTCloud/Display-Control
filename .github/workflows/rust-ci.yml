@@ -36,3 +36,5 @@ jobs:
         run: bash scripts/public/qualify_rust_storage.sh
       - name: Qualify the Rust controller with the shared black-box tests
         run: bash scripts/public/qualify_rust_accounts.sh
+      - name: Qualify federated authentication against Keycloak
+        run: bash scripts/public/qualify_keycloak.sh rust/target/debug/display-control

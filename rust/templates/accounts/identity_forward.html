@@ -1,0 +1,14 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+<section class="state-panel">
+<p class="eyebrow">{{ page.text.eyebrow }}</p>
+<h1>{{ page.text.headline_top }}</h1>
+<p class="description">{{ page.text.intro }}</p>
+<p class="state-note"><a id="oidc-next" class="button button-primary" href="{{ url }}">{{ page.text.submit }}</a></p>
+</section>
+{% endblock %}
+{% block script %}
+const provider = document.getElementById('oidc-next');
+if (provider) window.location.replace(provider.href);
+{% endblock %}
