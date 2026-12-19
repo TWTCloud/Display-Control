@@ -18,24 +18,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Produce the initial Cargo lock and formatting patch
-        id: bootstrap
-        if: hashFiles('rust/Cargo.lock') == ''
-        working-directory: rust
-        shell: bash
-        run: |
-          cargo generate-lockfile
-          cargo fmt --all
-          mkdir "$RUNNER_TEMP/rust-bootstrap"
-          cp Cargo.lock "$RUNNER_TEMP/rust-bootstrap/"
-          git diff --binary -- src > "$RUNNER_TEMP/rust-bootstrap/rustfmt.patch"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.bootstrap.outcome == 'success'
-        with:
-          name: rust-bootstrap-${{ github.sha }}
-          path: ${{ runner.temp }}/rust-bootstrap/
-          retention-days: 1
-          if-no-files-found: error
       - name: Format, lint and test Rust
         working-directory: rust
         shell: bash

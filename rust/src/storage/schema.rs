@@ -66,11 +66,9 @@ pub fn migrate(path: &Path, now: i64) -> Result<Option<PathBuf>, SchemaError> {
         return Ok(None);
     }
 
-    let existing: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master)",
-        [],
-        |row| row.get(0),
-    )?;
+    let existing: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master)", [], |row| {
+        row.get(0)
+    })?;
     let copy = if existing {
         Some(
             backup::create(&db, path, current, now)
@@ -413,8 +411,14 @@ mod tests {
         assert_eq!(version(&original).unwrap(), 7);
         let db = open(&path);
         assert_eq!(version(&db).unwrap(), LATEST);
-        assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM relay_resources"), 0);
-        assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM relay_assignments"), 0);
+        assert_eq!(
+            scalar::<i64>(&db, "SELECT count(*) FROM relay_resources"),
+            0
+        );
+        assert_eq!(
+            scalar::<i64>(&db, "SELECT count(*) FROM relay_assignments"),
+            0
+        );
         assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM auth_sessions"), 1);
     }
 
@@ -460,7 +464,8 @@ mod tests {
         let directory = tempdir().unwrap();
         let path = directory.path().join("controller.sqlite3");
         let db = open(&path);
-        db.execute_batch("CREATE TABLE sentinel (value INTEGER);").unwrap();
+        db.execute_batch("CREATE TABLE sentinel (value INTEGER);")
+            .unwrap();
         db.pragma_update(None, "user_version", LATEST + 1).unwrap();
         drop(db);
 

@@ -16,9 +16,7 @@ const MAX_SAFE_INTEGER: i64 = (1_i64 << 53) - 1;
 pub enum RestoreError {
     #[error("La version de la base ne correspond pas à cette version du contrôleur.")]
     IncompatibleSchema,
-    #[error(
-        "Une génération ne peut pas être incrémentée sans dépasser la limite du protocole."
-    )]
+    #[error("Une génération ne peut pas être incrémentée sans dépasser la limite du protocole.")]
     DisplayGeneration,
     #[error("Une génération relais ne peut pas être incrémentée.")]
     RelayGeneration,
@@ -102,7 +100,8 @@ pub fn invalidate(directory: &Path, now: i64) -> Result<RestoreReport, RestoreEr
     // snapshot. SQLite cannot back up the connection holding the write transaction.
     let backup_path = {
         let source = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        backup::create(&source, &path, schema_version, now).map_err(|_| RestoreError::BackupFailed)?
+        backup::create(&source, &path, schema_version, now)
+            .map_err(|_| RestoreError::BackupFailed)?
     };
     let backup = backup_path
         .file_name()
@@ -258,7 +257,12 @@ mod tests {
     #[test]
     fn backup_contains_committed_wal_before_credentials_are_revoked() {
         let (_temporary, directory, db) = fixture(true);
-        assert!(fs::metadata(directory.join(format!("{DATABASE_NAME}-wal"))).unwrap().len() > 32);
+        assert!(
+            fs::metadata(directory.join(format!("{DATABASE_NAME}-wal")))
+                .unwrap()
+                .len()
+                > 32
+        );
         let report = invalidate(&directory, NOW).unwrap();
         assert_eq!(
             serde_json::to_value(&report).unwrap(),
@@ -275,7 +279,10 @@ mod tests {
             }),
         );
         let backup_path = directory.join(&report.backup);
-        assert_eq!(fs::metadata(&backup_path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&backup_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         let backup = connect(&backup_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_original_rows(&backup);
 
@@ -283,8 +290,15 @@ mod tests {
         assert_eq!(integer(&db, "SELECT count(*) FROM reader_sessions"), 0);
         assert_eq!(integer(&db, "SELECT count(*) FROM reader_revocations"), 1);
         assert_eq!(integer(&db, "SELECT count(*) FROM users"), 1);
-        assert_eq!(integer(&db, "SELECT max_screens FROM workspace_plans WHERE workspace_id='fixture'"), 4);
-        for (id, generation, pending) in [("web", 4, 1), ("v2", 5, 1), ("v1", 6, 0), ("lan", 7, 0)] {
+        assert_eq!(
+            integer(
+                &db,
+                "SELECT max_screens FROM workspace_plans WHERE workspace_id='fixture'"
+            ),
+            4
+        );
+        for (id, generation, pending) in [("web", 4, 1), ("v2", 5, 1), ("v1", 6, 0), ("lan", 7, 0)]
+        {
             let state: (i64, i64) = db
                 .query_row(
                     "SELECT generation,restore_pending FROM displays WHERE id=?",
@@ -300,20 +314,27 @@ mod tests {
             ("applied", "applied", None),
         ] {
             let state: (String, Option<i64>) = db
-                .query_row("SELECT status,result_at FROM commands WHERE command_id=?", [id], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })
+                .query_row(
+                    "SELECT status,result_at FROM commands WHERE command_id=?",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
                 .unwrap();
             assert_eq!(state, (status.to_owned(), result_at), "{id}");
         }
         let resource: (i64, i64, i64) = db
-            .query_row("SELECT enabled,generation,updated_at FROM relay_resources", [], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
+            .query_row(
+                "SELECT enabled,generation,updated_at FROM relay_resources",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
             .unwrap();
         assert_eq!(resource, (0, 2, NOW));
         assert_eq!(
-            integer(&db, "SELECT count(*) FROM relay_assignments WHERE nonce<>zeroblob(32) AND length(nonce)=32"),
+            integer(
+                &db,
+                "SELECT count(*) FROM relay_assignments WHERE nonce<>zeroblob(32) AND length(nonce)=32"
+            ),
             2,
         );
     }
@@ -321,12 +342,21 @@ mod tests {
     fn assert_original_rows(db: &Connection) {
         assert_eq!(integer(db, "SELECT count(*) FROM auth_sessions"), 1);
         assert_eq!(integer(db, "SELECT count(*) FROM reader_sessions"), 1);
-        assert_eq!(integer(db, "SELECT count(*) FROM commands WHERE status='pending'"), 1);
-        assert_eq!(integer(db, "SELECT generation FROM displays WHERE id='web'"), 3);
+        assert_eq!(
+            integer(db, "SELECT count(*) FROM commands WHERE status='pending'"),
+            1
+        );
+        assert_eq!(
+            integer(db, "SELECT generation FROM displays WHERE id='web'"),
+            3
+        );
         assert_eq!(integer(db, "SELECT enabled FROM relay_resources"), 1);
         assert_eq!(integer(db, "SELECT generation FROM relay_resources"), 1);
         assert_eq!(
-            integer(db, "SELECT count(*) FROM relay_assignments WHERE nonce=zeroblob(32)"),
+            integer(
+                db,
+                "SELECT count(*) FROM relay_assignments WHERE nonce=zeroblob(32)"
+            ),
             2
         );
     }
@@ -340,7 +370,10 @@ mod tests {
              BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;",
         )
         .unwrap();
-        assert_eq!(invalidate(&directory, NOW).unwrap_err(), RestoreError::Database);
+        assert_eq!(
+            invalidate(&directory, NOW).unwrap_err(),
+            RestoreError::Database
+        );
         assert_original_rows(&db);
         let backup = connect(&directory.join(BACKUP), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_original_rows(&backup);
@@ -351,26 +384,54 @@ mod tests {
         let (_temporary, directory, db) = fixture(false);
         let backup = directory.join(BACKUP);
         fs::write(&backup, b"existing synthetic backup").unwrap();
-        assert_eq!(invalidate(&directory, NOW).unwrap_err(), RestoreError::BackupFailed);
-        assert_eq!(fs::read(&backup).unwrap().as_slice(), b"existing synthetic backup");
+        assert_eq!(
+            invalidate(&directory, NOW).unwrap_err(),
+            RestoreError::BackupFailed
+        );
+        assert_eq!(
+            fs::read(&backup).unwrap().as_slice(),
+            b"existing synthetic backup"
+        );
         assert_original_rows(&db);
     }
 
     #[test]
     fn invalid_version_and_unincrementable_generations_are_refused_before_backup() {
         let (_temporary, directory, db) = fixture(false);
-        db.pragma_update(None, "user_version", schema::LATEST - 1).unwrap();
-        assert_eq!(invalidate(&directory, NOW).unwrap_err(), RestoreError::IncompatibleSchema);
-        assert_eq!(version(&db).unwrap(), schema::LATEST - 1);
-        db.pragma_update(None, "user_version", schema::LATEST).unwrap();
-        db.execute("UPDATE displays SET generation=? WHERE id='lan'", [MAX_SAFE_INTEGER])
+        db.pragma_update(None, "user_version", schema::LATEST - 1)
             .unwrap();
-        assert_eq!(invalidate(&directory, NOW).unwrap_err(), RestoreError::DisplayGeneration);
-        db.execute("UPDATE displays SET generation=6 WHERE id='lan'", []).unwrap();
-        db.execute("UPDATE relay_resources SET generation=?", [MAX_SAFE_INTEGER]).unwrap();
-        assert_eq!(invalidate(&directory, NOW).unwrap_err(), RestoreError::RelayGeneration);
+        assert_eq!(
+            invalidate(&directory, NOW).unwrap_err(),
+            RestoreError::IncompatibleSchema
+        );
+        assert_eq!(version(&db).unwrap(), schema::LATEST - 1);
+        db.pragma_update(None, "user_version", schema::LATEST)
+            .unwrap();
+        db.execute(
+            "UPDATE displays SET generation=? WHERE id='lan'",
+            [MAX_SAFE_INTEGER],
+        )
+        .unwrap();
+        assert_eq!(
+            invalidate(&directory, NOW).unwrap_err(),
+            RestoreError::DisplayGeneration
+        );
+        db.execute("UPDATE displays SET generation=6 WHERE id='lan'", [])
+            .unwrap();
+        db.execute(
+            "UPDATE relay_resources SET generation=?",
+            [MAX_SAFE_INTEGER],
+        )
+        .unwrap();
+        assert_eq!(
+            invalidate(&directory, NOW).unwrap_err(),
+            RestoreError::RelayGeneration
+        );
         assert!(!directory.join(BACKUP).exists());
-        assert_eq!(integer(&db, "SELECT generation FROM relay_resources"), MAX_SAFE_INTEGER);
+        assert_eq!(
+            integer(&db, "SELECT generation FROM relay_resources"),
+            MAX_SAFE_INTEGER
+        );
         assert_eq!(integer(&db, "SELECT count(*) FROM auth_sessions"), 1);
     }
 

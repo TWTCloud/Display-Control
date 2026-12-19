@@ -33,7 +33,8 @@ pub(super) fn create(
     schema_version: i64,
     now: i64,
 ) -> Result<PathBuf, BackupError> {
-    let timestamp = DateTime::<Utc>::from_timestamp(now, 0).ok_or(BackupError::InvalidDestination)?;
+    let timestamp =
+        DateTime::<Utc>::from_timestamp(now, 0).ok_or(BackupError::InvalidDestination)?;
     let stamp = timestamp.format("%Y%m%dT%H%M%SZ");
     let mut name = path
         .file_name()
@@ -56,7 +57,11 @@ pub(super) fn create(
     }
 }
 
-fn copy_verified(source: &Connection, target: &Path, schema_version: i64) -> Result<(), BackupError> {
+fn copy_verified(
+    source: &Connection,
+    target: &Path,
+    schema_version: i64,
+) -> Result<(), BackupError> {
     let mut copy = connect(target, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     {
         let backup = Backup::new(source, &mut copy)?;

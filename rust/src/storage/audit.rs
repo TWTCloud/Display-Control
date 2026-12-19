@@ -150,8 +150,8 @@ fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
 }
 
 fn require_tables(db: &Connection, required_tables: &[(&str, &[&str])]) -> Result<(), AuditError> {
-    let mut exists =
-        db.prepare("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)")?;
+    let mut exists = db
+        .prepare("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)")?;
     let mut columns = db.prepare("SELECT name FROM pragma_table_info(?1)")?;
     for &(name, required) in required_tables {
         if !exists.query_row([name], |row| row.get::<_, bool>(0))? {

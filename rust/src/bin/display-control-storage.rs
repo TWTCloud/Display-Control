@@ -36,7 +36,9 @@ fn main() -> ExitCode {
         },
         [command, ..] if command == "check-workspace-integrity" => audit_unavailable(),
         _ => {
-            eprintln!("Usage: display-control-storage (migrate DB | restore-invalidate | check-workspace-integrity DB)");
+            eprintln!(
+                "Usage: display-control-storage (migrate DB | restore-invalidate | check-workspace-integrity DB)"
+            );
             ExitCode::from(2)
         }
     }
