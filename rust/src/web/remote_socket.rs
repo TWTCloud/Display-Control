@@ -77,23 +77,20 @@ async fn establish(
         let connection = Connected { hub, link };
         let now = epoch_seconds();
         let admitted = match hello {
-            Hello::One(hello) => connection.hub.accept_v1(
-                Arc::clone(&connection.link),
-                ip.clone(),
-                hello,
-                now,
-            ),
-            Hello::Two(hello) => connection.hub.accept_v2(
-                Arc::clone(&connection.link),
-                ip.clone(),
-                hello,
-                now,
-            ),
+            Hello::One(hello) => {
+                connection
+                    .hub
+                    .accept_v1(Arc::clone(&connection.link), ip.clone(), hello, now)
+            }
+            Hello::Two(hello) => {
+                connection
+                    .hub
+                    .accept_v2(Arc::clone(&connection.link), ip.clone(), hello, now)
+            }
         };
-        let refused = admitted.as_ref().map_or_else(
-            |_| connection.link.refused(),
-            |count| *count,
-        );
+        let refused = admitted
+            .as_ref()
+            .map_or_else(|_| connection.link.refused(), |count| *count);
         for _ in 0..refused {
             limiter.record_failure(&ip, None);
         }
@@ -102,7 +99,10 @@ async fn establish(
             Ok(_) => Some(End::Protocol("nothing_to_serve")),
             Err(error) => Some(End::Protocol(error.code)),
         };
-        Admission { connection, failure }
+        Admission {
+            connection,
+            failure,
+        }
     })
     .await
 }
@@ -196,9 +196,7 @@ async fn exchange(
     }
 }
 
-fn text_frame(
-    received: Option<Result<Message, axum::Error>>,
-) -> Result<Option<Utf8Bytes>, End> {
+fn text_frame(received: Option<Result<Message, axum::Error>>) -> Result<Option<Utf8Bytes>, End> {
     match received {
         Some(Ok(Message::Text(text))) => Ok(Some(text)),
         Some(Ok(Message::Binary(_))) => Err(End::Protocol("invalid_message")),
@@ -207,12 +205,7 @@ fn text_frame(
     }
 }
 
-fn handle(
-    hub: &RemoteHub,
-    link: &Link,
-    version: Version,
-    raw: &str,
-) -> Result<(), StoreError> {
+fn handle(hub: &RemoteHub, link: &Link, version: Version, raw: &str) -> Result<(), StoreError> {
     let now = epoch_seconds();
     match version {
         Version::One => {
@@ -268,7 +261,10 @@ fn discard(reason: &str) -> bool {
 }
 
 fn abort(reason: &str) -> bool {
-    matches!(reason, "outbox_full" | "relay_write_failed" | "write_failed")
+    matches!(
+        reason,
+        "outbox_full" | "relay_write_failed" | "write_failed"
+    )
 }
 
 async fn write_frame(
@@ -331,21 +327,26 @@ async fn finish(socket: &mut WebSocket, outbox: &mut Outbox) {
         "internal_error" => close_code::ERROR,
         _ => close_code::NORMAL,
     };
-    let response = Message::Close(Some(CloseFrame { code, reason: reason.into() }));
+    let response = Message::Close(Some(CloseFrame {
+        code,
+        reason: reason.into(),
+    }));
     let _ = timeout_at(deadline, socket.send(response)).await;
 }
 
-fn written(result: Result<Result<(), axum::Error>, tokio::time::error::Elapsed>) -> Result<(), End> {
+fn written(
+    result: Result<Result<(), axum::Error>, tokio::time::error::Elapsed>,
+) -> Result<(), End> {
     match result {
         Ok(Ok(())) => Ok(()),
         _ => Err(End::TransportClosed),
     }
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, End> {
-    tokio::task::spawn_blocking(work).await.map_err(|_| End::Internal)
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, End> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| End::Internal)
 }
 
 struct Connected {

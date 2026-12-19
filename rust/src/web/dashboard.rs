@@ -15,12 +15,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::controller::dashboard_ui::{
-    DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus, RemoteControls, Transport,
-    WebControls, render_dashboard, render_status,
+    DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus,
+    RemoteControls, Transport, WebControls, render_dashboard, render_status,
 };
 use crate::controller::displays::{DisplayError, PairInput};
 use crate::reader::hub::UserAction;
-use crate::remote::{enrolment_ui::RemoteForm, protocol as remote_protocol, store::StoreError as RemoteError};
+use crate::remote::{
+    enrolment_ui::RemoteForm, protocol as remote_protocol, store::StoreError as RemoteError,
+};
 use crate::surfaces::SurfaceError;
 
 use super::access::{View, blocking, form_or_default};
@@ -123,9 +125,13 @@ async fn index(
         if let Some(prefill) = Prefill::from_query(&query) {
             view.session.insert("pair_prefill", json!(prefill));
         }
-        if let Some(code) = query.get("claim").map(|code| remote_protocol::normalize_code(code))
+        if let Some(code) = query
+            .get("claim")
+            .map(|code| remote_protocol::normalize_code(code))
             && code.len() == remote_protocol::CODE_LENGTH
-            && code.chars().all(|character| remote_protocol::CODE_ALPHABET.contains(character))
+            && code
+                .chars()
+                .all(|character| remote_protocol::CODE_ALPHABET.contains(character))
         {
             view.session.insert("claim_prefill", json!(code));
         }
@@ -140,7 +146,9 @@ async fn index(
         .take("pair_prefill")
         .and_then(|value| serde_json::from_value(value).ok());
     let prefilling = prefill.is_some();
-    let remote_code = view.session.take("claim_prefill")
+    let remote_code = view
+        .session
+        .take("claim_prefill")
         .and_then(|value| serde_json::from_value::<String>(value).ok());
     dashboard(
         &app,
@@ -235,7 +243,11 @@ async fn dashboard(
                 None
             };
             let refresh_status = if row.transport == "remote" {
-                match worker.remote.store.last_refresh_at(&workspace, &row.id, now) {
+                match worker
+                    .remote
+                    .store
+                    .last_refresh_at(&workspace, &row.id, now)
+                {
                     Ok(result) => result.map(|refresh| refresh.status),
                     Err(error) if error.code == "unknown_display" => continue,
                     Err(error) => return Err(WebError::internal(error)),
@@ -279,17 +291,25 @@ async fn dashboard(
                 _ => return None,
             };
             let remote = (transport == Transport::Remote).then(|| {
-                let capabilities = row.capabilities.as_deref()
+                let capabilities = row
+                    .capabilities
+                    .as_deref()
                     .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
                     .unwrap_or_default();
-                let supports = |capability: &str| row.protocol_major != Some(2)
-                    || capabilities.iter().any(|name| name == capability);
+                let supports = |capability: &str| {
+                    row.protocol_major != Some(2)
+                        || capabilities.iter().any(|name| name == capability)
+                };
                 RemoteControls {
                     online: app.remote.online(&row.id),
                     waiting: row.revision > row.applied_revision,
                     navigate: supports("content.navigate"),
                     refresh: supports("content.reload"),
-                    power: supports(if row.power == "on" { "display.power.off" } else { "display.power.on" }),
+                    power: supports(if row.power == "on" {
+                        "display.power.off"
+                    } else {
+                        "display.power.on"
+                    }),
                     refresh_status: refresh_status.as_deref(),
                 }
             });
@@ -354,7 +374,11 @@ async fn dashboard(
                 remote: RemoteForm {
                     code: &state.remote_code,
                     prefilled: state.remote_prefilling,
-                    limit_reached: quota.as_ref().is_ok_and(|snapshot| snapshot.is_some_and(|snapshot| snapshot.limit.is_some_and(|limit| snapshot.used >= limit))),
+                    limit_reached: quota.as_ref().is_ok_and(|snapshot| {
+                        snapshot.is_some_and(|snapshot| {
+                            snapshot.limit.is_some_and(|limit| snapshot.used >= limit)
+                        })
+                    }),
                 },
                 quota: quota.ok().flatten(),
                 quota_unavailable: quota.is_err(),
@@ -405,8 +429,19 @@ pub(super) async fn remote_feedback_page(
     code: String,
     error: RemoteError,
 ) -> Result<Response, WebError> {
-    let state = PageState { remote_code: code, ..PageState::default() };
-    feedback_page(app, view, workspace, state, "remote".into(), remote_display_error(error)).await
+    let state = PageState {
+        remote_code: code,
+        ..PageState::default()
+    };
+    feedback_page(
+        app,
+        view,
+        workspace,
+        state,
+        "remote".into(),
+        remote_display_error(error),
+    )
+    .await
 }
 
 #[derive(Default, Deserialize)]
@@ -656,8 +691,20 @@ async fn display_action(
             }));
         }
         if display.transport == "remote" {
-            let queued = blocking(move || Ok(remote_action(&worker, &scope, &display_id, &operation, &value))).await?;
-            return Ok(queued.map(|queued| ActionOutcome { label: display.label, queued }));
+            let queued = blocking(move || {
+                Ok(remote_action(
+                    &worker,
+                    &scope,
+                    &display_id,
+                    &operation,
+                    &value,
+                ))
+            })
+            .await?;
+            return Ok(queued.map(|queued| ActionOutcome {
+                label: display.label,
+                queued,
+            }));
         }
         let result = if operation == "revoke" {
             worker
@@ -706,7 +753,10 @@ async fn display_action(
 }
 
 fn remote_display_error(error: RemoteError) -> DisplayError {
-    DisplayError { code: error.code.into(), status: error.status }
+    DisplayError {
+        code: error.code.into(),
+        status: error.status,
+    }
 }
 
 fn remote_action(
@@ -717,10 +767,14 @@ fn remote_action(
     value: &str,
 ) -> Result<bool, DisplayError> {
     if operation == "revoke" {
-        app.remote.revoke(workspace, surface).map_err(remote_display_error)?;
+        app.remote
+            .revoke(workspace, surface)
+            .map_err(remote_display_error)?;
         return Ok(false);
     }
-    let result = app.remote.command(workspace, surface, operation, value, epoch_seconds())
+    let result = app
+        .remote
+        .command(workspace, surface, operation, value, epoch_seconds())
         .map_err(remote_display_error)?;
     Ok(result["status"] == "queued")
 }

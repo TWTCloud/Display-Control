@@ -73,16 +73,28 @@ async fn change(
     match result {
         Ok((label, screen, queued)) => {
             let mut text = match action {
-                Action::Enable => view.text(format!("La ressource « {label} » est activée."), format!("Resource “{label}” is enabled.")),
-                Action::Disable => view.text(format!("La ressource « {label} » est désactivée."), format!("Resource “{label}” is disabled.")),
+                Action::Enable => view.text(
+                    format!("La ressource « {label} » est activée."),
+                    format!("Resource “{label}” is enabled."),
+                ),
+                Action::Disable => view.text(
+                    format!("La ressource « {label} » est désactivée."),
+                    format!("Resource “{label}” is disabled."),
+                ),
                 Action::Assign => view.text(
                     format!("La ressource « {label} » est envoyée à « {screen} »."),
                     format!("Resource “{label}” was sent to “{screen}”."),
                 ),
-                Action::Unassign => view.text(format!("La ressource « {label} » n’est plus accessible depuis « {screen} »."), format!("Resource “{label}” is no longer available from “{screen}”.")),
+                Action::Unassign => view.text(
+                    format!("La ressource « {label} » n’est plus accessible depuis « {screen} »."),
+                    format!("Resource “{label}” is no longer available from “{screen}”."),
+                ),
             };
             if queued {
-                text.push_str(view.text(" Cet écran est hors ligne : la commande sera appliquée à son retour.", " The display is offline and will apply the command when it returns."));
+                text.push_str(view.text(
+                    " Cet écran est hors ligne : la commande sera appliquée à son retour.",
+                    " The display is offline and will apply the command when it returns.",
+                ));
             }
             view.session
                 .insert("feedback", json!({" t": [place, text]}));
@@ -142,7 +154,10 @@ fn apply(
                     });
                 }
                 service.assign_navigation(workspace, key, &screen.id, relay.domain(), now)?;
-                queued = !app.remote.push_committed(workspace, &screen.id).unwrap_or(false);
+                queued = !app
+                    .remote
+                    .push_committed(workspace, &screen.id)
+                    .unwrap_or(false);
             } else {
                 service.unassign(workspace, key, &screen.id)?;
             }

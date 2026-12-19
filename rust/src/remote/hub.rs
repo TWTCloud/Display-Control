@@ -3,8 +3,8 @@
 //! The controller's authenticated outbound-agent bindings for v1 and Docker v2.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Transaction;
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
-use crate::reader::protocol as v2;
+use crate::reader::{protocol as v2, service::ReaderService};
 use crate::relay::{
     broker::RelayLink,
     protocol::{BROKER_CAPABILITY, PROVIDE_CAPABILITY},
@@ -21,7 +21,10 @@ use crate::relay::{
 use crate::surfaces::{CommandReceipt, CommandResult};
 
 use super::protocol::{self, Fields};
-use super::store::{self, Enrolment, EnrolmentRoute, RemoteRow, RemoteStore, StoreError, V2Attachment, V2CommandRequest, V2Lease};
+use super::store::{
+    self, Enrolment, EnrolmentRoute, RemoteRow, RemoteStore, StoreError, V2Attachment,
+    V2CommandRequest, V2Lease,
+};
 
 const OUTBOX_CAPACITY: usize = 64;
 
@@ -44,8 +47,17 @@ impl Link {
         let (frames, receiver) = mpsc::channel(OUTBOX_CAPACITY);
         let (closing, close_events) = watch::channel(None);
         (
-            Arc::new(Self { id, instance: id.to_string(), frames, closing, refused: AtomicUsize::new(0) }),
-            Outbox { frames: receiver, closing: close_events },
+            Arc::new(Self {
+                id,
+                instance: id.to_string(),
+                frames,
+                closing,
+                refused: AtomicUsize::new(0),
+            }),
+            Outbox {
+                frames: receiver,
+                closing: close_events,
+            },
         )
     }
 
@@ -89,7 +101,9 @@ impl Link {
     fn send_frame(&self, version: Version, kind: &str, value: Value) -> Result<(), StoreError> {
         let fields = fields(value)?;
         let encoded = match version {
-            Version::One => protocol::encode(kind, fields).map_err(|error| StoreError::new(error.code, 400))?,
+            Version::One => {
+                protocol::encode(kind, fields).map_err(|error| StoreError::new(error.code, 400))?
+            }
             Version::Two => v2::encode(kind, fields)?,
         };
         if !self.offer(encoded) {
@@ -105,15 +119,16 @@ impl RelayLink for Link {
     }
 
     fn send(&self, kind: &str, value: Value) -> bool {
-        let Ok(payload) = fields(value) else { return false };
+        let Ok(payload) = fields(value) else {
+            return false;
+        };
         let mut frame = Fields::from_iter([
             ("protocol_version".into(), json!(2)),
             ("type".into(), json!(kind)),
         ]);
         frame.extend(payload);
-        serde_json::to_string(&frame).is_ok_and(|message| {
-            message.len() <= v2::MAX_FRAME_BYTES && self.offer(message)
-        })
+        serde_json::to_string(&frame)
+            .is_ok_and(|message| message.len() <= v2::MAX_FRAME_BYTES && self.offer(message))
     }
 
     fn close(&self, reason: &'static str) {
@@ -122,7 +137,10 @@ impl RelayLink for Link {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Version { One, Two }
+pub enum Version {
+    One,
+    Two,
+}
 
 struct Live {
     link: Arc<Link>,
@@ -150,29 +168,55 @@ struct Prepared {
 
 impl Live {
     fn version(&self) -> Version {
-        if self.profile.is_some() { Version::Two } else { Version::One }
+        if self.profile.is_some() {
+            Version::Two
+        } else {
+            Version::One
+        }
     }
 
     fn active(&self, now: Instant) -> bool {
-        self.link.is_open() && now.saturating_duration_since(self.seen) < Duration::from_secs(protocol::OFFLINE_AFTER_SECONDS)
+        self.link.is_open()
+            && now.saturating_duration_since(self.seen)
+                < Duration::from_secs(protocol::OFFLINE_AFTER_SECONDS)
     }
 
     fn workspace(&self) -> Option<&str> {
-        self.bindings.values().next().map(|binding| binding.row.workspace_id.as_str())
+        self.bindings
+            .values()
+            .next()
+            .map(|binding| binding.row.workspace_id.as_str())
     }
 
     fn client_instance(&self) -> &str {
-        self.profile.as_ref().map_or(&self.link.instance, |hello| &hello.instance)
+        self.profile
+            .as_ref()
+            .map_or(&self.link.instance, |hello| &hello.instance)
     }
 
-    fn prepare(&self, transaction: &Transaction<'_>, row: RemoteRow, now: i64) -> Result<Prepared, StoreError> {
+    fn prepare(
+        &self,
+        transaction: &Transaction<'_>,
+        row: RemoteRow,
+        now: i64,
+    ) -> Result<Prepared, StoreError> {
         if let Some(hello) = &self.profile {
-            let surface = hello.surfaces.iter().find(|surface| surface.output == row.output)
+            let surface = hello
+                .surfaces
+                .iter()
+                .find(|surface| surface.output == row.output)
                 .ok_or_else(|| StoreError::new("stale_generation", 400))?;
-            let prepared = store::prepare_v2(transaction, row, V2Attachment { hello, surface }, now)?;
-            Ok(Prepared { row: prepared.row, pending: prepared.pending })
+            let prepared =
+                store::prepare_v2(transaction, row, V2Attachment { hello, surface }, now)?;
+            Ok(Prepared {
+                row: prepared.row,
+                pending: prepared.pending,
+            })
         } else {
-            Ok(Prepared { row: store::prepare_v1(transaction, row, now)?, pending: Vec::new() })
+            Ok(Prepared {
+                row: store::prepare_v1(transaction, row, now)?,
+                pending: Vec::new(),
+            })
         }
     }
 
@@ -203,15 +247,36 @@ pub struct RemoteHub {
     pub public_url: String,
     relay: Option<Arc<RelayService>>,
     registry: Mutex<Registry>,
+    codes: Mutex<HashMap<String, i64>>,
+    reader: OnceLock<Arc<ReaderService>>,
 }
 
 impl RemoteHub {
     pub fn new(store: RemoteStore, public_url: String, relay: Option<Arc<RelayService>>) -> Self {
-        Self { store, public_url, relay, registry: Mutex::default() }
+        Self {
+            store,
+            public_url,
+            relay,
+            registry: Mutex::default(),
+            codes: Mutex::default(),
+            reader: OnceLock::new(),
+        }
+    }
+
+    pub fn register_reader(&self, reader: Arc<ReaderService>) {
+        let _ = self.reader.set(reader);
+    }
+
+    pub fn code_in_use(&self, code: &str, now: i64) -> bool {
+        self.codes.lock().map_or(true, |codes| {
+            codes.get(code).is_some_and(|expires| *expires > now)
+        })
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Registry>, StoreError> {
-        self.registry.lock().map_err(|_| StoreError::new("entitlements_unavailable", 503))
+        self.registry
+            .lock()
+            .map_err(|_| StoreError::new("entitlements_unavailable", 503))
     }
 
     pub fn accept_v1(
@@ -234,15 +299,33 @@ impl RemoteHub {
         if hello.client_kind != v2::ClientKind::Docker {
             return Err(StoreError::new("origin_refused", 403));
         }
-        if hello.surfaces.iter().any(|surface| surface.screen_token.is_empty() && surface.applied_revision != 0) {
+        if hello
+            .surfaces
+            .iter()
+            .any(|surface| surface.screen_token.is_empty() && surface.applied_revision != 0)
+        {
             return Err(StoreError::new("stale_revision", 409));
         }
         let legacy = protocol::Hello {
-            agent_id: hello.agent_id.clone(), hostname: hello.hostname.clone(),
+            agent_id: hello.agent_id.clone(),
+            hostname: hello.hostname.clone(),
             enrolment_token: std::mem::take(&mut hello.enrolment_token),
-            outputs: hello.surfaces.iter().map(|surface| surface.output.clone()).collect(),
-            screen_tokens: hello.surfaces.iter_mut().filter(|surface| !surface.screen_token.is_empty())
-                .map(|surface| (surface.output.clone(), std::mem::take(&mut surface.screen_token))).collect(),
+            outputs: hello
+                .surfaces
+                .iter()
+                .map(|surface| surface.output.clone())
+                .collect(),
+            screen_tokens: hello
+                .surfaces
+                .iter_mut()
+                .filter(|surface| !surface.screen_token.is_empty())
+                .map(|surface| {
+                    (
+                        surface.output.clone(),
+                        std::mem::take(&mut surface.screen_token),
+                    )
+                })
+                .collect(),
         };
         self.accept(link, ip, legacy, Some(hello), now)
     }
@@ -257,9 +340,16 @@ impl RemoteHub {
     ) -> Result<usize, StoreError> {
         let mut registry = self.lock()?;
         let mut live = Live {
-            link, agent_id: hello.agent_id, hostname: hello.hostname, ip, profile,
-            seen: Instant::now(), bindings: BTreeMap::new(), relay_key: None,
-            enrolment_retry: None, blocked_codes: Vec::new(),
+            link,
+            agent_id: hello.agent_id,
+            hostname: hello.hostname,
+            ip,
+            profile,
+            seen: Instant::now(),
+            bindings: BTreeMap::new(),
+            relay_key: None,
+            enrolment_retry: None,
+            blocked_codes: Vec::new(),
         };
         let mut refused = 0usize;
         if live.version() == Version::One {
@@ -271,13 +361,19 @@ impl RemoteHub {
             let mut waiting = Vec::new();
             let mut workspace = None::<String>;
             for output in hello.outputs {
-                let Some(token) = hello.screen_tokens.get(&output).filter(|token| !token.is_empty()) else {
+                let Some(token) = hello
+                    .screen_tokens
+                    .get(&output)
+                    .filter(|token| !token.is_empty())
+                else {
                     waiting.push(output);
                     continue;
                 };
                 let candidate = store::authenticate_in(transaction, token, &output)?;
                 if let Some(row) = candidate
-                    && workspace.as_deref().is_none_or(|workspace| workspace == row.workspace_id)
+                    && workspace
+                        .as_deref()
+                        .is_none_or(|workspace| workspace == row.workspace_id)
                 {
                     workspace = Some(row.workspace_id.clone());
                     ready.push(live.prepare(transaction, row, now)?);
@@ -287,53 +383,92 @@ impl RemoteHub {
             }
             Ok((ready, rejected, waiting))
         })?;
-        for prepared in ready {
-            self.attach(&mut registry, &mut live, prepared)?;
+        let result = (|| {
+            for prepared in ready {
+                self.attach(&mut registry, &mut live, prepared)?;
+            }
+            for output in rejected {
+                refused += 1;
+                live.link.record_refusal();
+                live.emit("revoked", json!({"output":output}))?;
+            }
+            if !waiting.is_empty() {
+                refused += self.wait_or_enrol(
+                    &mut registry,
+                    &mut live,
+                    waiting,
+                    hello.enrolment_token,
+                    now,
+                )?;
+            }
+            self.publish(&mut live, now)
+        })();
+        if let Err(error) = result {
+            self.unlink(&mut registry, &live);
+            return Err(error);
         }
-        for output in rejected {
-            refused += 1;
-            live.link.record_refusal();
-            live.emit("revoked", json!({"output":output}))?;
-        }
-        if !waiting.is_empty() {
-            refused += self.wait_or_enrol(&mut registry, &mut live, waiting, hello.enrolment_token, now)?;
-        }
-        self.publish(&mut live, now)?;
         registry.links.insert(live.link.id, live);
         Ok(refused)
     }
 
-    fn attach(&self, registry: &mut Registry, live: &mut Live, prepared: Prepared) -> Result<(), StoreError> {
+    fn attach(
+        &self,
+        registry: &mut Registry,
+        live: &mut Live,
+        prepared: Prepared,
+    ) -> Result<(), StoreError> {
         let row = prepared.row;
         let previous = registry.by_surface.insert(row.id.clone(), live.link.id);
         if let Some(previous) = previous.filter(|previous| *previous != live.link.id) {
             self.retire(registry, previous, "replaced");
         }
         let pushed = row.revision;
-        if live.version() == Version::One {
-            live.emit("state", Value::Object(row.state_v1()))?;
+        let state = (live.version() == Version::One).then(|| row.state_v1());
+        live.bindings.insert(
+            row.output.clone(),
+            Binding {
+                row,
+                pushed,
+                pending: prepared.pending,
+            },
+        );
+        if let Some(state) = state {
+            live.emit("state", Value::Object(state))?;
         }
-        live.bindings.insert(row.output.clone(), Binding { row, pushed, pending: prepared.pending });
         Ok(())
     }
 
     fn retire(&self, registry: &mut Registry, id: Uuid, reason: &'static str) {
-        let Some(link) = registry.links.remove(&id) else { return };
+        let Some(link) = registry.links.remove(&id) else {
+            return;
+        };
+        self.unlink(registry, &link);
+        link.link.close(reason);
+    }
+
+    fn unlink(&self, registry: &mut Registry, link: &Live) {
+        let id = link.link.id;
         for binding in link.bindings.values() {
             if registry.by_surface.get(&binding.row.id) == Some(&id) {
                 registry.by_surface.remove(&binding.row.id);
             }
         }
         registry.pending.retain(|_, pending| pending.link != id);
+        if let Ok(mut codes) = self.codes.lock() {
+            codes.retain(|code, _| registry.pending.contains_key(code));
+        }
         if let (Some(relay), Some(key)) = (&self.relay, link.relay_key) {
             let _ = relay.detach(key);
         }
-        link.link.close(reason);
     }
 
     fn wait_or_enrol(
-        &self, registry: &mut Registry, live: &mut Live, outputs: Vec<String>,
-        token: String, now: i64,
+        &self,
+        registry: &mut Registry,
+        live: &mut Live,
+        outputs: Vec<String>,
+        token: String,
+        now: i64,
     ) -> Result<usize, StoreError> {
         let mut refused = 0;
         if !token.is_empty() {
@@ -360,11 +495,20 @@ impl RemoteHub {
     }
 
     fn open_request(
-        &self, registry: &mut Registry, live: &mut Live, output: String, now: i64, quiet: bool,
+        &self,
+        registry: &mut Registry,
+        live: &mut Live,
+        output: String,
+        now: i64,
+        quiet: bool,
     ) -> Result<(), StoreError> {
-        let current = registry.pending.values().filter(|pending| pending.expires_at > now);
+        let current = registry
+            .pending
+            .values()
+            .filter(|pending| pending.expires_at > now);
         if current.clone().count() >= protocol::MAX_PENDING
-            || current.filter(|pending| pending.ip == live.ip).count() >= protocol::MAX_PENDING_PER_IP
+            || current.filter(|pending| pending.ip == live.ip).count()
+                >= protocol::MAX_PENDING_PER_IP
         {
             if live.version() == Version::Two && !live.bindings.is_empty() {
                 if !live.blocked_codes.contains(&output) {
@@ -377,38 +521,92 @@ impl RemoteHub {
             }
             return Err(StoreError::new("too_many_pending", 429));
         }
-        let code = loop {
-            let code = protocol::generate_code().map_err(|error| StoreError::new(error.code, 503))?;
-            if !registry.pending.contains_key(&code) {
-                break code;
-            }
-        };
-        let expires_at = now.saturating_add(i64::try_from(protocol::PENDING_SECONDS).unwrap_or(600));
+        let expires_at =
+            now.saturating_add(i64::try_from(protocol::PENDING_SECONDS).unwrap_or(600));
+        let code = self.reserve_code(now, expires_at)?;
         let pending = Pending {
-            link: live.link.id, output: output.clone(), hostname: live.hostname.clone(), ip: live.ip.clone(),
-            created_at: now, expires_at,
+            link: live.link.id,
+            output: output.clone(),
+            hostname: live.hostname.clone(),
+            ip: live.ip.clone(),
+            created_at: now,
+            expires_at,
         };
         let mut message = json!({"output":output,"code":code,"expires_at":expires_at});
         if live.version() == Version::Two {
             message["admin_origin"] = json!(self.public_url);
             message["server_time"] = json!(now);
         }
-        live.emit("code", message)?;
+        if let Err(error) = live.emit("code", message) {
+            self.release_code(&code);
+            return Err(error);
+        }
         live.blocked_codes.retain(|blocked| blocked != &output);
         registry.pending.insert(code, pending);
         Ok(())
     }
 
+    fn reserve_code(&self, now: i64, expires_at: i64) -> Result<String, StoreError> {
+        // Reader requests use this same SQLite writer transaction before recording a code.
+        self.store.write(|db| {
+            let mut codes = self
+                .codes
+                .lock()
+                .map_err(|_| StoreError::new("enrolment_busy", 503))?;
+            codes.retain(|_, expiry| *expiry > now);
+            for _ in 0..100 {
+                let code =
+                    protocol::generate_code().map_err(|error| StoreError::new(error.code, 503))?;
+                if codes.contains_key(&code)
+                    || self
+                        .reader
+                        .get()
+                        .map(|reader| reader.code_in_database(db, &code))
+                        .transpose()?
+                        .unwrap_or(false)
+                {
+                    continue;
+                }
+                codes.insert(code.clone(), expires_at);
+                return Ok(code);
+            }
+            Err(StoreError::new("enrolment_busy", 503))
+        })
+    }
+
+    fn release_code(&self, code: &str) {
+        if let Ok(mut codes) = self.codes.lock() {
+            codes.remove(code);
+        }
+    }
+
     fn enrol(
-        &self, registry: &mut Registry, live: &mut Live,
-        outputs: &[String], route: EnrolmentRoute<'_>, now: i64,
+        &self,
+        registry: &mut Registry,
+        live: &mut Live,
+        outputs: &[String],
+        route: EnrolmentRoute<'_>,
+        now: i64,
     ) -> Result<Option<Vec<RemoteRow>>, StoreError> {
         let enrollment = Enrolment {
-            agent_id: &live.agent_id, hostname: &live.hostname, outputs,
-            attached_workspace: live.workspace(), route,
+            agent_id: &live.agent_id,
+            hostname: &live.hostname,
+            outputs,
+            attached_workspace: live.workspace(),
+            route,
         };
-        let clock = || if matches!(route, EnrolmentRoute::Token(_)) { epoch_seconds() } else { now };
-        let batch = self.store.enrol_with_clock(enrollment, clock, |transaction, row, at| live.prepare(transaction, row, at))?;
+        let clock = || {
+            if matches!(route, EnrolmentRoute::Token(_)) {
+                epoch_seconds()
+            } else {
+                now
+            }
+        };
+        let batch = self
+            .store
+            .enrol_with_clock(enrollment, clock, |transaction, row, at| {
+                live.prepare(transaction, row, at)
+            })?;
         let Some(batch) = batch else { return Ok(None) };
         for id in batch.replaced {
             if let Some(previous) = registry.by_surface.remove(&id)
@@ -436,15 +634,28 @@ impl RemoteHub {
         }
         if let Some(relay) = &self.relay
             && let Some(profile) = &live.profile
-            && profile.connection_capabilities.iter().any(|capability| capability == PROVIDE_CAPABILITY)
+            && profile
+                .connection_capabilities
+                .iter()
+                .any(|capability| capability == PROVIDE_CAPABILITY)
             && live.relay_key.is_none()
         {
-            let attachments = live.bindings.values().map(|binding| Attachment {
-                workspace_id: binding.row.workspace_id.clone(), surface_id: binding.row.id.clone(),
-                output: binding.row.output.clone(), generation: binding.row.generation,
-            }).collect();
+            let attachments = live
+                .bindings
+                .values()
+                .map(|binding| Attachment {
+                    workspace_id: binding.row.workspace_id.clone(),
+                    surface_id: binding.row.id.clone(),
+                    output: binding.row.output.clone(),
+                    generation: binding.row.generation,
+                })
+                .collect();
             let link: Arc<dyn RelayLink> = live.link.clone();
-            live.relay_key = Some(relay.attach(link, attachments).map_err(|error| StoreError::new(error.code, error.status))?);
+            live.relay_key = Some(
+                relay
+                    .attach(link, attachments)
+                    .map_err(|error| StoreError::new(error.code, error.status))?,
+            );
         }
         let mut announced = Vec::with_capacity(live.bindings.len());
         let mut states = Vec::with_capacity(live.bindings.len());
@@ -454,12 +665,19 @@ impl RemoteHub {
                 "generation":row.generation,"capabilities":row.capabilities()?}));
             states.push(Value::Object(row.state_v2()?));
         }
-        let capabilities = if self.relay.is_some() { vec![BROKER_CAPABILITY] } else { Vec::new() };
-        live.emit("welcome", json!({
-            "protocol_minor":0,"server_time":now,"heartbeat_seconds":v2::HEARTBEAT_SECONDS,
-            "silence_seconds":v2::OFFLINE_AFTER_SECONDS,"admin_origin":self.public_url,
-            "capabilities":capabilities,"surfaces":announced,
-        }))?;
+        let capabilities = if self.relay.is_some() {
+            vec![BROKER_CAPABILITY]
+        } else {
+            Vec::new()
+        };
+        live.emit(
+            "welcome",
+            json!({
+                "protocol_minor":0,"server_time":now,"heartbeat_seconds":v2::HEARTBEAT_SECONDS,
+                "silence_seconds":v2::OFFLINE_AFTER_SECONDS,"admin_origin":self.public_url,
+                "capabilities":capabilities,"surfaces":announced,
+            }),
+        )?;
         live.emit("snapshot", json!({"surfaces":states}))?;
         let link = Arc::clone(&live.link);
         for binding in live.bindings.values_mut() {
@@ -484,13 +702,25 @@ impl RemoteHub {
     pub fn claim(&self, workspace: &str, code: &str, now: i64) -> Result<RemoteRow, StoreError> {
         let mut registry = self.lock()?;
         let (code, pending) = current_pending(&registry, code, Some(workspace), now)
-            .map(|(code, pending)| (code, pending.clone())).ok_or_else(invalid_code)?;
-        let mut live = registry.links.remove(&pending.link).ok_or_else(invalid_code)?;
-        let result = self.enrol(&mut registry, &mut live, &[pending.output], EnrolmentRoute::Claim(workspace), now);
+            .map(|(code, pending)| (code, pending.clone()))
+            .ok_or_else(invalid_code)?;
+        let mut live = registry
+            .links
+            .remove(&pending.link)
+            .ok_or_else(invalid_code)?;
+        let result = self.enrol(
+            &mut registry,
+            &mut live,
+            &[pending.output],
+            EnrolmentRoute::Claim(workspace),
+            now,
+        );
         let result = match result {
             Ok(Some(mut screens)) => {
                 registry.pending.remove(&code);
-                self.publish(&mut live, now).and_then(|()| screens.pop().ok_or_else(invalid_code))
+                self.release_code(&code);
+                self.publish(&mut live, now)
+                    .and_then(|()| screens.pop().ok_or_else(invalid_code))
             }
             Ok(None) => Err(invalid_code()),
             Err(error) => Err(error),
@@ -501,8 +731,14 @@ impl RemoteHub {
 
     pub fn check(&self, link: &Link) -> bool {
         self.lock().is_ok_and(|registry| {
-            registry.links.get(&link.id).is_some_and(|live| live.active(Instant::now())
-                && (!live.bindings.is_empty() || registry.pending.values().any(|pending| pending.link == link.id)))
+            registry.links.get(&link.id).is_some_and(|live| {
+                live.active(Instant::now())
+                    && (!live.bindings.is_empty()
+                        || registry
+                            .pending
+                            .values()
+                            .any(|pending| pending.link == link.id))
+            })
         })
     }
 
@@ -514,7 +750,10 @@ impl RemoteHub {
 
     pub fn online(&self, id: &str) -> bool {
         self.lock().is_ok_and(|registry| {
-            registry.by_surface.get(id).and_then(|id| registry.links.get(id))
+            registry
+                .by_surface
+                .get(id)
+                .and_then(|id| registry.links.get(id))
                 .is_some_and(|live| live.active(Instant::now()))
         })
     }
@@ -527,19 +766,31 @@ impl RemoteHub {
         result
     }
 
-    fn heartbeat_locked(&self, registry: &mut Registry, live: &mut Live, now: i64) -> Result<(), StoreError> {
+    fn heartbeat_locked(
+        &self,
+        registry: &mut Registry,
+        live: &mut Live,
+        now: i64,
+    ) -> Result<(), StoreError> {
         live.seen = Instant::now();
         for binding in live.bindings.values_mut() {
             let row = &mut binding.row;
-            if row.last_seen.is_none_or(|last| now.saturating_sub(last) >= store::LAST_SEEN_WRITE_SECONDS)
-                && self.store.touch(&row.workspace_id, &row.id, row.generation, now)?
+            if row
+                .last_seen
+                .is_none_or(|last| now.saturating_sub(last) >= store::LAST_SEEN_WRITE_SECONDS)
+                && self
+                    .store
+                    .touch(&row.workspace_id, &row.id, row.generation, now)?
             {
                 row.last_seen = Some(now);
             }
         }
-        let expired: Vec<_> = registry.pending.iter().filter(|(_, pending)| {
-            pending.link == live.link.id && pending.expires_at <= now
-        }).map(|(code, pending)| (code.clone(), pending.output.clone())).collect();
+        let expired: Vec<_> = registry
+            .pending
+            .iter()
+            .filter(|(_, pending)| pending.link == live.link.id && pending.expires_at <= now)
+            .map(|(code, pending)| (code.clone(), pending.output.clone()))
+            .collect();
         for (code, output) in expired {
             registry.pending.remove(&code);
             self.open_request(registry, live, output, now, false)?;
@@ -559,11 +810,20 @@ impl RemoteHub {
                 self.open_request(registry, live, output, now, true)?;
             }
         }
-        let ack = if live.version() == Version::Two { json!({"server_time":now}) } else { json!({}) };
+        let ack = if live.version() == Version::Two {
+            json!({"server_time":now})
+        } else {
+            json!({})
+        };
         live.emit("heartbeat_ack", ack)
     }
 
-    pub fn handle_v1(&self, link: &Link, message: protocol::AgentMessage, now: i64) -> Result<(), StoreError> {
+    pub fn handle_v1(
+        &self,
+        link: &Link,
+        message: protocol::AgentMessage,
+        now: i64,
+    ) -> Result<(), StoreError> {
         match message {
             protocol::AgentMessage::Heartbeat => self.heartbeat(link, now),
             protocol::AgentMessage::Hello(_) => Err(StoreError::new("invalid_message", 400)),
@@ -571,7 +831,13 @@ impl RemoteHub {
                 let mut registry = self.lock()?;
                 let live = registry.links.get_mut(&link.id).ok_or_else(stale)?;
                 if let Some(binding) = live.bindings.get(&ack.output) {
-                    self.store.record_v1_ack(&binding.row, live.client_instance(), Some(binding.pushed), &ack, now)?;
+                    self.store.record_v1_ack(
+                        &binding.row,
+                        live.client_instance(),
+                        Some(binding.pushed),
+                        &ack,
+                        now,
+                    )?;
                     live.seen = Instant::now();
                 }
                 Ok(())
@@ -579,7 +845,12 @@ impl RemoteHub {
         }
     }
 
-    pub fn handle_v2(&self, link: &Link, message: v2::ClientMessage, now: i64) -> Result<(), StoreError> {
+    pub fn handle_v2(
+        &self,
+        link: &Link,
+        message: v2::ClientMessage,
+        now: i64,
+    ) -> Result<(), StoreError> {
         match message {
             v2::ClientMessage::Heartbeat => self.heartbeat(link, now),
             v2::ClientMessage::Release => {
@@ -592,28 +863,43 @@ impl RemoteHub {
                 let mut registry = self.lock()?;
                 let live = registry.links.get_mut(&link.id).ok_or_else(stale)?;
                 let binding = live.bindings.get(&ack.output).ok_or_else(stale)?;
-                self.store.record_v2_ack(&binding.row, Some(binding.pushed), &ack, now)?;
+                self.store
+                    .record_v2_ack(&binding.row, Some(binding.pushed), &ack, now)?;
                 live.seen = Instant::now();
                 Ok(())
             }
-            v2::ClientMessage::CommandReceived(identity) => self.receive_command(link, identity, None, now),
+            v2::ClientMessage::CommandReceived(identity) => {
+                self.receive_command(link, identity, None, now)
+            }
             v2::ClientMessage::CommandResult(result) => {
-                let proof = CommandResult { status: result.status.as_str(), error: result.error.as_deref().unwrap_or_default() };
+                let proof = CommandResult {
+                    status: result.status.as_str(),
+                    error: result.error.as_deref().unwrap_or_default(),
+                };
                 self.receive_command(link, result.identity, Some(proof), now)
             }
         }
     }
 
     fn receive_command(
-        &self, link: &Link, identity: v2::CommandIdentity, result: Option<CommandResult<'_>>, now: i64,
+        &self,
+        link: &Link,
+        identity: v2::CommandIdentity,
+        result: Option<CommandResult<'_>>,
+        now: i64,
     ) -> Result<(), StoreError> {
         let mut registry = self.lock()?;
         let live = registry.links.get_mut(&link.id).ok_or_else(stale)?;
         let binding = live.bindings.get(&identity.output).ok_or_else(stale)?;
         let receipt = CommandReceipt {
-            output: &identity.output, generation: identity.generation, command_id: &identity.command_id, result,
+            output: &identity.output,
+            generation: identity.generation,
+            command_id: &identity.command_id,
+            result,
         };
-        let grant = self.store.receive_v2_command(&binding.row, live.client_instance(), receipt, now)?;
+        let grant =
+            self.store
+                .receive_v2_command(&binding.row, live.client_instance(), receipt, now)?;
         live.seen = Instant::now();
         if let Some(grant) = grant {
             live.emit("execute_grant", grant)?;
@@ -626,7 +912,11 @@ impl RemoteHub {
         let relay = self.relay.as_ref().ok_or_else(invalid)?;
         let value = v2::parse_frame(raw)?;
         let mut registry = self.lock()?;
-        let live = registry.links.get_mut(&link.id).filter(|live| live.active(Instant::now())).ok_or_else(invalid)?;
+        let live = registry
+            .links
+            .get_mut(&link.id)
+            .filter(|live| live.active(Instant::now()))
+            .ok_or_else(invalid)?;
         let provider = live.relay_key.ok_or_else(invalid)?;
         live.seen = Instant::now();
         let link: Arc<dyn RelayLink> = live.link.clone();
@@ -635,17 +925,29 @@ impl RemoteHub {
             Some("relay.resources") => {
                 crate::relay::protocol::validate_frame(&value).map_err(|_| invalid())?;
                 let resources = value.get("resources").ok_or_else(invalid)?;
-                if !relay.announce(provider, resources, now).map_err(|error| StoreError::new(error.code, error.status))? {
+                if !relay
+                    .announce(provider, resources, now)
+                    .map_err(|error| StoreError::new(error.code, error.status))?
+                {
                     return Err(invalid());
                 }
             }
-            Some("relay.response" | "relay.data" | "relay.error" | "relay.cancel") => relay.broker.receive(&link, &value),
+            Some("relay.response" | "relay.data" | "relay.error" | "relay.cancel") => {
+                relay.broker.receive(&link, &value)
+            }
             _ => return Err(invalid()),
         }
         Ok(())
     }
 
-    pub fn command(&self, workspace: &str, id: &str, action: &str, value: &str, now: i64) -> Result<Value, StoreError> {
+    pub fn command(
+        &self,
+        workspace: &str,
+        id: &str,
+        action: &str,
+        value: &str,
+        now: i64,
+    ) -> Result<Value, StoreError> {
         let mut registry = self.lock()?;
         if matches!(action, "refresh" | "reload_content") {
             let row = self.store.row(workspace, id)?;
@@ -661,30 +963,62 @@ impl RemoteHub {
     }
 
     fn refresh(
-        &self, registry: &Registry, row: &RemoteRow, action: &str, value: &str, now: i64,
+        &self,
+        registry: &Registry,
+        row: &RemoteRow,
+        action: &str,
+        value: &str,
+        now: i64,
     ) -> Result<Value, StoreError> {
-        let live = registry.by_surface.get(&row.id).and_then(|id| registry.links.get(id))
-            .filter(|live| live.active(Instant::now()) && live.bindings.get(&row.output).is_some_and(|binding| {
-                binding.row.id == row.id && binding.row.generation == row.generation
-            }));
+        let live = registry
+            .by_surface
+            .get(&row.id)
+            .and_then(|id| registry.links.get(id))
+            .filter(|live| {
+                live.active(Instant::now())
+                    && live.bindings.get(&row.output).is_some_and(|binding| {
+                        binding.row.id == row.id && binding.row.generation == row.generation
+                    })
+            });
         if row.protocol_major == Some(2) {
             let current = live.map(|live| V2Lease {
-                output: &row.output, generation: row.generation, instance: live.client_instance(),
+                output: &row.output,
+                generation: row.generation,
+                instance: live.client_instance(),
             });
-            let (command, created) = self.store.create_v2_command(&row.workspace_id, &row.id, V2CommandRequest {
-                action, value: Some(value), command_id: None, expected_revision: None, live: current,
-            }, now)?;
+            let (command, created) = self.store.create_v2_command(
+                &row.workspace_id,
+                &row.id,
+                V2CommandRequest {
+                    action,
+                    value: Some(value),
+                    command_id: None,
+                    expected_revision: None,
+                    live: current,
+                },
+                now,
+            )?;
             if created && let Some(live) = live {
                 let _ = live.emit("command", command.message(&row.output));
             }
-            return serde_json::to_value(command).map_err(|_| StoreError::new("invalid_message", 400));
+            return serde_json::to_value(command)
+                .map_err(|_| StoreError::new("invalid_message", 400));
         }
         if row.power != "on" {
             return Err(StoreError::new("display_off", 409));
         }
         let live = live.ok_or_else(|| StoreError::new("display_offline", 409))?;
-        let command = self.store.refresh_v1(&row.workspace_id, &row.id, row.generation, live.client_instance(), now)?;
-        let _ = live.emit("command", json!({"output":row.output,"command_id":command,"action":"refresh"}));
+        let command = self.store.refresh_v1(
+            &row.workspace_id,
+            &row.id,
+            row.generation,
+            live.client_instance(),
+            now,
+        )?;
+        let _ = live.emit(
+            "command",
+            json!({"output":row.output,"command_id":command,"action":"refresh"}),
+        );
         Ok(json!({"status":"sent"}))
     }
 
@@ -695,21 +1029,32 @@ impl RemoteHub {
     }
 
     fn push(registry: &mut Registry, row: &RemoteRow) -> Result<bool, StoreError> {
-        let Some(live) = registry.by_surface.get(&row.id).and_then(|id| registry.links.get_mut(id)) else {
+        let Some(live) = registry
+            .by_surface
+            .get(&row.id)
+            .and_then(|id| registry.links.get_mut(id))
+        else {
             return Ok(false);
         };
         let version = live.version();
         if !live.active(Instant::now()) {
             return Ok(false);
         }
-        let Some(binding) = live.bindings.get_mut(&row.output).filter(|binding| binding.row.generation == row.generation) else {
+        let Some(binding) = live
+            .bindings
+            .get_mut(&row.output)
+            .filter(|binding| binding.row.generation == row.generation)
+        else {
             return Ok(false);
         };
         let state = match version {
             Version::One => row.state_v1(),
             Version::Two => row.state_v2()?,
         };
-        let sent = live.link.send_frame(version, "state", Value::Object(state)).is_ok();
+        let sent = live
+            .link
+            .send_frame(version, "state", Value::Object(state))
+            .is_ok();
         if sent {
             binding.pushed = row.revision;
             binding.row = row.clone();
@@ -734,9 +1079,17 @@ impl RemoteHub {
         if let Some(relay) = &self.relay {
             relay.broker.invalidate(workspace, None, Some(id));
         }
-        let Some(link_id) = registry.by_surface.get(id).copied() else { return };
-        let Some(live) = registry.links.get_mut(&link_id) else { return };
-        if !live.bindings.get(output).is_some_and(|binding| binding.row.workspace_id == workspace && binding.row.id == id) {
+        let Some(link_id) = registry.by_surface.get(id).copied() else {
+            return;
+        };
+        let Some(live) = registry.links.get_mut(&link_id) else {
+            return;
+        };
+        if !live
+            .bindings
+            .get(output)
+            .is_some_and(|binding| binding.row.workspace_id == workspace && binding.row.id == id)
+        {
             return;
         }
         registry.by_surface.remove(id);
@@ -763,17 +1116,31 @@ fn stale() -> StoreError {
     StoreError::new("stale_generation", 409)
 }
 
-fn current_pending<'a>(registry: &'a Registry, code: &str, workspace: Option<&str>, now: i64) -> Option<(String, &'a Pending)> {
+fn current_pending<'a>(
+    registry: &'a Registry,
+    code: &str,
+    workspace: Option<&str>,
+    now: i64,
+) -> Option<(String, &'a Pending)> {
     let code = protocol::normalize_code(code);
-    let pending = registry.pending.get(&code).filter(|pending| pending.expires_at > now)?;
+    let pending = registry
+        .pending
+        .get(&code)
+        .filter(|pending| pending.expires_at > now)?;
     let live = registry.links.get(&pending.link)?;
-    if !live.active(Instant::now()) || workspace.is_some_and(|workspace| live.workspace().is_some_and(|bound| bound != workspace)) {
+    if !live.active(Instant::now())
+        || workspace
+            .is_some_and(|workspace| live.workspace().is_some_and(|bound| bound != workspace))
+    {
         return None;
     }
     Some((code, pending))
 }
 
 fn epoch_seconds() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).ok()
-        .and_then(|duration| i64::try_from(duration.as_secs()).ok()).unwrap_or_default()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_secs()).ok())
+        .unwrap_or_default()
 }

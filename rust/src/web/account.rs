@@ -18,6 +18,7 @@ use crate::auth::account_ui::{
 };
 use crate::auth::manage::{ManageAuth, PasswordChange, TotpEnable};
 use crate::auth::ui::qr_data_uri;
+use crate::controller::displays::snapshot_text;
 use crate::storage::account_commands::DeletionResult;
 use crate::storage::accounts::Account;
 
@@ -265,8 +266,11 @@ async fn submit(
         Outcome::Deleted(deleted) => {
             if let Some(workspace) = &deleted.workspace_id {
                 for display in &deleted.displays {
-                    if display.get("transport").and_then(Value::as_str) == Some("remote")
-                        && let (Some(id), Some(output)) = (display.get("id").and_then(Value::as_str), display.get("display_id").and_then(Value::as_str))
+                    if snapshot_text(display, "transport") == Some("remote")
+                        && let (Some(id), Some(output)) = (
+                            snapshot_text(display, "id"),
+                            snapshot_text(display, "display_id"),
+                        )
                     {
                         app.remote.account_display_removed(workspace, id, output);
                     }

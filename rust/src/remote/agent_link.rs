@@ -381,10 +381,7 @@ impl AgentLink {
         }
     }
 
-    async fn run_legacy(
-        &mut self,
-        stop: &mut watch::Receiver<bool>,
-    ) -> Result<bool, LinkError> {
+    async fn run_legacy(&mut self, stop: &mut watch::Receiver<bool>) -> Result<bool, LinkError> {
         self.backend.set_admin_origin(None)?;
         let heartbeat = v1::encode("heartbeat", v1::Fields::new())?;
         let Some(socket) =
@@ -423,10 +420,7 @@ impl AgentLink {
         result.map(|outcome| outcome.useful)
     }
 
-    async fn run_current(
-        &mut self,
-        stop: &mut watch::Receiver<bool>,
-    ) -> Result<bool, LinkError> {
+    async fn run_current(&mut self, stop: &mut watch::Receiver<bool>) -> Result<bool, LinkError> {
         let backend = self.backend.as_ref();
         let pending = PendingCommands::new(backend);
         let heartbeat = v2::encode("heartbeat", v2::Fields::new())?;
@@ -484,9 +478,15 @@ impl AgentLink {
             CloseReason::Normal
         };
         socket
-            .finish(reason, (stopping(stop) && result.is_ok()).then_some(release))
+            .finish(
+                reason,
+                (stopping(stop) && result.is_ok()).then_some(release),
+            )
             .await;
-        let Outcome { useful, downgrade_at } = result?;
+        let Outcome {
+            useful,
+            downgrade_at,
+        } = result?;
         if let Some(refused_at) = downgrade_at {
             self.fallback_until = Some(refused_at + FALLBACK);
         }
@@ -769,8 +769,7 @@ fn success_url(origin: &str, advertised: &str) -> Option<String> {
 
 fn admin_origin(value: &str) -> Result<&str, LinkError> {
     let (_, authority) = value.split_once("://").ok_or(LinkError::Protocol)?;
-    if !value.bytes().all(|byte| (33..=126).contains(&byte))
-        || authority.contains(['/', '?', '#'])
+    if !value.bytes().all(|byte| (33..=126).contains(&byte)) || authority.contains(['/', '?', '#'])
     {
         return Err(LinkError::Protocol);
     }
@@ -1159,4 +1158,283 @@ fn command_fields(identity: &v2::CommandIdentity) -> Result<v2::Fields, LinkErro
         "generation": identity.generation,
         "command_id": identity.command_id,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OUTPUT: &str = "HDMI-1";
+    const SURFACE: &str = "a39fa495-7eca-413e-9329-a04a84be60f8";
+    const COMMAND: &str = "28566674-6003-495a-b132-a0204b766fa2";
+
+    #[derive(Default)]
+    struct FakeBackend {
+        recorded: Mutex<BTreeSet<String>>,
+        executed: Mutex<Vec<String>>,
+    }
+
+    impl AgentBackend for FakeBackend {
+        fn snapshot(&self) -> AgentSnapshot {
+            AgentSnapshot {
+                outputs: vec![AgentOutput {
+                    output: OUTPUT.into(),
+                    revision: 0,
+                }],
+                screen_tokens: BTreeMap::from([(OUTPUT.into(), "fixture-screen-token".into())]),
+            }
+        }
+
+        fn link_seen(&self, _: std::time::Instant) {}
+
+        fn health_check(&self, _: &str) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn set_admin_origin(&self, _: Option<&str>) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn show_pairing_code(
+            &self,
+            _: &str,
+            _: &str,
+            _: f64,
+            _: Option<f64>,
+        ) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn enrol(&self, _: &str, _: &str, _: &str) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn revoke(&self, _: &str) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn apply_legacy_state(
+            &self,
+            _: &str,
+            _: i64,
+            _: &str,
+            _: &str,
+        ) -> Result<Option<&'static str>, BackendError> {
+            unreachable!("legacy state in the v2 fixture")
+        }
+
+        fn refresh_legacy(&self, _: &str) -> Result<LegacyRefreshResult, BackendError> {
+            unreachable!("legacy refresh in the v2 fixture")
+        }
+
+        fn apply_state(
+            &self,
+            binding: &BoundOutput,
+            update: &RemoteStateUpdate,
+        ) -> Result<RemoteStateResult, BackendError> {
+            Ok(match update.authorized_power(binding, 0, "", "on") {
+                Ok(_) => RemoteStateResult::Applied,
+                Err(error) => RemoteStateResult::Failed(error),
+            })
+        }
+
+        fn clear_pending_commands(&self) {
+            self.recorded.lock().unwrap().clear();
+        }
+
+        fn record_command(
+            &self,
+            binding: &BoundOutput,
+            command: &RemoteCommand,
+            _: f64,
+        ) -> Result<bool, BackendError> {
+            assert_eq!(binding.surface_id, SURFACE);
+            Ok(self
+                .recorded
+                .lock()
+                .unwrap()
+                .insert(command.identity.command_id.clone()))
+        }
+
+        fn execute_grant(
+            &self,
+            binding: &BoundOutput,
+            identity: &v2::CommandIdentity,
+            _: f64,
+        ) -> Result<Option<RemoteCommandResult>, BackendError> {
+            assert_eq!(binding.surface_id, SURFACE);
+            if !self.recorded.lock().unwrap().remove(&identity.command_id) {
+                return Ok(None);
+            }
+            self.executed
+                .lock()
+                .unwrap()
+                .push(identity.command_id.clone());
+            Ok(Some(RemoteCommandResult::Applied))
+        }
+    }
+
+    fn frame(kind: &str, payload: Value) -> String {
+        v2::encode(kind, fields(payload).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn v2_commands_use_the_welcome_identity_and_wait_for_state_ack() {
+        let backend = FakeBackend::default();
+        let (_stop_signal, stop) = watch::channel(false);
+        let mut token_refused = false;
+        let mut session = CurrentSession {
+            backend: &backend,
+            origin: "https://controller.example.test:8443",
+            provider: None,
+            stop,
+            token_refused: &mut token_refused,
+            relay: None,
+            advertised: BTreeSet::from([OUTPUT.into()]),
+            bindings: BTreeMap::new(),
+            synced: BTreeSet::new(),
+            server_anchor: None,
+        };
+        let (outbound, mut frames) = socket::test_outbound();
+        let now = Instant::now();
+        let hello = frame(
+            "welcome",
+            json!({
+                "protocol_minor": 0,
+                "server_time": 1000,
+                "heartbeat_seconds": 20,
+                "silence_seconds": 45,
+                "admin_origin": "https://admin.example.test",
+                "surfaces": [{
+                    "output": OUTPUT,
+                    "generation": 3,
+                    "surface_id": SURFACE,
+                    "capabilities": ["content.navigate", "content.reload"],
+                }],
+            }),
+        );
+        let command = |generation| {
+            frame(
+                "command",
+                json!({
+                    "output": OUTPUT,
+                    "generation": generation,
+                    "command_id": COMMAND,
+                    "surface_id": "8454f7bd-6a45-4f4f-b37a-7fd0975d3d4d",
+                    "action": "reload_content",
+                    "target_revision": 1,
+                    "expires_at": 1020,
+                }),
+            )
+        };
+        let grant = frame(
+            "execute_grant",
+            json!({
+                "output": OUTPUT,
+                "generation": 3,
+                "command_id": COMMAND,
+            }),
+        );
+
+        session.handle(&hello, now, &outbound).unwrap();
+        session.handle(&command(3), now, &outbound).unwrap();
+        assert!(frames.try_recv().is_err());
+
+        let state = frame(
+            "state",
+            json!({
+                "output": OUTPUT,
+                "generation": 3,
+                "revision": 1,
+                "content": {"kind": "web_url", "url": "https://screen.example.test"},
+            }),
+        );
+        session.handle(&state, now, &outbound).unwrap();
+        assert!(matches!(
+            v2::decode_client(&frames.try_recv().unwrap()).unwrap(),
+            v2::ClientMessage::StateAck(ack) if ack.status == v2::AckStatus::Applied
+        ));
+
+        session.handle(&command(2), now, &outbound).unwrap();
+        session.handle(&grant, now, &outbound).unwrap();
+        assert!(frames.try_recv().is_err());
+        assert!(backend.executed.lock().unwrap().is_empty());
+
+        session.handle(&command(3), now, &outbound).unwrap();
+        assert!(matches!(
+            v2::decode_client(&frames.try_recv().unwrap()).unwrap(),
+            v2::ClientMessage::CommandReceived(receipt) if receipt.command_id == COMMAND
+        ));
+        session.handle(&grant, now, &outbound).unwrap();
+        assert!(matches!(
+            v2::decode_client(&frames.try_recv().unwrap()).unwrap(),
+            v2::ClientMessage::CommandResult(result) if result.status == v2::CommandStatus::Applied
+        ));
+        session.handle(&grant, now, &outbound).unwrap();
+        assert!(frames.try_recv().is_err());
+        assert_eq!(*backend.executed.lock().unwrap(), [COMMAND.to_owned()]);
+    }
+
+    #[test]
+    fn fallback_requires_the_legacy_upgrade_status_or_a_valid_v2_refusal() {
+        assert!(permits_fallback(ConnectError::HttpStatus(404)));
+        assert!(!permits_fallback(ConnectError::HttpStatus(426)));
+        assert!(!permits_fallback(ConnectError::Tls));
+
+        let backend = FakeBackend::default();
+        let (_stop_signal, stop) = watch::channel(false);
+        let mut token_refused = false;
+        let mut session = CurrentSession {
+            backend: &backend,
+            origin: "https://controller.example.test",
+            provider: None,
+            stop,
+            token_refused: &mut token_refused,
+            relay: None,
+            advertised: BTreeSet::new(),
+            bindings: BTreeMap::new(),
+            synced: BTreeSet::new(),
+            server_anchor: None,
+        };
+        let (outbound, _frames) = socket::test_outbound();
+        let now = Instant::now();
+        assert!(matches!(
+            session.handle(
+                r#"{"type":"error","protocol_version":3,"code":"unsupported_version"}"#,
+                now,
+                &outbound
+            ),
+            Err(LinkError::Protocol)
+        ));
+        let refusal = frame("error", json!({"code": "unsupported_version"}));
+        assert!(matches!(
+            session.handle(&refusal, now, &outbound),
+            Ok(Step::Downgrade)
+        ));
+    }
+
+    #[test]
+    fn pairing_uses_the_admin_origin_for_the_code_and_the_configured_origin_for_success() {
+        let origin = "https://controller.example.test:8443";
+        assert_eq!(
+            admin_origin("https://admin.example.test").unwrap(),
+            "https://admin.example.test"
+        );
+        assert!(admin_origin("https://admin.example.test/login").is_err());
+        assert_eq!(
+            success_url(
+                origin,
+                "https://admin.example.test/pairing/success/fake_ticket"
+            )
+            .as_deref(),
+            Some("https://controller.example.test:8443/pairing/success/fake_ticket")
+        );
+        assert_eq!(
+            success_url(
+                origin,
+                "https://admin.example.test/pairing/success/fake?next=1"
+            ),
+            None
+        );
+    }
 }

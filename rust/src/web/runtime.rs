@@ -22,13 +22,13 @@ use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
-use crate::remote::{hub::RemoteHub, store::RemoteStore};
 use crate::relay::{
     self,
     front::{RelayFront, validate_relay_domain},
     policy::control_ports,
     service::RelayService,
 };
+use crate::remote::{hub::RemoteHub, store::RemoteStore};
 use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
@@ -322,15 +322,29 @@ impl Settings {
                 self.client_ip_header.clone(),
             )))
         };
-        let remote_origin = if self.public_url.is_empty() { local_url.clone() } else { self.public_url.clone() };
+        let remote_origin = if self.public_url.is_empty() {
+            local_url.clone()
+        } else {
+            self.public_url.clone()
+        };
         let remote = Arc::new(RemoteHub::new(
             RemoteStore::new(path.clone(), remote_origin.clone(), self.entitlements),
-            remote_origin, relay.as_ref().map(|front| Arc::clone(&front.service)),
+            remote_origin,
+            relay.as_ref().map(|front| Arc::clone(&front.service)),
         ));
-        let reader = self.reader.map(|settings| {
-            settings.create(path, secrets.session_key(), &local_url, &local_addresses,
-                self.entitlements, Arc::clone(&remote))
-        }).transpose()?;
+        let reader = self
+            .reader
+            .map(|settings| {
+                settings.create(
+                    path,
+                    secrets.session_key(),
+                    &local_url,
+                    &local_addresses,
+                    self.entitlements,
+                    Arc::clone(&remote),
+                )
+            })
+            .transpose()?;
         Ok(App {
             directory: self.directory,
             accounts,

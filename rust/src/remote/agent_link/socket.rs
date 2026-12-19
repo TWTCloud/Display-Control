@@ -227,6 +227,13 @@ pub(super) async fn stopped(stop: &mut watch::Receiver<bool>) {
     let _ = stop.wait_for(|stopping| *stopping).await;
 }
 
+#[cfg(test)]
+pub(super) fn test_outbound() -> (Outbound, mpsc::Receiver<String>) {
+    let (frames, queued) = mpsc::channel(MAX_QUEUED_FRAMES);
+    let (close, _) = watch::channel(None);
+    (Outbound { frames, close }, queued)
+}
+
 async fn write_frames(
     mut sink: SplitSink<RemoteSocket, Message>,
     mut queued: mpsc::Receiver<String>,

@@ -27,7 +27,7 @@ use super::protocol::{
 
 pub const LAST_SEEN_WRITE_SECONDS: i64 = 5;
 const REFRESH_RECEIPT_SECONDS: i64 = 90;
-const MAX_ENROLMENT_TOKENS_PER_INSTANCE: usize = 1000;
+const MAX_ENROLMENT_TOKENS_PER_INSTANCE: i64 = 1000;
 const DOCKER_CAPABILITIES: [&str; 4] = [
     "content.navigate",
     "content.reload",
@@ -234,7 +234,11 @@ impl RemoteStore {
         Ok(connect(&self.database, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
     }
 
-    pub fn quota(&self, workspace: &str, now: i64) -> Result<Option<entitlements::Snapshot>, StoreError> {
+    pub fn quota(
+        &self,
+        workspace: &str,
+        now: i64,
+    ) -> Result<Option<entitlements::Snapshot>, StoreError> {
         if matches!(self.entitlements.mode, entitlements::Mode::AllowAll) {
             return Ok(None);
         }
@@ -263,7 +267,7 @@ impl RemoteStore {
                 "DELETE FROM enrolment_tokens WHERE expires_at<=? OR used_at IS NOT NULL",
                 [now],
             )?;
-            let count: usize = tx.query_row(
+            let count: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM enrolment_tokens WHERE workspace_id=?",
                 [workspace],
                 |row| row.get(0),
@@ -271,10 +275,9 @@ impl RemoteStore {
             if count >= MAX_ENROLMENT_TOKENS {
                 return Err(StoreError::new("too_many_enrolment_tokens", 429));
             }
-            let total: usize =
-                tx.query_row("SELECT COUNT(*) FROM enrolment_tokens", [], |row| {
-                    row.get(0)
-                })?;
+            let total: i64 = tx.query_row("SELECT COUNT(*) FROM enrolment_tokens", [], |row| {
+                row.get(0)
+            })?;
             if total >= MAX_ENROLMENT_TOKENS_PER_INSTANCE {
                 return Err(StoreError::new("enrolment_busy", 429));
             }
@@ -302,16 +305,16 @@ impl RemoteStore {
         &self,
         enrolment: Enrolment<'_>,
         now: i64,
-        prepare: impl FnMut(&Transaction<'_>, RemoteRow) -> Result<T, StoreError>,
+        mut prepare: impl FnMut(&Transaction<'_>, RemoteRow) -> Result<T, StoreError>,
     ) -> Result<Option<EnrolledBatch<T>>, StoreError> {
-        self.enrol_with_clock(enrolment, || now, prepare)
+        self.enrol_with_clock(enrolment, || now, |db, row, _| prepare(db, row))
     }
 
     pub fn enrol_with_clock<T>(
         &self,
         enrolment: Enrolment<'_>,
         mut clock: impl FnMut() -> i64,
-        mut prepare: impl FnMut(&Transaction<'_>, RemoteRow) -> Result<T, StoreError>,
+        mut prepare: impl FnMut(&Transaction<'_>, RemoteRow, i64) -> Result<T, StoreError>,
     ) -> Result<Option<EnrolledBatch<T>>, StoreError> {
         validate_outputs(enrolment.outputs)?;
         self.write(|tx| {
@@ -372,7 +375,7 @@ impl RemoteStore {
                 }
                 let (id, screen_token, ticket) =
                     create_output(tx, &workspace, &enrolment, output, now)?;
-                let prepared = prepare(tx, row_in(tx, &workspace, &id)?)?;
+                let prepared = prepare(tx, row_in(tx, &workspace, &id)?, now)?;
                 screens.push(EnrolledScreen {
                     id,
                     output: output.clone(),

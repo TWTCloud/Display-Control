@@ -3,10 +3,16 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::{ConnectInfo, Form, OriginalUri, State, WebSocketUpgrade, rejection::FormRejection, ws::rejection::WebSocketUpgradeRejection};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header, uri::Authority};
+use axum::extract::{
+    ConnectInfo, Form, State, WebSocketUpgrade, rejection::FormRejection,
+    ws::rejection::WebSocketUpgradeRejection,
+};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header, uri::Authority};
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router, routing::{get, post}};
+use axum::{
+    Json, Router,
+    routing::{get, post},
+};
 use serde::Deserialize;
 use serde_json::json;
 use url::Url;
@@ -49,8 +55,14 @@ pub(super) fn upgrade_agent(
     let ip = app.request_ip(peer, headers);
     let retry = app.limiter.retry_after(&ip, None);
     if retry > 0 {
-        let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(json!({"error":"too_many_attempts"}))).into_response();
-        response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(retry));
+        let mut response = (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error":"too_many_attempts"})),
+        )
+            .into_response();
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(retry));
         return response;
     }
     if version == Version::Two && app.reader.is_none() && !known_host(app, headers) {
@@ -59,21 +71,45 @@ pub(super) fn upgrade_agent(
     let Ok(upgrade) = upgrade else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let maximum = match version { Version::One => protocol::MAX_FRAME_BYTES, Version::Two => v2::MAX_FRAME_BYTES };
+    let maximum = match version {
+        Version::One => protocol::MAX_FRAME_BYTES,
+        Version::Two => v2::MAX_FRAME_BYTES,
+    };
     let hub = Arc::clone(&app.remote);
     let limiter = Arc::clone(&app.limiter);
-    upgrade.max_frame_size(maximum).max_message_size(maximum)
+    upgrade
+        .max_frame_size(maximum)
+        .max_message_size(maximum)
         .on_upgrade(move |socket| remote_socket::serve(socket, hub, limiter, ip, version))
 }
 
 fn known_host(app: &App, headers: &HeaderMap) -> bool {
-    let authority = headers.get(header::HOST).and_then(|host| host.to_str().ok())
+    let authority = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
         .and_then(|host| host.parse::<Authority>().ok());
-    let Some(authority) = authority else { return false };
-    let host = authority.host().trim_matches(['[', ']']).trim_end_matches('.');
-    [&app.public_url, &app.local_url].into_iter().filter_map(|origin| Url::parse(origin).ok())
-        .any(|url| url.host_str().is_some_and(|known| known.trim_matches(['[', ']']).trim_end_matches('.').eq_ignore_ascii_case(host)))
-        || app.local_addresses.iter().any(|address| address.to_string().eq_ignore_ascii_case(host))
+    let Some(authority) = authority else {
+        return false;
+    };
+    let host = authority
+        .host()
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.');
+    [&app.public_url, &app.local_url]
+        .into_iter()
+        .filter_map(|origin| Url::parse(origin).ok())
+        .any(|url| {
+            url.host_str().is_some_and(|known| {
+                known
+                    .trim_matches(['[', ']'])
+                    .trim_end_matches('.')
+                    .eq_ignore_ascii_case(host)
+            })
+        })
+        || app
+            .local_addresses
+            .iter()
+            .any(|address| address.to_string().eq_ignore_ascii_case(host))
 }
 
 #[derive(Default, Deserialize)]
@@ -100,17 +136,25 @@ async fn enrolment_token(
     let hub = Arc::clone(&app.remote);
     match blocking(move || Ok(hub.store.create_enrolment_token(&scope, epoch_seconds()))).await? {
         Ok(token) => view.html(&app, StatusCode::OK, |screen, _| {
-            render_remote_token(screen, &app.remote.public_url, &token, app.public_url.is_empty())
-                .map_err(WebError::internal)
+            render_remote_token(
+                screen,
+                &app.remote.public_url,
+                &token,
+                app.public_url.is_empty(),
+            )
+            .map_err(WebError::internal)
         }),
-        Err(error) => super::dashboard::remote_feedback_page(&app, view, workspace, String::new(), error).await,
+        Err(error) => {
+            super::dashboard::remote_feedback_page(&app, view, workspace, String::new(), error)
+                .await
+        }
     }
 }
 
 async fn claim(
     State(app): State<Arc<App>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    OriginalUri(uri): OriginalUri,
+    uri: Uri,
     headers: HeaderMap,
     form: Result<Form<AdminForm>, FormRejection>,
 ) -> Result<Response, WebError> {
@@ -137,20 +181,32 @@ async fn claim(
         let hub = Arc::clone(&app.remote);
         match blocking(move || Ok(hub.claim(&scope, &claim_code, now))).await? {
             Ok(row) => {
-                let text = view.text(format!("« {} » est appairé.", row.label), format!("“{}” is paired.", row.label));
-                return super::dashboard::redirect_with_feedback(&app, view, &format!("display:{}", row.id), text);
+                let text = view.text(
+                    format!("« {} » est appairé.", row.label),
+                    format!("“{}” is paired.", row.label),
+                );
+                return super::dashboard::redirect_with_feedback(
+                    &app,
+                    view,
+                    &format!("display:{}", row.id),
+                    text,
+                );
             }
             Err(error) => error,
         }
     } else if let Some(pending) = app.remote.claimable(&workspace, &code, now) {
         return view.html(&app, StatusCode::OK, |screen, session| {
-            render_remote_confirm(screen, session.csrf()?, &code, &pending, now).map_err(WebError::internal)
+            render_remote_confirm(screen, session.csrf()?, &code, &pending, now)
+                .map_err(WebError::internal)
         });
     } else {
         StoreError::new("invalid_enrolment_code", 403)
     };
     if matches!(error.status, 403 | 429)
-        && !matches!(error.code, "screen_limit_reached" | "subscription_lapsed" | "entitlements_unavailable")
+        && !matches!(
+            error.code,
+            "screen_limit_reached" | "subscription_lapsed" | "entitlements_unavailable"
+        )
     {
         app.limiter.record_failure(&ip, None);
     }

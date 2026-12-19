@@ -182,7 +182,12 @@ impl<'a> CardView<'a> {
                 } else {
                     ("", locale.text("Allumé", "On"))
                 };
-                (locale.text("Écran distant", "Remote display"), locale.text("distant", "remote"), class, state)
+                (
+                    locale.text("Écran distant", "Remote display"),
+                    locale.text("distant", "remote"),
+                    class,
+                    state,
+                )
             }
             Transport::Web => (
                 locale.text("Lecteur web expérimental", "Experimental web player"),
@@ -249,12 +254,20 @@ impl<'a> CardView<'a> {
             power_text,
             link,
             render_text,
-            refresh_text: card.remote.and_then(|remote| remote.refresh_status).map(|status| refresh_label(locale, status)),
+            refresh_text: card
+                .remote
+                .and_then(|remote| remote.refresh_status)
+                .map(|status| refresh_label(locale, status)),
             restore_pending,
             lan_actions,
-            navigate: lan_actions || card.web.is_some_and(|web| web.navigate) || card.remote.is_some_and(|remote| remote.navigate),
-            refresh: lan_actions || card.web.is_some_and(|web| web.refresh) || card.remote.is_some_and(|remote| remote.refresh),
-            refresh_disabled: card.web.is_some_and(|web| !web.online) || card.remote.is_some_and(|remote| !remote.online),
+            navigate: lan_actions
+                || card.web.is_some_and(|web| web.navigate)
+                || card.remote.is_some_and(|remote| remote.navigate),
+            refresh: lan_actions
+                || card.web.is_some_and(|web| web.refresh)
+                || card.remote.is_some_and(|remote| remote.refresh),
+            refresh_disabled: card.web.is_some_and(|web| !web.online)
+                || card.remote.is_some_and(|remote| !remote.online),
             power: lan_actions || card.remote.is_some_and(|remote| remote.power),
             revoke,
             action_id,
@@ -270,12 +283,21 @@ impl<'a> CardView<'a> {
 
 fn refresh_label(locale: Locale, status: &str) -> &'static str {
     match status {
-        "applied" => locale.text("Rafraîchissement confirmé par l’agent. Le contenu de la page reste non vérifié.", "The agent confirmed the refresh. Page content remains unverified."),
+        "applied" => locale.text(
+            "Rafraîchissement confirmé par l’agent. Le contenu de la page reste non vérifié.",
+            "The agent confirmed the refresh. Page content remains unverified.",
+        ),
         "failed" => locale.text("Rafraîchissement échoué.", "Refresh failed."),
         "pending" => locale.text("Rafraîchissement en attente.", "Refresh pending."),
-        "received" => locale.text("Rafraîchissement autorisé. Résultat en attente.", "Refresh authorized. Waiting for the result."),
+        "received" => locale.text(
+            "Rafraîchissement autorisé. Résultat en attente.",
+            "Refresh authorized. Waiting for the result.",
+        ),
         "expired" => locale.text("Rafraîchissement expiré.", "Refresh expired."),
-        _ => locale.text("Résultat du rafraîchissement inconnu.", "Refresh result unknown."),
+        _ => locale.text(
+            "Résultat du rafraîchissement inconnu.",
+            "Refresh result unknown.",
+        ),
     }
 }
 
