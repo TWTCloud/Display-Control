@@ -1,0 +1,30 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% import "components/forms.html" as remote_forms %}
+{% import "controller/feedback.html" as remote_notices %}
+
+{% let remote_locale = page.screen.locale %}
+<section id="remote" class="pair-layout pair-section" aria-labelledby="remote-title">
+<div class="instructions"><p class="eyebrow">{{ remote_locale.text("Écran hors réseau", "Off-network display") }}</p>
+<h2 class="section-title" id="remote-title">{{ remote_locale.text("Ajouter un écran distant", "Add a remote display") }}</h2>
+<p class="intro">{{ remote_locale.text("L’écran se connecte lui-même au contrôleur : aucun port n’est à ouvrir chez vous ni chez lui.", "The display connects to the controller itself, so there are no ports to open on either network.") }}</p>
+<ol class="steps">
+<li><div><strong>{{ remote_locale.text("Lancez l’agent sur la machine de l’écran", "Start the agent on the display’s computer") }}</strong>{{ remote_locale.text("Avec l’adresse du contrôleur ; sans jeton, un code s’affiche sur l’écran.", "Use the controller’s address. If you haven’t provided a token, a code appears on the display.") }}</div></li>
+<li><div><strong>{{ remote_locale.text("Saisissez le code affiché", "Enter the code on the display") }}</strong>{{ remote_locale.text("Vous pouvez aussi scanner le QR code de l’écran.", "You can also scan the display’s QR code.") }}</div></li>
+</ol></div>
+<div class="pair-card form-card"><h3 class="card-title">{{ remote_locale.text("Code de l’écran", "Display code") }}</h3>
+<p class="card-note">{{ remote_locale.text("Le code de huit caractères est affiché sur l’écran. Il expire après dix minutes.", "The eight-character code appears on the display. It expires after ten minutes.") }}</p>
+{{ remote_notices::notice(remote_feedback) }}
+{% if remote.limit_reached %}
+<p class="card-note"><strong>{{ remote_locale.text("Limite d’écrans atteinte :", "Display limit reached:") }}</strong> {{ remote_locale.text("seul le remplacement d’un écran sera accepté.", "you can only replace an existing display.") }}</p>
+{% endif %}
+{% if remote.prefilled %}
+<p class="notice" role="status">{{ remote_locale.text("Code récupéré depuis le QR code. Vérifiez-le avant de continuer.", "The code was read from the QR code. Check it before continuing.") }}</p>
+{% endif %}
+<form method="post" action="/remote/claim">{{ remote_forms::csrf(fields.csrf) }}
+<div><label for="claim-code">{{ remote_locale.text("Code de l’écran", "Display code") }}</label>
+<input id="claim-code" name="code" value="{{ remote.code }}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD EFGH" required></div>
+<button class="button button-primary" type="submit">{{ remote_locale.text("Continuer", "Continue") }} <span aria-hidden="true">→</span></button></form>
+<form method="post" action="/remote/tokens">{{ remote_forms::csrf(fields.csrf) }}
+<p class="card-note">{{ remote_locale.text("Sans écran à proximité : générez un jeton à usage unique pour l’agent.", "If the display is elsewhere, generate a one-time token for the agent.") }}</p>
+<button class="button" type="submit">{{ remote_locale.text("Générer un jeton d’enrôlement", "Generate an enrolment token") }}</button></form>
+</div></section>

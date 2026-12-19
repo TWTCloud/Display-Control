@@ -18,6 +18,7 @@ use crate::auth::account_ui::{
 };
 use crate::auth::manage::{ManageAuth, PasswordChange, TotpEnable};
 use crate::auth::ui::qr_data_uri;
+use crate::controller::displays::snapshot_text;
 use crate::storage::account_commands::DeletionResult;
 use crate::storage::accounts::Account;
 
@@ -263,6 +264,18 @@ async fn submit(
             return account_page(&app, view, account, status, Some(failure)).await;
         }
         Outcome::Deleted(deleted) => {
+            if let Some(workspace) = &deleted.workspace_id {
+                for display in &deleted.displays {
+                    if snapshot_text(display, "transport") == Some("remote")
+                        && let (Some(id), Some(output)) = (
+                            snapshot_text(display, "id"),
+                            snapshot_text(display, "display_id"),
+                        )
+                    {
+                        app.remote.account_display_removed(workspace, id, output);
+                    }
+                }
+            }
             let worker = Arc::clone(&app);
             tokio::spawn(async move {
                 worker

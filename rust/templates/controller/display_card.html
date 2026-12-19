@@ -19,6 +19,9 @@
 {% else if let Some(render_text) = view.render_text %}
 <p class="muted" role="status">{{ render_text }}</p>
 {% endif %}
+{% if let Some(refresh_text) = view.refresh_text %}
+<p class="muted" role="status">{{ refresh_text }}</p>
+{% endif %}
 <div class="display-current"><span>{{ locale.text("Page affichée", "Displayed page") }}</span>
 <strong>{% if view.display_url.is_empty() %}{{ locale.text("Page de confirmation", "Confirmation page") }}{% else %}{{ view.display_url }}{% endif %}</strong></div>
 {% if view.navigate %}
@@ -32,7 +35,7 @@
 <form method="post" action="/displays/{{ view.action_id }}/refresh">{{ forms::csrf(csrf) }}
 <button class="button" type="submit" aria-label="{{ locale.text("Rafraîchir", "Refresh") }} {{ view.card.label }}"{% if view.refresh_disabled %} disabled{% endif %}>{{ locale.text("Rafraîchir", "Refresh") }}</button></form>
 {% endif %}
-{% if view.lan_actions %}
+{% if view.power %}
 <form method="post" action="/displays/{{ view.action_id }}/power">{{ forms::csrf(csrf) }}
 <input type="hidden" name="value" value="{{ view.power_target }}">
 <button class="button" type="submit" aria-label="{{ view.power_button }} {{ view.card.label }}">{{ view.power_button }}</button></form>

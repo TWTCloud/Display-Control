@@ -15,11 +15,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::controller::dashboard_ui::{
-    DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus, Transport,
-    WebControls, render_dashboard, render_status,
+    DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus,
+    RemoteControls, Transport, WebControls, render_dashboard, render_status,
 };
 use crate::controller::displays::{DisplayError, PairInput};
 use crate::reader::hub::UserAction;
+use crate::remote::{
+    enrolment_ui::RemoteForm, protocol as remote_protocol, store::StoreError as RemoteError,
+};
 use crate::surfaces::SurfaceError;
 
 use super::access::{View, blocking, form_or_default};
@@ -122,6 +125,16 @@ async fn index(
         if let Some(prefill) = Prefill::from_query(&query) {
             view.session.insert("pair_prefill", json!(prefill));
         }
+        if let Some(code) = query
+            .get("claim")
+            .map(|code| remote_protocol::normalize_code(code))
+            && code.len() == remote_protocol::CODE_LENGTH
+            && code
+                .chars()
+                .all(|character| remote_protocol::CODE_ALPHABET.contains(character))
+        {
+            view.session.insert("claim_prefill", json!(code));
+        }
         return view.redirect(&app, StatusCode::SEE_OTHER, "/");
     }
     let Some(principal) = view.principal(&app).await? else {
@@ -133,6 +146,10 @@ async fn index(
         .take("pair_prefill")
         .and_then(|value| serde_json::from_value(value).ok());
     let prefilling = prefill.is_some();
+    let remote_code = view
+        .session
+        .take("claim_prefill")
+        .and_then(|value| serde_json::from_value::<String>(value).ok());
     dashboard(
         &app,
         view,
@@ -141,6 +158,8 @@ async fn index(
             notice,
             prefill: prefill.unwrap_or_default(),
             prefilling,
+            remote_prefilling: remote_code.is_some(),
+            remote_code: remote_code.unwrap_or_default(),
             ..PageState::default()
         },
     )
@@ -177,6 +196,8 @@ struct PageState {
     notice: Option<Notice>,
     prefill: Prefill,
     prefilling: bool,
+    remote_code: String,
+    remote_prefilling: bool,
     discovered_code: Option<(String, String)>,
     display_url: Option<(String, String)>,
     status: StatusCode,
@@ -191,7 +212,7 @@ async fn dashboard(
 ) -> Result<Response, WebError> {
     let worker = Arc::clone(app);
     let now = epoch_seconds();
-    let (rows, lan, relay) = blocking(move || {
+    let (rows, lan, relay, quota) = blocking(move || {
         let rows = worker
             .displays
             .store()
@@ -207,6 +228,7 @@ async fn dashboard(
             .map(|relay| relay.service.dashboard(&workspace, &rows))
             .transpose()
             .map_err(WebError::internal)?;
+        let quota = worker.remote.store.quota(&workspace, now);
         let mut observed_rows = Vec::with_capacity(rows.len());
         for row in rows {
             let observation = if row.transport == "web"
@@ -220,9 +242,22 @@ async fn dashboard(
             } else {
                 None
             };
-            observed_rows.push((row, observation));
+            let refresh_status = if row.transport == "remote" {
+                match worker
+                    .remote
+                    .store
+                    .last_refresh_at(&workspace, &row.id, now)
+                {
+                    Ok(result) => result.map(|refresh| refresh.status),
+                    Err(error) if error.code == "unknown_display" => continue,
+                    Err(error) => return Err(WebError::internal(error)),
+                }
+            } else {
+                None
+            };
+            observed_rows.push((row, observation, refresh_status));
         }
-        Ok((observed_rows, lan, relay))
+        Ok((observed_rows, lan, relay, quota))
     })
     .await?;
     let discovered = app
@@ -248,13 +283,36 @@ async fn dashboard(
     });
     let cards: Vec<_> = rows
         .iter()
-        .filter_map(|(row, observation)| {
+        .filter_map(|(row, observation, refresh_status)| {
             let transport = match row.transport.as_str() {
                 "lan" => Transport::Lan,
                 "remote" => Transport::Remote,
                 "web" => Transport::Web,
                 _ => return None,
             };
+            let remote = (transport == Transport::Remote).then(|| {
+                let capabilities = row
+                    .capabilities
+                    .as_deref()
+                    .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
+                    .unwrap_or_default();
+                let supports = |capability: &str| {
+                    row.protocol_major != Some(2)
+                        || capabilities.iter().any(|name| name == capability)
+                };
+                RemoteControls {
+                    online: app.remote.online(&row.id),
+                    waiting: row.revision > row.applied_revision,
+                    navigate: supports("content.navigate"),
+                    refresh: supports("content.reload"),
+                    power: supports(if row.power == "on" {
+                        "display.power.off"
+                    } else {
+                        "display.power.on"
+                    }),
+                    refresh_status: refresh_status.as_deref(),
+                }
+            });
             Some(DisplayCard {
                 id: &row.id,
                 display_id: &row.display_id,
@@ -263,15 +321,18 @@ async fn dashboard(
                 url: &row.url,
                 power: &row.power,
                 transport,
-                offline_for: row.last_seen.map(|seen| now.saturating_sub(seen)),
+                offline_for: remote.map(|_| now.saturating_sub(row.last_seen.unwrap_or_default())),
                 render_status: if transport == Transport::Web {
                     observation
                         .as_ref()
                         .map(|state| state.render_status.as_str())
-                } else {
+                } else if transport == Transport::Remote && row.protocol_major == Some(2) {
                     Some(row.render_status.as_str())
+                } else {
+                    None
                 },
                 restore_pending: row.restore_pending,
+                remote,
                 web: observation.as_ref().map(|state| {
                     let supports = |capability: &str| {
                         row.protocol_major != Some(2)
@@ -310,6 +371,17 @@ async fn dashboard(
                 reader_enabled: app.reader.is_some(),
                 relay: relay.as_ref(),
                 pairing: lan.then(|| state.prefill.form(state.prefilling)),
+                remote: RemoteForm {
+                    code: &state.remote_code,
+                    prefilled: state.remote_prefilling,
+                    limit_reached: quota.as_ref().is_ok_and(|snapshot| {
+                        snapshot.is_some_and(|snapshot| {
+                            snapshot.limit.is_some_and(|limit| snapshot.used >= limit)
+                        })
+                    }),
+                },
+                quota: quota.ok().flatten(),
+                quota_unavailable: quota.is_err(),
                 discovery: discovered_cards.as_deref(),
                 displays: &cards,
                 feedback,
@@ -346,6 +418,28 @@ pub(super) async fn relay_feedback_page(
             status,
             ..PageState::default()
         },
+    )
+    .await
+}
+
+pub(super) async fn remote_feedback_page(
+    app: &Arc<App>,
+    view: View,
+    workspace: String,
+    code: String,
+    error: RemoteError,
+) -> Result<Response, WebError> {
+    let state = PageState {
+        remote_code: code,
+        ..PageState::default()
+    };
+    feedback_page(
+        app,
+        view,
+        workspace,
+        state,
+        "remote".into(),
+        remote_display_error(error),
     )
     .await
 }
@@ -596,6 +690,22 @@ async fn display_action(
                 queued,
             }));
         }
+        if display.transport == "remote" {
+            let queued = blocking(move || {
+                Ok(remote_action(
+                    &worker,
+                    &scope,
+                    &display_id,
+                    &operation,
+                    &value,
+                ))
+            })
+            .await?;
+            return Ok(queued.map(|queued| ActionOutcome {
+                label: display.label,
+                queued,
+            }));
+        }
         let result = if operation == "revoke" {
             worker
                 .displays
@@ -640,6 +750,33 @@ async fn display_action(
             feedback_page(&app, view, workspace, state, place, error).await
         }
     }
+}
+
+fn remote_display_error(error: RemoteError) -> DisplayError {
+    DisplayError {
+        code: error.code.into(),
+        status: error.status,
+    }
+}
+
+fn remote_action(
+    app: &App,
+    workspace: &str,
+    surface: &str,
+    operation: &str,
+    value: &str,
+) -> Result<bool, DisplayError> {
+    if operation == "revoke" {
+        app.remote
+            .revoke(workspace, surface)
+            .map_err(remote_display_error)?;
+        return Ok(false);
+    }
+    let result = app
+        .remote
+        .command(workspace, surface, operation, value, epoch_seconds())
+        .map_err(remote_display_error)?;
+    Ok(result["status"] == "queued")
 }
 
 fn reader_action(
@@ -746,6 +883,30 @@ async fn feedback_page(
 
 fn display_message(code: &str) -> (&'static str, &'static str) {
     match code {
+        "invalid_enrolment_code" => (
+            "Code incorrect. Ce code d’écran est incorrect ou a expiré.",
+            "Incorrect code. This display code is incorrect or has expired.",
+        ),
+        "too_many_enrolment_tokens" => (
+            "Trop de jetons. Plusieurs jetons d’enrôlement sont déjà en attente. Utilisez-les ou patientez quelques minutes.",
+            "Too many enrolment tokens are pending. Use them or wait a few minutes.",
+        ),
+        "enrolment_busy" => (
+            "Contrôleur occupé. Trop de jetons d’enrôlement sont en attente sur ce contrôleur. Réessayez dans quelques minutes.",
+            "The controller has too many pending enrolment tokens. Try again in a few minutes.",
+        ),
+        "screen_limit_reached" => (
+            "Limite d’écrans atteinte. Vous avez atteint votre limite d’écrans. Vos écrans actuels ne sont pas affectés. Vous pouvez encore remplacer un écran existant.",
+            "Display limit reached. You can continue to manage existing displays and replace one if needed.",
+        ),
+        "subscription_lapsed" => (
+            "Abonnement terminé. Votre abonnement est terminé. Vos écrans actuels ne sont pas affectés. Contactez votre exploitant pour ajouter un écran.",
+            "Subscription ended. Your current displays still work. Contact your operator to add a display.",
+        ),
+        "entitlements_unavailable" => (
+            "Service momentanément indisponible. La limite d’écrans ne peut pas être vérifiée actuellement. Vos écrans actuels ne sont pas affectés. Réessayez l’ajout plus tard.",
+            "The display limit is temporarily unavailable. Try adding your display again later.",
+        ),
         "lan_pairing_unavailable" => (
             "Appairage local indisponible. Ce compte ne peut ajouter que des écrans distants : l’appairage par le réseau local n’est pas disponible.",
             "Local pairing unavailable. This account can add only remote displays.",

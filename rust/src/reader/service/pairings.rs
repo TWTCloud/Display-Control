@@ -58,6 +58,9 @@ impl ReaderService {
             // Code collision checks against another hub may acquire its own lock.
             let candidate = self.candidate(&cookie)?;
             let step = self.write(|db| {
+                if (self.code_in_use)(&candidate.code) {
+                    return Ok(PairingStep::Retry);
+                }
                 store::purge_pairings(db, request.now, false)?;
                 let pairing = store::pairing_for_hash(db, &ident)?;
                 if let Some(pairing) = &pairing {
@@ -377,6 +380,10 @@ impl ReaderService {
 
     fn code_hash(&self, code: &str) -> String {
         mac(&self.keys.codes, &format!("lookup:{code}"))
+    }
+
+    pub(crate) fn code_in_database(&self, db: &Connection, code: &str) -> rusqlite::Result<bool> {
+        code_exists(db, &self.code_hash(code))
     }
 
     fn pairing_code(&self, cookie: &str, nonce: &str) -> String {

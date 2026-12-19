@@ -25,9 +25,14 @@ case "${GITHUB_WORKFLOW_REF:-}" in
       scenarios+='|Lecteur web v2, appairage, commandes et repli HTTPS'
       scenarios+='|Lecteur web, ressources HTTP et séparation des origines'
       scenarios+='|Façade TLS du relais et hôte de ressource isolé'
+      scenarios+='|Agent distant v1, appairage par code, commandes et révocation'
+      scenarios+='|Docker v2, enrôlement par jeton, autorisation unique et reprise en v1'
+      scenarios+='|Docker v2 reports the documented errors for invalid hello messages'
+      scenarios+='|Relais HTTP v2, approbation, bootstrap, GET/HEAD et révocation'
       arguments=(--test --test-concurrency=1 --test-name-pattern "^($scenarios)$"
         /contract-tests/blackbox/http-cli.test.mjs /contract-tests/blackbox/lan.test.mjs
         /contract-tests/blackbox/reader-agent.test.mjs /contract-tests/blackbox/reader-boundary.test.mjs
+        /contract-tests/blackbox/reader-errors.test.mjs /contract-tests/blackbox/relay.test.mjs
         /contract-tests/blackbox/relay-front.test.mjs)
     else
       [[ $# == 2 && -x "$2" ]]

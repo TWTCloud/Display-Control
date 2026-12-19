@@ -28,6 +28,7 @@ use crate::relay::{
     policy::control_ports,
     service::RelayService,
 };
+use crate::remote::{hub::RemoteHub, store::RemoteStore};
 use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
@@ -300,18 +301,6 @@ impl Settings {
         if let Ok(address) = self.host.parse() {
             local_addresses.push(address);
         }
-        let reader = self
-            .reader
-            .map(|settings| {
-                settings.create(
-                    path.clone(),
-                    secrets.session_key(),
-                    &local_url,
-                    &local_addresses,
-                    self.entitlements,
-                )
-            })
-            .transpose()?;
         let relay = if self.relay_domain.is_empty() {
             None
         } else {
@@ -323,7 +312,7 @@ impl Settings {
                 }
             })
             .map_err(|_| "La configuration des ports du relais est invalide.".to_owned())?;
-            let service = RelayService::new(path, relay_key, ports.clone());
+            let service = RelayService::new(path.clone(), relay_key, ports.clone());
             Some(Arc::new(RelayFront::new(
                 service,
                 relay_key,
@@ -333,6 +322,29 @@ impl Settings {
                 self.client_ip_header.clone(),
             )))
         };
+        let remote_origin = if self.public_url.is_empty() {
+            local_url.clone()
+        } else {
+            self.public_url.clone()
+        };
+        let remote = Arc::new(RemoteHub::new(
+            RemoteStore::new(path.clone(), remote_origin.clone(), self.entitlements),
+            remote_origin,
+            relay.as_ref().map(|front| Arc::clone(&front.service)),
+        ));
+        let reader = self
+            .reader
+            .map(|settings| {
+                settings.create(
+                    path,
+                    secrets.session_key(),
+                    &local_url,
+                    &local_addresses,
+                    self.entitlements,
+                    Arc::clone(&remote),
+                )
+            })
+            .transpose()?;
         Ok(App {
             directory: self.directory,
             accounts,
@@ -342,6 +354,7 @@ impl Settings {
             discovery,
             reader,
             relay,
+            remote,
             limiter: Default::default(),
             disclosures: Default::default(),
             setup_code: Mutex::new(setup_code),

@@ -7,6 +7,7 @@ pub mod entitlements;
 pub mod operator;
 pub mod reader;
 pub mod relay;
+pub mod remote;
 pub mod storage;
 pub mod surfaces;
 pub mod usage;

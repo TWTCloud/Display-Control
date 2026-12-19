@@ -512,7 +512,7 @@ fn deleted_lan_target<'a>(
     ))
 }
 
-fn snapshot_text<'a>(snapshot: &'a DisplaySnapshot, field: &str) -> Option<&'a str> {
+pub(crate) fn snapshot_text<'a>(snapshot: &'a DisplaySnapshot, field: &str) -> Option<&'a str> {
     match snapshot.get(field)? {
         SqlValue::Text(value) => Some(value),
         _ => None,

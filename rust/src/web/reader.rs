@@ -27,6 +27,7 @@ use crate::reader::protocol::{MAX_FRAME_BYTES, WS_PATH};
 use crate::reader::service::{
     PAIRING_COOKIE, READER_COOKIE, ReaderError, ReaderPost, ReaderResult, ReaderService,
 };
+use crate::remote::hub::{RemoteHub, Version as RemoteVersion};
 
 use super::{App, WebError, epoch_seconds, reader_socket, session};
 
@@ -106,9 +107,11 @@ impl ReaderSettings {
         local_url: &str,
         local_addresses: &[IpAddr],
         entitlements: entitlements::Settings,
+        remote: Arc<RemoteHub>,
     ) -> Result<ReaderSite, String> {
         let reader = self.reader.origin().ascii_serialization();
         let admin = self.admin.origin().ascii_serialization();
+        let remote_codes = Arc::downgrade(&remote);
         let service = ReaderService::new(
             path.clone(),
             key,
@@ -132,10 +135,17 @@ impl ReaderSettings {
                 }
             },
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+        .with_code_in_use(move |code| {
+            remote_codes
+                .upgrade()
+                .is_some_and(|hub| hub.code_in_use(code, epoch_seconds()))
+        });
         service
             .startup_cleanup(epoch_seconds())
             .map_err(|error| error.to_string())?;
+        let service = Arc::new(service);
+        remote.register_reader(Arc::clone(&service));
         let reader_host = host(&self.reader);
         let mut admin_hosts = vec![host(&self.admin)];
         if let Ok(local) = Url::parse(local_url) {
@@ -154,12 +164,7 @@ impl ReaderSettings {
             reader.strip_prefix("https://").ok_or(READER_ORIGIN_ERROR)?,
         );
         Ok(ReaderSite {
-            hub: Arc::new(ReaderHub::new(
-                Arc::new(service),
-                path,
-                reader.clone(),
-                admin,
-            )),
+            hub: Arc::new(ReaderHub::new(service, path, reader.clone(), admin)),
             origin: reader,
             reader_host,
             admin_hosts,
@@ -646,11 +651,18 @@ fn parse_range(value: &str, length: usize) -> Option<(usize, usize)> {
 
 async fn reader_upgrade(
     State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, ReaderError> {
     if !headers.contains_key(header::ORIGIN) {
-        return Err(ReaderError::protocol("not_found", 404));
+        return Ok(super::remote_admin::upgrade_agent(
+            &app,
+            peer,
+            &headers,
+            upgrade,
+            RemoteVersion::Two,
+        ));
     }
     let site = app
         .reader
