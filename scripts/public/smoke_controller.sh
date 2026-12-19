@@ -2,7 +2,8 @@
 # Without argument: the published image pinned in compose/controller.yaml.
 # With an image name: the image just built from this commit, never pulled.
 set -euo pipefail
-bash "${BASH_SOURCE[0]%/*}/require-qualification-runner.sh"
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
+[[ "$(uname -m)" == x86_64 ]]
 project="display-release-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 candidate="${1:-}"
 receipt_dir="$(mktemp -d "${RUNNER_TEMP:?}/display-controller.XXXXXX")"

@@ -24,8 +24,8 @@ Cette spec ne s'appuie pas sur le code des lots 3 et 4. Elle dit ce que chacun d
 - **Choix d'identité** (Q1) : **étendre les comptes maison** (e-mail + mot de passe
   scrypt, sessions serveur, TOTP, limiteur : tout cela existe déjà) plutôt que d'imposer un
   fournisseur externe. Aucune dépendance Python nouvelle (`smtplib` est dans la bibliothèque
-  standard). Un client OIDC ou une connexion sociale restent possibles plus tard, en ajout
-  (§4).
+  standard). Le portage Rust ajoute la connexion OIDC et le proxy de confiance
+  aux comptes maison (§4.4).
 - **Un compte = un espace de travail** (`workspace_id`). Pas de membres multiples, pas de
   rôles. Un **espace d'origine** est créé à la migration et adopte les écrans existants ; il
   est **résolu depuis la session**, jamais depuis une donnée fournie par le client (§3.2).
@@ -99,8 +99,8 @@ L'enchaînement « inscription, puis ajout d'un iPad par QR » dépend du lot 3.
   (§5.4).
 - Organisations à plusieurs membres, invitations de collègues, **partage d'un espace entre
   comptes**, rôles (Q2).
-- SSO entreprise (SAML/OIDC), fournisseur d'identité externe, connexion sociale : voir §4 ; pas
-  dans ce lot.
+- SAML et connexion sociale préconfigurée. L'OIDC générique et le proxy de confiance
+  font partie du portage Rust (§4.4).
 - Passkeys / WebAuthn ; changement d'adresse e-mail (Q15) ; CAPTCHA.
 - Table `audit_event` persistante et journal visible par l'utilisateur (Q10).
 - Panneau d'administration de l'opérateur : des commandes sur la machine suffisent (§3.12).
@@ -524,6 +524,59 @@ Ce n'est pas un jugement sur Authentik, qui peut très bien protéger l'administ
 contrôleur à opérateur unique : c'est une autre couche, qui ne concerne pas les comptes du
 produit.
 
+### 4.4 Décision pour le portage Rust
+
+L'issue #40 déclenche le réexamen prévu au §4.2. Les comptes maison restent actifs par
+défaut. Le contrôleur Rust ajoute OIDC et l'identité par proxy à l'échelle de l'instance
+avec `one-auth` 0.2. [Issue #40](https://github.com/TWTCloud/Display-Control/issues/40)
+· [Commentaire du 18 décembre](https://github.com/TWTCloud/Display-Control/issues/40#issuecomment-7827435950)
+· [Standard one-auth 0.2](https://github.com/TWTCloud/one-auth/blob/v0.2.0/docs/standard.md)
+
+- **Modes et réglages.** Charger les réglages `AUTH_OIDC_*`, `AUTH_PROXY_*` et
+  `AUTH_LOCAL_ENABLED` avec `AuthSettings::from_env`. Le bouton de chaque fournisseur
+  OIDC suit l'ordre de `AUTH_OIDC_PROVIDERS`. Le rappel
+  `/login/oidc/{provider}/callback` est construit depuis `DISPLAY_PUBLIC_URL`. Le
+  mode local reste disponible par défaut et peut être réactivé par l'opérateur en
+  cas de panne du fournisseur. Les droits et espaces restent gérés par
+  Display Control.
+- **Identité et liaison.** Ajouter `user_identities(user_id, issuer, subject, created_at)`
+  avec une clé étrangère vers `users` et une unicité de `(issuer, subject)`.
+  Par défaut, une identité inconnue est refusée. Le provisionnement facultatif
+  par fournisseur peut créer un compte neuf avec un domaine explicitement
+  autorisé, un e-mail vérifié et une adresse libre. Pour un compte existant,
+  la liaison se fait dans « Compte » après une preuve récente. Une adresse
+  identique conduit au parcours de liaison explicite, y compris si elle est vérifiée.
+- **Fournisseurs.** La bibliothèque effectue la découverte, la vérification des
+  jetons et le repli sur `userinfo`. `assume_email_verified` est optionnel par
+  fournisseur et couvre un indicateur absent. Un indicateur explicitement
+  négatif reste négatif, y compris avec Authentik. Pour le proxy à en-têtes,
+  la confiance est évaluée sur le pair TCP réel et `AUTH_PROXY_TRUSTED_NETWORKS`.
+  `DISPLAY_TRUSTED_PROXIES` continue de servir à la résolution de l'adresse cliente.
+  Le mode Cloudflare Access vérifie l'assertion signée avec le domaine d'équipe
+  et l'audience configurés.
+- **Navigateur et session.** Conserver la tentative côté serveur, sous un identifiant
+  opaque transmis par `__Host-oidc` avec `Secure`, `HttpOnly`, `SameSite=Lax`,
+  `Path=/` et une durée de 600 secondes. La consommer une fois par retour et vérifier
+  le but de la tentative ainsi que la session de départ pour la liaison et la
+  confirmation. Tous les modes rejoignent les sessions applicatives révocables
+  `auth_sessions` avec `__Host-session` et CSRF. La déconnexion ferme la session
+  applicative. Les événements de connexion et de liaison journalisent le fournisseur
+  sans adresse e-mail ni jeton.
+- **Changements sensibles.** Déléguer le MFA de la connexion externe au fournisseur.
+  Demander une preuve fraîche du même sujet pour une mutation protégée. La
+  bibliothèque 0.2 utilise `prompt=login` et `max_age=60` pour la compatibilité avec
+  Authelia, avec contrôle d'un `auth_time` récent. Une preuve absente ou
+  insuffisante bloque l'action. Un compte disposant d'une preuve locale
+  autorisée peut la présenter lorsque le fournisseur ne sait pas produire cette preuve.
+  [Réauthentification one-auth](https://github.com/TWTCloud/one-auth/blob/v0.2.0/docs/standard.md#reauthentication)
+
+Le lot d'identité ajoute les exemples Keycloak, Authentik, Authelia et Cloudflare
+Access. L'essai CI utilise un conteneur Keycloak jetable, un compte fictif déjà lié,
+la connexion OIDC, la confirmation sensible et la révocation de la session à la
+déconnexion. Il exerce aussi le refus d'une identité inconnue et les retours
+invalides, expirés ou déjà consommés. Les agents et les lecteurs continuent
+d'utiliser leurs canaux d'appairage et d'authentification dédiés.
+
 ## 5. Sécurité
 
 ### 5.1 Modèle de menace
@@ -745,8 +798,9 @@ service qui collecte des adresses), en plus de `delete-account`.
 **Q10 — `audit_event` persistant (le lot 4 Q10 l'attend du lot 5).** *Recommandation : ne pas
 l'introduire au lot 5 ; le journal `auth event=…` suffit à l'opérateur.*
 
-**Q11 — Connexion sociale / client OIDC générique.** *Recommandation : hors lot 5 ; à ouvrir sur
-demande réelle de SSO d'entreprise (§4).*
+**Q11 — Client OIDC générique.** L'issue #40 est la demande de SSO attendue. Le
+portage Rust ajoute OIDC et le proxy de confiance aux comptes maison selon la
+décision du §4.4.
 
 **Q12 — Valeurs des plafonds anti-abus (§5.4).** *Recommandation : partir de ces valeurs et les
 recalibrer après essai réel.*

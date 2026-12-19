@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # CI only. Local test images are disposable; nothing is signed or pushed.
 set -euo pipefail
-root="$(git rev-parse --show-toplevel)"
-bash "$root/scripts/public/require-qualification-runner.sh"
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
 [[ "${GITHUB_REPOSITORY,,}" == twtcloud/display-control ]]
-[[ "$(git rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]
+[[ "$(uname -m)" == x86_64 && "$(git rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]
 case "$(docker info --format '{{.Architecture}}')" in x86_64|amd64) ;; *) exit 1 ;; esac
+root="$(git rev-parse --show-toplevel)"
 work="$(mktemp -d "${RUNNER_TEMP:?}/public-debian-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}.XXXXXXXX")"
 server_image="display-control-deb-server:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 client_image="display-control-deb-client:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"

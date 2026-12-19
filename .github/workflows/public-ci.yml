@@ -10,16 +10,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   qualify:
-    if: >-
-      github.repository == 'TWTCloud/Display-Control' &&
-      github.event.repository.private == false &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ${{ vars.RUNNER || 'ci-runner' }}
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - name: Require Linux x64 ci-runner
-        shell: bash
-        run: test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = self-hosted/Linux/X64
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
