@@ -153,6 +153,19 @@ DOCKER_CONTEXT="$contexte_local" KIOSK_PILOT_ENGINE=webkitgtk \
   bash scripts/public/kiosk-pilot.sh "$image_python" "$repertoire_vide"
 ```
 
+### URL du panel du lecteur
+
+| Contenu | URL |
+| --- | --- |
+| Tableau de bord Grafana | [Panneau Memory / CPU de Grafana Play](https://snapshots.raintank.io/dashboard-solo/snapshot/y7zwi2bZ7FcoTlB93WN7yWO4aMiz3pZb?from=1493369923321&to=1493377123321&panelId=4) |
+| Tableau de bord Home Assistant | [Démo publique](https://demo.home-assistant.io/) |
+| Google Slides | [Présentation publiée « Autumn 2013 – Dingbats »](https://docs.google.com/presentation/d/e/2PACX-1vQ8vduecgPIAz_4m_RdHb9V9pAZzV24-kquFaZ76gX5slGKZfhj5OHhot7G-kQ-mvlPSLuIJh4iQ91y/embed?start=true&loop=true&delayms=3000) |
+| YouTube | [Lecteur d'exemple YouTube Developers](https://www.youtube.com/embed/M7lc1UVf-VE?autoplay=1&mute=1&loop=1&playlist=M7lc1UVf-VE) |
+| WebGL | [WebGL Aquarium](https://webglsamples.org/aquarium/aquarium.html) |
+| Lecture H.264, VP9 et HLS | `https://contents-kiosk.test:18443/stage.html?scene=h264`, `?scene=vp9`, `?scene=hls` |
+| Vidéo YouTube dans une page synthétique | `https://contents-kiosk.test:18443/stage.html?scene=youtube-imbrique` |
+| Animations, français, menu et planning | `https://contents-kiosk.test:18443/stage.html?scene=animations`, `?scene=francais`, `?scene=menu`, `?scene=sport` |
+
 ## Qualification des PR
 
 La qualification publique utilise les runners GitHub Hosted avec `runs-on: ubuntu-24.04`. Les tests complets, la construction Docker et Debian, le smoke et le scénario Keycloak passent dans ce workflow. Les mesures sous Xvfb, la comparaison des moteurs et les captures se font localement. Les services de test utilisent des espaces isolés et des données fictives. Supprimer les conteneurs et volumes de test à la fin de chaque exécution, y compris sur échec.
