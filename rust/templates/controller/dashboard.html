@@ -106,8 +106,15 @@
 <p class="intro">{{ page.text.intro }}</p>
 {% endif %}
 </div>
-{% if !prefilled && fields.pairing.is_some() %}
+{% if !prefilled %}
+{% if fields.reader_enabled %}<div class="display-actions">{% endif %}
+{% if fields.pairing.is_some() %}
 <a class="button" href="#pair">{{ locale.text("+ Appairer un écran", "+ Pair a display") }}</a>
+{% endif %}
+{% if fields.reader_enabled %}
+<a class="button" href="/claim">{{ locale.text("+ Ajouter un lecteur", "+ Add a player") }}</a>
+</div>
+{% endif %}
 {% endif %}
 </section>
 {{ feedback_ui::notice(unplaced_feedback) }}

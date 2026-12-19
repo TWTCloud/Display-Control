@@ -233,7 +233,7 @@ async fn login_post(
         }
         LoginOutcome::Authenticated { sid, .. } => {
             view.session.open(sid);
-            view.redirect(&app, StatusCode::FOUND, "/")
+            resume_signed_in(&app, view)
         }
     }
 }
@@ -342,7 +342,7 @@ async fn verify_post(
         } => verify_page(&app, view, true),
         ChallengeOutcome::Authenticated { session_id, .. } => {
             view.session.open(session_id);
-            view.redirect(&app, StatusCode::FOUND, "/")
+            resume_signed_in(&app, view)
         }
     }
 }
@@ -371,4 +371,13 @@ async fn logout(
     .await?;
     view.session.clear();
     view.redirect(&app, StatusCode::FOUND, "/login")
+}
+
+fn resume_signed_in(app: &App, view: View) -> Result<Response, WebError> {
+    let destination = if app.reader.is_some() && view.session.get("web_claim").is_some() {
+        "/claim"
+    } else {
+        "/"
+    };
+    view.redirect(app, StatusCode::FOUND, destination)
 }

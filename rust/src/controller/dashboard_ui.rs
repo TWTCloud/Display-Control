@@ -16,6 +16,7 @@ pub struct DashboardFields<'a> {
     pub show_account: bool,
     pub controller_url: &'a str,
     pub fingerprint: &'a str,
+    pub reader_enabled: bool,
     pub pairing: Option<PairForm<'a>>,
     pub discovery: Option<&'a [DiscoveredCard<'a>]>,
     pub displays: &'a [DisplayCard<'a>],
@@ -51,6 +52,14 @@ pub struct DisplayCard<'a> {
     pub offline_for: Option<i64>,
     pub render_status: Option<&'a str>,
     pub restore_pending: bool,
+    pub web: Option<WebControls>,
+}
+
+#[derive(Clone, Copy)]
+pub struct WebControls {
+    pub online: bool,
+    pub navigate: bool,
+    pub refresh: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,6 +115,10 @@ struct CardView<'a> {
     render_text: Option<&'static str>,
     restore_pending: bool,
     lan_actions: bool,
+    navigate: bool,
+    refresh: bool,
+    refresh_disabled: bool,
+    revoke: bool,
     action_id: String,
     input_url: &'a str,
     power_target: &'static str,
@@ -118,6 +131,7 @@ impl<'a> CardView<'a> {
     fn new(card: &'a DisplayCard<'a>, locale: Locale, feedback: Option<Feedback<'a>>) -> Self {
         let lan_actions = card.transport == Transport::Lan;
         let restore_pending = card.transport == Transport::Web && card.restore_pending;
+        let online = card.web.is_some_and(|web| web.online);
         let (eyebrow, origin, power_class, power_text) = match card.transport {
             Transport::Lan => {
                 let (class, state) = if card.power == "off" {
@@ -141,8 +155,12 @@ impl<'a> CardView<'a> {
             Transport::Web => (
                 locale.text("Lecteur web expérimental", "Experimental web player"),
                 locale.text("navigateur", "browser"),
-                "pill-off",
-                locale.text("Hors ligne", "Offline"),
+                if online { "" } else { "pill-off" },
+                if online {
+                    locale.text("En ligne", "Online")
+                } else {
+                    locale.text("Hors ligne", "Offline")
+                },
             ),
         };
         let link = match card.transport {
@@ -168,7 +186,8 @@ impl<'a> CardView<'a> {
         } else {
             ("on", locale.text("Allumer", "Turn on"))
         };
-        let (action_id, revoke_confirmation) = if lan_actions {
+        let revoke = lan_actions || card.web.is_some();
+        let (action_id, revoke_confirmation) = if revoke {
             let confirmation = match locale {
                 Locale::French => format!(
                     "Dissocier « {} » ? Pour le piloter ensuite, il faudra l’appairer avec le code affiché dessus.",
@@ -196,6 +215,10 @@ impl<'a> CardView<'a> {
             render_text,
             restore_pending,
             lan_actions,
+            navigate: lan_actions || card.web.is_some_and(|web| web.navigate),
+            refresh: lan_actions || card.web.is_some_and(|web| web.refresh),
+            refresh_disabled: card.web.is_some_and(|web| !web.online),
+            revoke,
             action_id,
             input_url: card.input_url.unwrap_or(card.url),
             power_target,

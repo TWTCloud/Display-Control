@@ -26,6 +26,9 @@ use crate::storage::sessions::SessionStore;
 mod access;
 mod account;
 mod dashboard;
+mod reader;
+mod reader_claim;
+mod reader_socket;
 mod runtime;
 mod session;
 mod setup;
@@ -39,6 +42,7 @@ struct App {
     secrets: Secrets,
     displays: DisplayService,
     discovery: Option<DisplayDiscovery>,
+    reader: Option<reader::ReaderSite>,
     limiter: AttemptLimiter,
     disclosures: RecoveryDisclosures,
     setup_code: Mutex<Option<String>>,
@@ -106,6 +110,8 @@ fn routes(app: Arc<App>) -> Router {
         .merge(access::router())
         .merge(account::router())
         .merge(dashboard::router())
+        .merge(reader::router())
+        .merge(reader_claim::router())
         .route(
             "/v1/health",
             get(|| async { Json(json!({"ok": true, "api_version": 1})) }),
@@ -119,11 +125,41 @@ fn routes(app: Arc<App>) -> Router {
 
 async fn secure_controller_response(
     State(app): State<Arc<App>>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, WebError> {
-    let cookie = request.headers().get(header::COOKIE).cloned();
-    let mut response = next.run(request).await;
+    if request.version() == axum::http::Version::HTTP_2
+        && !request.headers().contains_key(header::HOST)
+        && let Some(authority) = request.uri().authority()
+        && let Ok(host) = axum::http::HeaderValue::from_str(authority.as_str())
+    {
+        request.headers_mut().insert(header::HOST, host);
+    }
+    let restricted = app
+        .reader
+        .as_ref()
+        .is_some_and(|reader| !reader.allowed(&request));
+    let reader_api = app.reader.is_some() && request.uri().path().starts_with("/v2/reader/");
+    let reader_host = app
+        .reader
+        .as_ref()
+        .is_some_and(|reader| reader.is_reader(request.headers()));
+    let cookie = if restricted || reader_api || reader_host {
+        None
+    } else {
+        request.headers().get(header::COOKIE).cloned()
+    };
+    let mut response = if restricted {
+        StatusCode::NOT_FOUND.into_response()
+    } else {
+        next.run(request).await
+    };
+    if reader_api {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        );
+    }
     if !response
         .headers()
         .contains_key(header::STRICT_TRANSPORT_SECURITY)

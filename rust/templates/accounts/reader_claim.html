@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "accounts/access.html" %}
+{% block fields %}
+{% let locale = page.screen.locale %}
+<div><label for="reader-code">{{ locale.text("Code de l’écran", "Display code") }}</label>
+<input id="reader-code" name="code" value="{{ fields.code }}" maxlength="10" autocomplete="off" autocapitalize="characters" required></div>
+<div><label for="reader-name">{{ locale.text("Nom de l’écran", "Display name") }}</label>
+<input id="reader-name" name="name" value="{{ name }}" maxlength="100" required></div>
+{% if !fields.replacements.is_empty() %}
+<div><label for="reader-replace">{{ locale.text("Association", "Pairing") }}</label>
+<select id="reader-replace" name="replace_surface_id">
+<option value="">{{ locale.text("Ajouter un nouvel écran", "Add a new display") }}</option>
+{% for replacement in fields.replacements %}
+<option value="{{ replacement.id }}"{% if replacement.id == fields.replace_surface_id %} selected{% endif %}>{{ replacement.label }}</option>
+{% endfor %}
+</select>
+<p class="card-note">{{ locale.text("Réassocier conserve la page et la place du lecteur restauré.", "Pairing a restored player again keeps its page and its slot.") }}</p></div>
+{% else if !fields.replace_surface_id.is_empty() %}
+<input type="hidden" name="replace_surface_id" value="{{ fields.replace_surface_id }}">
+{% endif %}
+{% endblock %}
+{% block script %}
+const readerCode = /^#([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8})$/i.exec(location.hash);
+if (readerCode) {
+  document.getElementById("reader-code").value = readerCode[1];
+  history.replaceState(null, "", location.pathname);
+}
+const replacement = document.getElementById("reader-replace");
+if (replacement) {
+  const name = document.getElementById("reader-name");
+  const adjust = () => { name.required = !replacement.value; };
+  replacement.addEventListener("change", adjust);
+  adjust();
+}
+{% endblock %}

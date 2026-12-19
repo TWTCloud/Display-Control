@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 askama = { version = "0.16", default-features = false, features = ["derive", "std"] }
-axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
 axum-server = { version = "0.8", features = ["tls-rustls"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
@@ -34,7 +34,7 @@ rustls-pemfile = "2"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 scrypt = "0.12"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
 sha1 = "0.11"
 sha2 = "0.11"
 subtle = "2.6"
@@ -44,4 +44,5 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 totp-rs = { version = "6", default-features = false, features = ["alloc", "zeroize"] }
 url = "2"
+unicode-general-category = "1"
 uuid = { version = "1", features = ["v4"] }

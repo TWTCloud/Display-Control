@@ -16,9 +16,11 @@ use serde_json::{Value, json};
 
 use crate::controller::dashboard_ui::{
     DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus, Transport,
-    render_dashboard, render_status,
+    WebControls, render_dashboard, render_status,
 };
 use crate::controller::displays::{DisplayError, PairInput};
+use crate::reader::hub::UserAction;
+use crate::surfaces::SurfaceError;
 
 use super::access::{View, blocking, form_or_default};
 use super::{App, WebError, epoch_seconds};
@@ -101,6 +103,11 @@ async fn index(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, WebError> {
+    if let Some(reader) = &app.reader
+        && reader.is_reader(&headers)
+    {
+        return reader.shell();
+    }
     let mut view = View::new(&app, &headers)?;
     if [
         "pair",
@@ -183,6 +190,7 @@ async fn dashboard(
     state: PageState,
 ) -> Result<Response, WebError> {
     let worker = Arc::clone(app);
+    let now = epoch_seconds();
     let (rows, lan) = blocking(move || {
         let rows = worker
             .displays
@@ -193,7 +201,22 @@ async fn dashboard(
             .accounts
             .lan_access(&workspace)
             .map_err(WebError::internal)?;
-        Ok((rows, lan))
+        let mut observed_rows = Vec::with_capacity(rows.len());
+        for row in rows {
+            let observation = if row.transport == "web"
+                && let Some(reader) = &worker.reader
+            {
+                match reader.hub.observation(&workspace, &row.id, now) {
+                    Ok(observation) => Some(observation),
+                    Err(error) if error.code == "unknown_display" => continue,
+                    Err(error) => return Err(WebError::internal(error)),
+                }
+            } else {
+                None
+            };
+            observed_rows.push((row, observation));
+        }
+        Ok((observed_rows, lan))
     })
     .await?;
     let discovered = app
@@ -217,10 +240,9 @@ async fn dashboard(
             })
             .collect()
     });
-    let now = epoch_seconds();
     let cards: Vec<_> = rows
         .iter()
-        .filter_map(|row| {
+        .filter_map(|(row, observation)| {
             let transport = match row.transport.as_str() {
                 "lan" => Transport::Lan,
                 "remote" => Transport::Remote,
@@ -236,8 +258,28 @@ async fn dashboard(
                 power: &row.power,
                 transport,
                 offline_for: row.last_seen.map(|seen| now.saturating_sub(seen)),
-                render_status: Some(row.render_status.as_str()),
+                render_status: if transport == Transport::Web {
+                    observation
+                        .as_ref()
+                        .map(|state| state.render_status.as_str())
+                } else {
+                    Some(row.render_status.as_str())
+                },
                 restore_pending: row.restore_pending,
+                web: observation.as_ref().map(|state| {
+                    let supports = |capability: &str| {
+                        row.protocol_major != Some(2)
+                            || state
+                                .capabilities
+                                .iter()
+                                .any(|supported| supported.as_str() == capability)
+                    };
+                    WebControls {
+                        online: state.presence == "online",
+                        navigate: supports("content.navigate"),
+                        refresh: supports("content.reload"),
+                    }
+                }),
                 input_url: state
                     .display_url
                     .as_ref()
@@ -259,6 +301,7 @@ async fn dashboard(
                 show_account: app.shared_password.is_none(),
                 controller_url: &app.local_url,
                 fingerprint: &app.local_fingerprint,
+                reader_enabled: app.reader.is_some(),
                 pairing: lan.then(|| state.prefill.form(state.prefilling)),
                 discovery: discovered_cards.as_deref(),
                 displays: &cards,
@@ -468,6 +511,11 @@ struct DisplaySubmission {
     value: String,
 }
 
+struct ActionOutcome {
+    label: String,
+    queued: bool,
+}
+
 async fn display_action(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -489,41 +537,62 @@ async fn display_action(
     let operation = action.clone();
     let value = form.value.clone();
     let outcome = tokio::spawn(async move {
-        let label = blocking({
+        let display = blocking({
             let worker = Arc::clone(&worker);
             let scope = scope.clone();
             let display_id = display_id.clone();
             move || Ok(worker.displays.store().get(&scope, &display_id))
         })
-        .await?
-        .map(|row| row.label)
-        .map_err(DisplayError::from);
-        let result = match label {
-            Ok(label) => {
-                if operation == "revoke" {
-                    worker
-                        .displays
-                        .revoke(&worker.secrets, &scope, &display_id)
-                        .await
-                        .map(|()| label)
-                } else {
-                    worker
-                        .displays
-                        .command(&worker.secrets, &scope, &display_id, &operation, &value)
-                        .await
-                        .map(|_| label)
-                }
-            }
-            Err(error) => Err(error),
+        .await?;
+        let display = match display {
+            Ok(display) => display,
+            Err(error) => return Ok(Err(DisplayError::from(error))),
         };
-        Ok::<_, WebError>(result)
+        if display.transport == "web" {
+            let queued = blocking(move || {
+                Ok(reader_action(
+                    &worker,
+                    &scope,
+                    &display_id,
+                    &operation,
+                    &value,
+                ))
+            })
+            .await?;
+            return Ok(queued.map(|queued| ActionOutcome {
+                label: display.label,
+                queued,
+            }));
+        }
+        let result = if operation == "revoke" {
+            worker
+                .displays
+                .revoke(&worker.secrets, &scope, &display_id)
+                .await
+        } else {
+            worker
+                .displays
+                .command(&worker.secrets, &scope, &display_id, &operation, &value)
+                .await
+                .map(|_| ())
+        };
+        Ok::<_, WebError>(result.map(|()| ActionOutcome {
+            label: display.label,
+            queued: false,
+        }))
     })
     .await
     .map_err(WebError::internal)??;
     let place = format!("display:{id}");
     match outcome {
-        Ok(label) => {
-            let text = action_feedback(&view, &action, &form.value, &label);
+        Ok(outcome) => {
+            let mut text = action_feedback(&view, &action, &form.value, &outcome.label);
+            if outcome.queued {
+                text.push_str(view.text(
+                    " Cet écran est hors ligne : la commande sera appliquée à son retour.",
+                    " This display is offline. The command will be applied when it comes back online.",
+                ));
+            }
             redirect_with_feedback(
                 &app,
                 view,
@@ -539,6 +608,50 @@ async fn display_action(
             feedback_page(&app, view, workspace, state, place, error).await
         }
     }
+}
+
+fn reader_action(
+    app: &App,
+    workspace: &str,
+    surface: &str,
+    operation: &str,
+    value: &str,
+) -> Result<bool, DisplayError> {
+    let reader = app.reader.as_ref().ok_or_else(|| DisplayError {
+        code: "reader_unavailable".into(),
+        status: 503,
+    })?;
+    let display_error = |error: SurfaceError| DisplayError {
+        code: error.code.into(),
+        status: error.status,
+    };
+    let now = epoch_seconds();
+    if operation == "revoke" {
+        reader
+            .hub
+            .revoke(workspace, surface, now)
+            .map_err(display_error)?;
+        return Ok(false);
+    }
+    reader
+        .hub
+        .command(
+            workspace,
+            surface,
+            UserAction {
+                action: operation,
+                value: Some(value),
+                command_id: None,
+                expected_revision: None,
+            },
+            now,
+        )
+        .map_err(display_error)?;
+    let observation = reader
+        .hub
+        .observation(workspace, surface, epoch_seconds())
+        .map_err(display_error)?;
+    Ok(observation.presence != "online")
 }
 
 fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> String {
@@ -570,7 +683,7 @@ fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> Strin
     }
 }
 
-fn redirect_with_feedback(
+pub(super) fn redirect_with_feedback(
     app: &App,
     mut view: View,
     place: &str,
