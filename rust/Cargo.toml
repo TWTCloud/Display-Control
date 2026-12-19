@@ -28,9 +28,11 @@ indexmap = "2"
 ipnet = "2"
 mail-send = { version = "0.6.1", default-features = false, features = ["builder", "cram-md5", "aws_lc_rs", "tls12"] }
 mdns-sd = { version = "0.23.1", default-features = false }
+one-auth = { version = "=0.2.0", default-features = false }
 pbkdf2 = "0.13"
 percent-encoding = "2.3"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream"] }
 rpassword = "7"
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
 rusqlite = { version = "0.43", features = ["backup", "bundled"] }

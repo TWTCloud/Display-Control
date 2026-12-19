@@ -1,0 +1,48 @@
+{
+  "realm": "display-control-ci",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "clients": [
+    {
+      "clientId": "display-control-ci",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "secret": "synthetic-keycloak-display-control-client",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://127.0.0.1:8780/login/oidc/keycloak/callback"],
+      "attributes": {"pkce.code.challenge.method": "S256"}
+    }
+  ],
+  "users": [
+    {
+      "id": "b0d2284e-e23c-4c06-b1b7-89ee81a8286b",
+      "username": "linked-display-ci",
+      "email": "linked-display-ci@example.invalid",
+      "emailVerified": true,
+      "firstName": "Linked",
+      "lastName": "Display Fixture",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [{"type": "password", "value": "synthetic-linked-idp-password", "temporary": false}]
+    },
+    {
+      "id": "0263e5e3-1b4f-4b6a-85fe-1f938a2119ba",
+      "username": "unlinked-display-ci",
+      "email": "unlinked-display-ci@example.invalid",
+      "emailVerified": true,
+      "firstName": "Unlinked",
+      "lastName": "Display Fixture",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [{"type": "password", "value": "synthetic-unlinked-idp-password", "temporary": false}]
+    }
+  ]
+}

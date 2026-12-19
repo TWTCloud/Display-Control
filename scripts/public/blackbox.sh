@@ -39,10 +39,13 @@ case "${GITHUB_WORKFLOW_REF:-}" in
         /contract-tests/blackbox/reader-errors.test.mjs /contract-tests/blackbox/relay.test.mjs
         /contract-tests/blackbox/relay-front.test.mjs)
     else
-      [[ $# == 2 && -x "$2" ]]
+      [[ $# == 3 && -x "$2" && -x "$3" ]]
       storage_path="/usr/local/bin/display-control-storage"
+      controller_path="/usr/local/bin/display-control"
       options+=(--mount "type=bind,source=$2,target=$storage_path,readonly"
-        --env "DISPLAY_CONTROL_STORAGE_COMMAND=$storage_path" --entrypoint /usr/bin/node)
+        --mount "type=bind,source=$3,target=$controller_path,readonly"
+        --env "DISPLAY_CONTROL_STORAGE_COMMAND=$storage_path"
+        --env "DISPLAY_CONTROL_COMMAND=[\"$controller_path\"]" --entrypoint /usr/bin/node)
       arguments=(--test /contract-tests/blackbox/legacy-fixture.test.mjs)
     fi
     ;;
