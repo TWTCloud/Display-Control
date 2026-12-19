@@ -37,6 +37,18 @@ async fn start(
     Path(provider): Path<String>,
 ) -> Result<Response, WebError> {
     let view = View::new(&app, &headers)?;
+    if !view.on_public_origin()
+        && app
+            .federation
+            .providers()
+            .any(|entry| entry.name == provider)
+    {
+        return navigate(
+            &app,
+            &view,
+            &format!("{}/login/oidc/{provider}", app.public_url),
+        );
+    }
     match app.federation.begin_sign_in(&provider).await {
         Ok(start) => redirect(&app, &view, start),
         Err(error) => failed(&app, view, error),
@@ -50,6 +62,9 @@ async fn callback(
     RawQuery(query): RawQuery,
 ) -> Result<Response, WebError> {
     let mut view = View::new(&app, &headers)?;
+    if !view.on_public_origin() {
+        return failed(&app, view, FederationError::Invalid);
+    }
     let data = query
         .as_deref()
         .filter(|query| query.len() <= 16 * 1024)
@@ -120,6 +135,9 @@ async fn confirm(
     form: Result<Form<ProofForm>, FormRejection>,
 ) -> Result<Response, WebError> {
     let view = View::new(&app, &headers)?;
+    if !view.on_public_origin() {
+        return view.error(&app, StatusCode::FORBIDDEN, None);
+    }
     if !view.session.csrf_valid(&form_or_default(form)?.csrf) {
         return view.error(&app, StatusCode::FORBIDDEN, None);
     }
@@ -159,6 +177,16 @@ async fn prove_link(
     form: ProofForm,
 ) -> Result<Response, WebError> {
     let view = View::new(&app, &headers)?;
+    if let Some(name) = provider.as_deref() {
+        if !view.on_public_origin() {
+            return view.error(&app, StatusCode::FORBIDDEN, None);
+        }
+        if !app.federation.providers().any(|entry| entry.name == name) {
+            return view.error(&app, StatusCode::NOT_FOUND, None);
+        }
+    } else if !app.federation.proxy_enabled() {
+        return view.error(&app, StatusCode::NOT_FOUND, None);
+    }
     let Some(principal) = view.principal(&app).await? else {
         return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
     };
@@ -173,8 +201,12 @@ async fn prove_link(
     if wait > 0 {
         return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
     }
-    let local_proven = if app.federation.local_enabled() && !form.password.is_empty() {
-        let worker = Arc::clone(&app);
+    let application = Arc::clone(&app);
+    let prove_local = move || async move {
+        if form.password.is_empty() {
+            return Ok(false);
+        }
+        let worker = Arc::clone(&application);
         let proven = blocking(move || {
             ManageAuth::new(
                 &worker.accounts,
@@ -190,29 +222,24 @@ async fn prove_link(
             )
             .map_err(WebError::internal)
         })
-        .await?;
+        .await
+        .map_err(|_| FederationError::Storage)?;
         if !proven {
-            app.limiter.record_failure(&ip, None);
+            application.limiter.record_failure(&ip, None);
         }
-        proven
-    } else {
-        false
+        Ok(proven)
     };
     if let Some(provider) = provider {
-        match app
-            .federation
-            .begin_link(&provider, sid, local_proven)
-            .await
-        {
+        match app.federation.begin_link(&provider, sid, prove_local).await {
             Ok(start) => follow_provider(&app, view, start),
             Err(error) => failed(&app, view, error),
         }
     } else {
-        match app
-            .federation
-            .proxy_link(peer.ip(), &headers, sid, local_proven)
-            .await
-        {
+        let assertion = match app.federation.prepare_proxy_link(peer.ip(), &headers).await {
+            Ok(assertion) => assertion,
+            Err(error) => return failed(&app, view, error),
+        };
+        match assertion.link(sid, prove_local).await {
             Ok(()) => view.redirect(&app, StatusCode::SEE_OTHER, "/account"),
             Err(error) => failed(&app, view, error),
         }
@@ -245,15 +272,20 @@ fn set_browser_cookie(headers: &mut HeaderMap, token: &str, age: u64) -> Result<
 }
 
 fn redirect(app: &App, view: &View, start: BrowserStart) -> Result<Response, WebError> {
-    let location = HeaderValue::from_str(&start.authorization_url).map_err(WebError::internal)?;
-    let mut response = (StatusCode::FOUND, [(header::LOCATION, location)]).into_response();
-    secure_response(&mut response, None)?;
-    view.session.apply(app, &mut response)?;
+    let mut response = navigate(app, view, &start.authorization_url)?;
     set_browser_cookie(
         response.headers_mut(),
         &start.browser_token,
         OIDC_COOKIE_MAX_AGE,
     )?;
+    Ok(response)
+}
+
+fn navigate(app: &App, view: &View, destination: &str) -> Result<Response, WebError> {
+    let location = HeaderValue::from_str(destination).map_err(WebError::internal)?;
+    let mut response = (StatusCode::FOUND, [(header::LOCATION, location)]).into_response();
+    secure_response(&mut response, None)?;
+    view.session.apply(app, &mut response)?;
     Ok(response)
 }
 

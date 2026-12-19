@@ -88,6 +88,7 @@ pub(super) fn authorize_link(
     local_proven: bool,
     now: i64,
 ) -> Result<(), FederationError> {
+    verify_binding(tx, session, now)?;
     if local_proven
         || identity_for_sid(tx, &session.digest, now)?
             .is_some_and(|identity| identity.confirmed(now))
@@ -244,7 +245,7 @@ fn link_account(
     }
 }
 
-fn validate_identity(identity: &Identity) -> Result<(), FederationError> {
+pub(super) fn validate_identity(identity: &Identity) -> Result<(), FederationError> {
     if identity.issuer.is_empty()
         || identity.subject.is_empty()
         || identity.issuer.contains('\0')

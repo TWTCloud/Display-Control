@@ -32,6 +32,7 @@ pub(super) struct View {
     pub(super) session: Session,
     locale: Locale,
     nonce: String,
+    public_origin: bool,
 }
 
 impl View {
@@ -44,7 +45,12 @@ impl View {
             session: Session::read(app, headers),
             locale,
             nonce: token::<16>()?,
+            public_origin: public_origin_matches(&app.public_url, headers),
         })
+    }
+
+    pub(super) fn on_public_origin(&self) -> bool {
+        self.public_origin
     }
 
     pub(super) async fn principal(&self, app: &Arc<App>) -> Result<Option<Principal>, WebError> {
@@ -111,6 +117,24 @@ impl View {
     }
 }
 
+fn public_origin_matches(origin: &str, headers: &HeaderMap) -> bool {
+    let Ok(url) = url::Url::parse(origin) else {
+        return false;
+    };
+    let Some(authority) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<axum::http::uri::Authority>().ok())
+    else {
+        return false;
+    };
+    let host = authority.host().trim_matches(['[', ']']);
+    url.port_or_known_default() == Some(authority.port_u16().unwrap_or(443))
+        && url
+            .host_str()
+            .is_some_and(|expected| expected.trim_matches(['[', ']']).eq_ignore_ascii_case(host))
+}
+
 pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, WebError> + Send + 'static,
 ) -> Result<T, WebError> {
@@ -167,6 +191,7 @@ pub(super) fn login_page(
         .map(|provider| ProviderButton {
             name: provider.name.to_owned(),
             label: provider.label.to_owned(),
+            href: format!("{}/login/oidc/{}", app.public_url, provider.name),
         })
         .collect();
     view.html(app, status, |screen, session| {

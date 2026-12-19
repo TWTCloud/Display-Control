@@ -78,17 +78,25 @@ async fn account_page(
         .map(|provider| ProviderButton {
             name: provider.name.to_owned(),
             label: provider.label.to_owned(),
+            href: String::new(),
         })
         .collect();
     let proxy_enabled = app.federation.proxy_enabled();
     let identity =
         (external.is_some() || !providers.is_empty() || proxy_enabled).then(|| IdentityFields {
             provider: external.as_ref().map(|session| session.provider.as_str()),
-            can_confirm: external.as_ref().is_some_and(|session| session.can_confirm),
+            can_confirm: view.on_public_origin()
+                && external.as_ref().is_some_and(|session| session.can_confirm),
             confirmed: external.as_ref().is_some_and(|session| session.confirmed),
             local_enabled: app.federation.local_enabled(),
             proxy_enabled,
-            providers: &providers,
+            providers: if view.on_public_origin() {
+                &providers
+            } else {
+                &[]
+            },
+            public_origin: (!view.on_public_origin() && !providers.is_empty())
+                .then_some(app.public_url.as_str()),
         });
     let pending = view
         .session
@@ -434,7 +442,7 @@ fn apply(
     }
     let (outcome, event) = match action {
         Action::Password => match if use_confirmation {
-            auth.change_password_confirmed(account, sid, &form.password, &form.confirmation, now)
+            auth.change_password_confirmed(account, sid, &form.password, &form.confirmation)
         } else {
             auth.change_password(
                 account,

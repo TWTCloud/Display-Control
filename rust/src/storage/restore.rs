@@ -403,13 +403,12 @@ mod tests {
     #[test]
     fn invalid_version_and_unincrementable_generations_are_refused_before_backup() {
         let (_temporary, directory, db) = fixture(false);
-        db.pragma_update(None, "user_version", schema::LATEST - 1)
-            .unwrap();
+        db.pragma_update(None, "user_version", 7).unwrap();
         assert_eq!(
             invalidate(&directory, NOW).unwrap_err(),
             RestoreError::IncompatibleSchema
         );
-        assert_eq!(version(&db).unwrap(), schema::LATEST - 1);
+        assert_eq!(version(&db).unwrap(), 7);
         db.pragma_update(None, "user_version", schema::LATEST)
             .unwrap();
         db.execute(

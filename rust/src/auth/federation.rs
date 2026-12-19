@@ -7,7 +7,7 @@ mod storage;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::http::HeaderMap;
@@ -89,6 +89,12 @@ pub struct ExternalSession {
     pub can_confirm: bool,
 }
 
+/// An assertion from the proxy configured on this controller.
+pub struct ProxyAssertion<'a> {
+    federation: &'a Federation,
+    identity: one_auth::Identity,
+}
+
 pub struct Federation {
     oidc: Oidc,
     proxy: Proxy,
@@ -111,6 +117,34 @@ struct Pending {
     login: PendingLogin,
     purpose: Purpose,
     created: Instant,
+}
+
+struct PreparedBrowser {
+    login: PendingLogin,
+    start: BrowserStart,
+}
+
+impl ProxyAssertion<'_> {
+    pub async fn link<F>(
+        self,
+        sid: &str,
+        prove_local: impl FnOnce() -> F,
+    ) -> Result<(), FederationError>
+    where
+        F: Future<Output = Result<bool, FederationError>>,
+    {
+        let Self {
+            federation,
+            identity,
+        } = self;
+        let session = federation.authorize_link(sid, prove_local).await?;
+        let provider = proxy_provider(&identity);
+        federation
+            .database(move |tx| storage::link(tx, &session, &identity, timestamp()))
+            .await?;
+        eprintln!("auth event=external_identity_linked provider={provider}");
+        Ok(())
+    }
 }
 
 impl Federation {
@@ -161,15 +195,20 @@ impl Federation {
         self.begin(provider, Purpose::SignIn, None).await
     }
 
-    /// `local_proven` is the result of the application's account security check.
-    pub async fn begin_link(
+    /// Ask for local proof once the provider can start an authorization flow.
+    pub async fn begin_link<F>(
         &self,
         provider: &str,
         sid: &str,
-        local_proven: bool,
-    ) -> Result<BrowserStart, FederationError> {
-        let session = self.authorize_link(sid, local_proven).await?;
-        self.begin(provider, Purpose::Link(session), None).await
+        prove_local: impl FnOnce() -> F,
+    ) -> Result<BrowserStart, FederationError>
+    where
+        F: Future<Output = Result<bool, FederationError>>,
+    {
+        let prepared = self.prepare_browser(provider, None).await?;
+        drop(self.available_pending()?);
+        let session = self.authorize_link(sid, prove_local).await?;
+        self.register_browser(prepared, Purpose::Link(session))
     }
 
     pub async fn begin_confirmation(&self, sid: &str) -> Result<BrowserStart, FederationError> {
@@ -294,24 +333,21 @@ impl Federation {
         Ok(Some(sid))
     }
 
-    /// Link the assertion from the trusted peer to the authenticated browser's account.
-    pub async fn proxy_link(
+    /// Validate the socket peer and assertion before requesting local proof.
+    pub async fn prepare_proxy_link(
         &self,
         peer: IpAddr,
         headers: &HeaderMap,
-        sid: &str,
-        local_proven: bool,
-    ) -> Result<(), FederationError> {
-        let session = self.authorize_link(sid, local_proven).await?;
+    ) -> Result<ProxyAssertion<'_>, FederationError> {
         let identity = self
             .proxy_identity(peer, headers)
             .await?
             .ok_or(FederationError::Denied)?;
-        let provider = proxy_provider(&identity);
-        self.database(move |tx| storage::link(tx, &session, &identity, timestamp()))
-            .await?;
-        eprintln!("auth event=external_identity_linked provider={provider}");
-        Ok(())
+        storage::validate_identity(&identity)?;
+        Ok(ProxyAssertion {
+            federation: self,
+            identity,
+        })
     }
 
     pub async fn external_session(
@@ -347,6 +383,15 @@ impl Federation {
         purpose: Purpose,
         subject: Option<String>,
     ) -> Result<BrowserStart, FederationError> {
+        let prepared = self.prepare_browser(provider, subject).await?;
+        self.register_browser(prepared, purpose)
+    }
+
+    async fn prepare_browser(
+        &self,
+        provider: &str,
+        subject: Option<String>,
+    ) -> Result<PreparedBrowser, FederationError> {
         let (Some(client), true) = (
             &self.client,
             self.providers().any(|entry| entry.name == provider),
@@ -367,24 +412,40 @@ impl Federation {
 
         let mut bytes = [0; 32];
         getrandom::fill(&mut bytes).map_err(|_| FederationError::Unavailable)?;
-        let browser_token = URL_SAFE_NO_PAD.encode(bytes);
+        Ok(PreparedBrowser {
+            login: started.pending,
+            start: BrowserStart {
+                authorization_url: started.authorization_url,
+                browser_token: URL_SAFE_NO_PAD.encode(bytes),
+            },
+        })
+    }
+
+    fn register_browser(
+        &self,
+        prepared: PreparedBrowser,
+        purpose: Purpose,
+    ) -> Result<BrowserStart, FederationError> {
+        self.available_pending()?.insert(
+            token_hash(&prepared.start.browser_token),
+            Pending {
+                login: prepared.login,
+                purpose,
+                created: Instant::now(),
+            },
+        );
+        Ok(prepared.start)
+    }
+
+    fn available_pending(
+        &self,
+    ) -> Result<MutexGuard<'_, HashMap<String, Pending>>, FederationError> {
         let mut entries = self.pending.lock().map_err(|_| FederationError::Storage)?;
         entries.retain(|_, entry| entry.created.elapsed() < PENDING_LIFETIME);
         if entries.len() >= MAX_PENDING {
             return Err(FederationError::Unavailable);
         }
-        entries.insert(
-            token_hash(&browser_token),
-            Pending {
-                login: started.pending,
-                purpose,
-                created: Instant::now(),
-            },
-        );
-        Ok(BrowserStart {
-            authorization_url: started.authorization_url,
-            browser_token,
-        })
+        Ok(entries)
     }
 
     fn take_pending(&self, cookie: Option<&str>, now: Instant) -> Result<Pending, FederationError> {
@@ -413,17 +474,21 @@ impl Federation {
         identity.map_err(round_trip_error)
     }
 
-    async fn authorize_link(
+    async fn authorize_link<F>(
         &self,
         sid: &str,
-        local_proven: bool,
-    ) -> Result<BoundSession, FederationError> {
+        prove_local: impl FnOnce() -> F,
+    ) -> Result<BoundSession, FederationError>
+    where
+        F: Future<Output = Result<bool, FederationError>>,
+    {
         let digest = token_hash(sid);
-        let local_proven = self.local_enabled && local_proven;
+        let session = self
+            .database(move |tx| storage::bind(tx, digest, timestamp()))
+            .await?;
+        let local_proven = self.local_enabled && prove_local().await?;
         self.database(move |tx| {
-            let now = timestamp();
-            let session = storage::bind(tx, digest, now)?;
-            storage::authorize_link(tx, &session, local_proven, now)?;
+            storage::authorize_link(tx, &session, local_proven, timestamp())?;
             Ok(session)
         })
         .await
@@ -448,7 +513,7 @@ fn proxy_provider(identity: &one_auth::Identity) -> &'static str {
     }
 }
 
-fn timestamp() -> i64 {
+pub(super) fn timestamp() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -481,6 +546,7 @@ fn round_trip_error(error: one_auth::Error) -> FederationError {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::path::PathBuf;
 
     use one_auth::AuthSettings;
@@ -488,15 +554,36 @@ mod tests {
 
     use super::*;
 
+    fn local_federation() -> Federation {
+        Federation::new(
+            FederationConfig {
+                settings: AuthSettings::default(),
+                origin: String::new(),
+                provision_domains: BTreeMap::new(),
+            },
+            SessionStore::new(PathBuf::from("fixture.sqlite3")),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_unknown_provider_does_not_request_local_proof() {
+        let federation = local_federation();
+        let checked = Cell::new(false);
+        let failed = federation
+            .begin_link("unconfigured", "fixture-sid", || async {
+                checked.set(true);
+                Ok(true)
+            })
+            .await;
+        assert!(matches!(failed, Err(FederationError::UnknownProvider)));
+        assert!(!checked.get());
+        assert!(federation.pending.lock().unwrap().is_empty());
+    }
+
     #[test]
     fn a_browser_attempt_can_only_be_taken_with_its_own_cookie_once() {
-        let config = FederationConfig {
-            settings: AuthSettings::default(),
-            origin: String::new(),
-            provision_domains: BTreeMap::new(),
-        };
-        let federation =
-            Federation::new(config, SessionStore::new(PathBuf::from("fixture.sqlite3"))).unwrap();
+        let federation = local_federation();
         let cookie = "A".repeat(43);
         let login: PendingLogin = serde_json::from_value(json!({
             "provider": "fixture", "state": "fixture-state", "nonce": "fixture-nonce",

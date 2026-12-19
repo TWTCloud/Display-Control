@@ -23,6 +23,7 @@ pub struct IdentityFields<'a> {
     pub local_enabled: bool,
     pub proxy_enabled: bool,
     pub providers: &'a [ProviderButton],
+    pub public_origin: Option<&'a str>,
 }
 
 #[derive(Clone, Copy)]

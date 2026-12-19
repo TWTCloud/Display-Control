@@ -18,7 +18,7 @@ use super::factors::{
     FactorError, generate_recovery_codes, generate_totp_secret, recovery_code_hash, totp_uri,
     verify_totp_step,
 };
-use super::federation::{Federation, FederationError};
+use super::federation::{Federation, FederationError, timestamp};
 use super::password::{PasswordError, hash_password, verify_password};
 use super::secrets::Secrets;
 
@@ -167,14 +167,13 @@ impl<'a> ManageAuth<'a> {
         sid: &str,
         password: &str,
         confirmation: &str,
-        now: i64,
     ) -> Result<PasswordChange, ManageError> {
         if let Some(problem) = password_problem(password, confirmation) {
             return Ok(PasswordChange::InvalidPassword(problem));
         }
         let replacement = hash_password(password)?;
         self.sessions.with_write_transaction(|tx| {
-            if !Self::take_confirmation(tx, account_id, sid, now)? {
+            if !Self::take_confirmation(tx, account_id, sid)? {
                 return Ok(PasswordChange::IncorrectPassword);
             }
             if tx.execute(
@@ -193,12 +192,14 @@ impl<'a> ManageAuth<'a> {
         tx: &Transaction<'_>,
         account_id: &str,
         sid: &str,
-        now: i64,
     ) -> Result<bool, ManageError> {
-        if Federation::confirmed_account_in(tx, sid, now)?.as_deref() != Some(account_id) {
+        if Federation::confirmed_account_in(tx, sid, timestamp())?.as_deref() != Some(account_id) {
             return Ok(false);
         }
-        Ok(tx.execute("UPDATE auth_external_sessions SET confirmed_at=NULL WHERE id_hash=? AND confirmed_at IS NOT NULL", [token_hash(sid)])? == 1)
+        Ok(tx.execute(
+            "UPDATE auth_external_sessions SET confirmed_at=NULL WHERE id_hash=? AND confirmed_at IS NOT NULL",
+            [token_hash(sid)],
+        )? == 1)
     }
 
     /// Produce the sealed value for the existing `totp_setup` cookie field.
@@ -280,7 +281,7 @@ impl<'a> ManageAuth<'a> {
                 let Some(step) = verify_totp_step(&secret, code, 0, now) else {
                     return Ok(TotpEnable::IncorrectCode);
                 };
-                if external && !Self::take_confirmation(tx, account_id, sid, now)? {
+                if external && !Self::take_confirmation(tx, account_id, sid)? {
                     return Ok(TotpEnable::Unavailable);
                 }
                 tx.execute(
@@ -332,7 +333,7 @@ impl<'a> ManageAuth<'a> {
             .sessions
             .with_write_transaction(|tx| -> Result<_, ManageError> {
                 if !has_second_factor(tx, account_id)?
-                    || !Self::take_confirmation(tx, account_id, sid, now)?
+                    || !Self::take_confirmation(tx, account_id, sid)?
                 {
                     return Ok(None);
                 }
@@ -385,7 +386,7 @@ impl<'a> ManageAuth<'a> {
             .sessions
             .with_write_transaction(|tx| -> Result<_, ManageError> {
                 if !has_second_factor(tx, account_id)?
-                    || !Self::take_confirmation(tx, account_id, sid, now)?
+                    || !Self::take_confirmation(tx, account_id, sid)?
                 {
                     return Ok(false);
                 }
@@ -449,7 +450,7 @@ impl<'a> ManageAuth<'a> {
         let deleted = self
             .sessions
             .with_write_transaction(|tx| -> Result<_, ManageError> {
-                if !Self::take_confirmation(tx, account_id, sid, now)? {
+                if !Self::take_confirmation(tx, account_id, sid)? {
                     return Ok(None);
                 }
                 let result = delete_account_rows(tx, account_id, now)?;

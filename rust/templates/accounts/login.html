@@ -9,7 +9,7 @@
 {% endblock %}
 {% block extra %}
 {% for provider in fields.providers %}
-<p class="card-note"><a class="button button-wide" href="/login/oidc/{{ provider.name }}">{{ page.screen.locale.text("Se connecter avec", "Sign in with") }} {{ provider.label }}</a></p>
+<p class="card-note"><a class="button button-wide" href="{{ provider.href }}">{{ page.screen.locale.text("Se connecter avec", "Sign in with") }} {{ provider.label }}</a></p>
 {% endfor %}
 {% if fields.proxy_enabled %}
 <form method="post" action="/login/proxy">{{ forms::csrf(page.csrf) }}

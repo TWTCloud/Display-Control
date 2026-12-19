@@ -495,10 +495,8 @@ mod tests {
         let error = migrate(&path, NOW).unwrap_err();
         assert!(matches!(
             error,
-            SchemaError::Newer {
-                current: 9,
-                latest: 8
-            }
+            SchemaError::Newer { current, latest }
+                if current == LATEST + 1 && latest == LATEST
         ));
         assert_eq!(fs::read(&path).unwrap(), before);
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);

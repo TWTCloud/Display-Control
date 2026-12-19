@@ -78,6 +78,7 @@ pub struct LoginFields<'a> {
 pub struct ProviderButton {
     pub name: String,
     pub label: String,
+    pub href: String,
 }
 
 pub struct SetupFields<'a> {

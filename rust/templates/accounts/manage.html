@@ -34,6 +34,9 @@
 <section class="pair-card form-card" aria-labelledby="identity-title">
 <h2 class="card-title" id="identity-title">{{ locale.text("Fournisseurs d’identité", "Identity providers") }}</h2>
 {{ forms::notices("", identity_failure) }}
+{% if let Some(origin) = identity.public_origin %}
+<p class="card-note"><a href="{{ origin }}/login">{{ locale.text("Ouvrir l’adresse publique pour gérer les liaisons OIDC", "Open the public address to manage OIDC links") }}</a></p>
+{% endif %}
 {% if let Some(provider) = identity.provider %}
 <p class="card-note">{{ locale.text("Session ouverte avec", "Signed in with") }} {{ provider }}.</p>
 {% if identity.confirmed %}<p class="notice" role="status">{{ locale.text("Identité confirmée pour une modification.", "Identity confirmed for one change.") }}</p>{% endif %}
