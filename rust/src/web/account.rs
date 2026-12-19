@@ -18,6 +18,7 @@ use crate::auth::account_ui::{
 };
 use crate::auth::manage::{ManageAuth, PasswordChange, TotpEnable};
 use crate::auth::ui::qr_data_uri;
+use crate::storage::account_commands::DeletionResult;
 use crate::storage::accounts::Account;
 
 use super::access::{View, blocking, form_or_default};
@@ -219,7 +220,7 @@ enum Outcome {
     Pending(String),
     Disclose { reference: String, enabled: bool },
     ChangedPassword,
-    Deleted,
+    Deleted(DeletionResult),
 }
 
 async fn submit(
@@ -261,7 +262,11 @@ async fn submit(
         Outcome::Failed(status, failure) => {
             return account_page(&app, view, account, status, Some(failure)).await;
         }
-        Outcome::Deleted => {
+        Outcome::Deleted(deleted) => {
+            let worker = Arc::clone(&app);
+            tokio::spawn(async move {
+                worker.displays.cleanup_deleted_account(&worker.secrets, &deleted).await;
+            });
             view.session.clear();
             view.session.insert("account_deleted", Value::Bool(true));
             return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
@@ -388,13 +393,13 @@ fn apply(
             let deleted = auth
                 .delete(account, &form.password, &form.code, now)
                 .map_err(|_| WebError(StatusCode::SERVICE_UNAVAILABLE))?;
-            if deleted.is_some() {
+            if let Some(deleted) = deleted {
                 if app.onboarding {
                     let mut code = app.setup_code.lock().map_err(WebError::internal)?;
                     *code = runtime::prepare_setup_code_file(&app.directory, &app.accounts)
                         .map_err(WebError::internal)?;
                 }
-                (Outcome::Deleted, "account_deleted")
+                (Outcome::Deleted(deleted), "account_deleted")
             } else {
                 (
                     rejected(AccountFailure::DeleteCredentials),

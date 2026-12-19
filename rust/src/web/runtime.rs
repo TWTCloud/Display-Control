@@ -20,6 +20,8 @@ use tempfile::NamedTempFile;
 
 use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
+use crate::controller::displays::DisplayService;
+use crate::discovery::DisplayDiscovery;
 use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
@@ -61,7 +63,7 @@ pub async fn serve_from_environment() -> Result<(), String> {
         .map_err(|_| "L’adresse du contrôleur est indisponible.".to_owned())?
         .port();
     let local_url = controller_url(&settings.host, local_port);
-    let app = Arc::new(settings.into_app(local_url.clone())?);
+    let app = Arc::new(settings.into_app(local_url.clone(), fingerprint.clone())?);
 
     let https_handle = Handle::<SocketAddr>::new();
     let metrics_handle = Handle::<SocketAddr>::new();
@@ -119,6 +121,7 @@ struct Settings {
 
 impl Settings {
     fn from_environment() -> Result<Self, String> {
+        crate::entitlements::Settings::from_environment()?;
         controller_role()?;
         let signup_enabled = match env_setting("DISPLAY_SIGNUP_ENABLED", "")?
             .trim()
@@ -180,14 +183,24 @@ impl Settings {
         })
     }
 
-    fn into_app(self, local_url: String) -> Result<App, String> {
+    fn into_app(self, local_url: String, local_fingerprint: String) -> Result<App, String> {
         let now = epoch_seconds();
         let path = self.directory.join(DATABASE_NAME);
         let secrets = Secrets::load(&self.directory).map_err(|error| error.to_string())?;
         schema::migrate(&path, now).map_err(migration_error)?;
         ensure_relay_secret(&self.directory)?;
         let accounts = Accounts::new(path.clone());
-        let sessions = SessionStore::new(path);
+        let sessions = SessionStore::new(path.clone());
+        let displays = DisplayService::new(path, local_url.clone(), local_fingerprint.clone());
+        let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
+        let agent_port = env_setting("DISPLAY_AGENT_PORT", "8781")?;
+        let discovery = match DisplayDiscovery::start(&network, &self.host, &agent_port) {
+            Ok(discovery) => discovery,
+            Err(error) => {
+                eprintln!("Display discovery unavailable: {error}");
+                None
+            }
+        };
         sessions
             .purge_expired(now)
             .map_err(|error| error.to_string())?;
@@ -244,6 +257,8 @@ impl Settings {
             accounts,
             sessions,
             secrets,
+            displays,
+            discovery,
             limiter: Default::default(),
             disclosures: Default::default(),
             setup_code: Mutex::new(setup_code),
@@ -254,6 +269,7 @@ impl Settings {
             configured_account,
             dummy_hash,
             local_url,
+            local_fingerprint,
             public_url: self.public_url,
             local_addresses,
             trusted_proxies: self.trusted_proxies,

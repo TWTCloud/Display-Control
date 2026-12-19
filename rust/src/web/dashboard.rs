@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::extract::{ConnectInfo, Form, Path, Query, State, rejection::FormRejection};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::Response;
+use axum::{Router, routing::{get, post}};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::controller::dashboard_ui::{
+    DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus, Transport,
+    render_dashboard, render_status,
+};
+use crate::controller::displays::{DisplayError, PairInput};
+
+use super::access::{View, blocking, form_or_default};
+use super::{App, WebError, epoch_seconds};
+
+pub(super) fn router() -> Router<Arc<App>> {
+    Router::new()
+        .route("/", get(index))
+        .route("/pairing/success/{ticket}", get(pairing_status))
+        .route("/pair", post(pair))
+        .route("/pair/discovered", post(pair_discovered))
+        .route("/displays/{id}/{action}", post(display_action))
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+struct Prefill {
+    agent_url: String,
+    agent_fingerprint: String,
+    display_id: String,
+    code: String,
+}
+
+impl Prefill {
+    fn from_query(query: &HashMap<String, String>) -> Option<Self> {
+        let code = query.get("pair")?;
+        let agent_url = query.get("agent_url")?;
+        let fingerprint = query.get("agent_fingerprint")?;
+        let display_id = query.get("display_id")?;
+        if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit())
+            || agent_url.len() > 200 || !agent_url.starts_with("https://")
+            || fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !(1..=100).contains(&display_id.chars().count())
+        {
+            return None;
+        }
+        Some(Self { agent_url: agent_url.clone(), agent_fingerprint: fingerprint.clone(),
+            display_id: display_id.clone(), code: code.clone() })
+    }
+
+    fn form(&self, prefilled: bool) -> PairForm<'_> {
+        PairForm {
+            agent_url: &self.agent_url, agent_fingerprint: &self.agent_fingerprint,
+            display_id: &self.display_id, code: &self.code, prefilled,
+        }
+    }
+}
+
+struct Notice {
+    place: String,
+    text: String,
+    error: bool,
+}
+
+impl Notice {
+    fn from_cookie(value: Value) -> Option<Self> {
+        let items = value.get(" t").unwrap_or(&value).as_array()?;
+        let [place, text] = items.as_slice() else { return None };
+        Some(Self { place: place.as_str()?.to_owned(), text: text.as_str()?.to_owned(), error: false })
+    }
+}
+
+async fn index(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, WebError> {
+    let mut view = View::new(&app, &headers)?;
+    if ["pair", "agent_url", "agent_fingerprint", "display_id", "claim"]
+        .into_iter().any(|key| query.contains_key(key))
+    {
+        if let Some(prefill) = Prefill::from_query(&query) {
+            view.session.insert("pair_prefill", json!(prefill));
+        }
+        return view.redirect(&app, StatusCode::SEE_OTHER, "/");
+    }
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::FOUND, "/login");
+    };
+    let notice = view.session.take("feedback").and_then(Notice::from_cookie);
+    let prefill = view.session.take("pair_prefill").and_then(|value| serde_json::from_value(value).ok());
+    let prefilling = prefill.is_some();
+    dashboard(&app, view, principal.workspace_id, PageState {
+        notice,
+        prefill: prefill.unwrap_or_default(),
+        prefilling,
+        ..PageState::default()
+    }).await
+}
+
+async fn pairing_status(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(ticket): Path<String>,
+) -> Result<Response, WebError> {
+    let view = View::new(&app, &headers)?;
+    let worker = Arc::clone(&app);
+    let pair = blocking(move || worker.displays.store().view_ticket(&ticket).map_err(WebError::internal)).await?;
+    let (state, status, identity) = match pair.as_ref() {
+        Some(pair) if pair.paired => (PairingStatus::Paired, StatusCode::OK, pair.label.as_str()),
+        Some(pair) => (PairingStatus::Pending, StatusCode::OK, pair.label.as_str()),
+        None => (PairingStatus::Unknown, StatusCode::NOT_FOUND, ""),
+    };
+    view.html(&app, status, |screen, _| render_status(screen, state, identity).map_err(WebError::internal))
+}
+
+#[derive(Default)]
+struct PageState {
+    notice: Option<Notice>,
+    prefill: Prefill,
+    prefilling: bool,
+    discovered_code: Option<(String, String)>,
+    display_url: Option<(String, String)>,
+    status: StatusCode,
+    retry_after: Option<u64>,
+}
+
+async fn dashboard(
+    app: &Arc<App>,
+    view: View,
+    workspace: String,
+    state: PageState,
+) -> Result<Response, WebError> {
+    let worker = Arc::clone(app);
+    let (rows, lan) = blocking(move || {
+        let rows = worker.displays.store().list(&workspace).map_err(WebError::internal)?;
+        let lan = worker.accounts.lan_access(&workspace).map_err(WebError::internal)?;
+        Ok((rows, lan))
+    }).await?;
+    let discovered = app.discovery.as_ref().filter(|_| lan).map(|service| service.snapshot());
+    let discovered_cards: Option<Vec<_>> = discovered.as_ref().map(|displays| {
+        displays.iter().map(|display| DiscoveredCard {
+            key: &display.key, host_name: &display.host_name, display_id: &display.display_id,
+            paired: display.paired, code: state.discovered_code.as_ref()
+                .filter(|(key, _)| key == &display.key).map_or("", |(_, code)| code.as_str()),
+        }).collect()
+    });
+    let now = epoch_seconds();
+    let cards: Vec<_> = rows.iter().filter_map(|row| {
+        let transport = match row.transport.as_str() {
+            "lan" => Transport::Lan,
+            "remote" => Transport::Remote,
+            "web" => Transport::Web,
+            _ => return None,
+        };
+        Some(DisplayCard {
+            id: &row.id, display_id: &row.display_id, label: &row.label, agent_url: &row.agent_url,
+            url: &row.url, power: &row.power, transport,
+            offline_for: row.last_seen.map(|seen| now.saturating_sub(seen)),
+            render_status: Some(row.render_status.as_str()), restore_pending: row.restore_pending,
+            input_url: state.display_url.as_ref().filter(|(id, _)| id == &row.id).map(|(_, url)| url.as_str()),
+        })
+    }).collect();
+    let feedback = state.notice.as_ref().map(|notice| Feedback {
+        place: &notice.place, text: &notice.text, error: notice.error,
+    });
+    let mut response = view.html(app, state.status, |screen, session| {
+        render_dashboard(screen, DashboardFields {
+            csrf: session.csrf()?,
+            show_account: app.shared_password.is_none(),
+            controller_url: &app.local_url,
+            fingerprint: &app.local_fingerprint,
+            pairing: lan.then(|| state.prefill.form(state.prefilling)),
+            discovery: discovered_cards.as_deref(), displays: &cards, feedback,
+        }).map_err(WebError::internal)
+    })?;
+    if let Some(wait) = state.retry_after {
+        response.headers_mut().insert(header::RETRY_AFTER, wait.into());
+    }
+    Ok(response)
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct PairSubmission {
+    csrf: String,
+    #[serde(flatten)]
+    details: Prefill,
+    label: String,
+    service: String,
+}
+
+async fn pair(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    form: Result<Form<PairSubmission>, FormRejection>,
+) -> Result<Response, WebError> {
+    submit_pair(app, peer, headers, form, false).await
+}
+
+async fn pair_discovered(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    form: Result<Form<PairSubmission>, FormRejection>,
+) -> Result<Response, WebError> {
+    submit_pair(app, peer, headers, form, true).await
+}
+
+async fn submit_pair(
+    app: Arc<App>,
+    peer: SocketAddr,
+    headers: HeaderMap,
+    form: Result<Form<PairSubmission>, FormRejection>,
+    use_discovery: bool,
+) -> Result<Response, WebError> {
+    let view = View::new(&app, &headers)?;
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
+    };
+    let mut submission = form_or_default(form)?;
+    if !view.session.csrf_valid(&submission.csrf) {
+        return view.error(&app, StatusCode::FORBIDDEN, None);
+    }
+    let workspace = principal.workspace_id;
+    let worker = Arc::clone(&app);
+    let authorization_scope = workspace.clone();
+    let lan = blocking(move || worker.accounts.lan_access(&authorization_scope).map_err(WebError::internal)).await?;
+    let place = if use_discovery { format!("discovered:{}", submission.service) } else { "pair".to_owned() };
+    let mut state = PageState::default();
+    if !lan {
+        return feedback_page(&app, view, workspace, state, place,
+            DisplayError { code: "lan_pairing_unavailable".into(), status: 403 }).await;
+    }
+    if use_discovery {
+        let Some(discovery) = &app.discovery else {
+            return feedback_page(&app, view, workspace, state, place,
+                DisplayError { code: "discovery_unavailable".into(), status: 503 }).await;
+        };
+        let Some(display) = discovery.get(&submission.service) else {
+            return feedback_page(&app, view, workspace, state, place,
+                DisplayError { code: "discovered_display_expired".into(), status: 409 }).await;
+        };
+        if display.paired {
+            return feedback_page(&app, view, workspace, state, place,
+                DisplayError { code: "already_paired".into(), status: 409 }).await;
+        }
+        submission.label = format!("{} · {}", display.host_name, display.display_id);
+        submission.details.agent_url = display.agent_url;
+        submission.details.agent_fingerprint = display.fingerprint;
+        submission.details.display_id = display.display_id;
+        state.discovered_code = Some((submission.service.clone(), submission.details.code.clone()));
+    }
+    let ip = app.request_ip(peer, &headers);
+    let wait = app.limiter.retry_after(&ip, None);
+    if wait > 0 {
+        let text = format!("{}{wait} s.", view.text("Trop de tentatives. Veuillez réessayer dans ", "Too many attempts. Try again in "));
+        state.notice = Some(Notice { place, text, error: true });
+        state.status = StatusCode::TOO_MANY_REQUESTS;
+        state.retry_after = Some(wait);
+        if !use_discovery {
+            state.prefill = submission.details;
+        }
+        return dashboard(&app, view, workspace, state).await;
+    }
+    let worker = Arc::clone(&app);
+    let scope = workspace.clone();
+    let (result, details) = tokio::spawn(async move {
+        let details = submission.details;
+        let result = worker.displays.pair(&worker.secrets, &scope, PairInput {
+            agent_url: &details.agent_url, agent_fingerprint: &details.agent_fingerprint,
+            display_id: &details.display_id, code: &details.code, label: &submission.label,
+        }).await;
+        (result, details)
+    }).await.map_err(WebError::internal)?;
+    match result {
+        Ok(display) => {
+            let text = view.text(
+                format!("« {} » est appairé.", display.label),
+                format!("“{}” is paired.", display.label),
+            );
+            redirect_with_feedback(&app, view, &format!("display:{}", display.id), text)
+        }
+        Err(error) => {
+            if matches!(error.status, 403 | 429) && error.code != "lan_pairing_unavailable" {
+                app.limiter.record_failure(&ip, None);
+            }
+            if !use_discovery {
+                state.prefill = details;
+            }
+            feedback_page(&app, view, workspace, state, place, error).await
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct DisplaySubmission {
+    csrf: String,
+    value: String,
+}
+
+async fn display_action(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path((id, action)): Path<(String, String)>,
+    form: Result<Form<DisplaySubmission>, FormRejection>,
+) -> Result<Response, WebError> {
+    let view = View::new(&app, &headers)?;
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
+    };
+    let form = form_or_default(form)?;
+    if !view.session.csrf_valid(&form.csrf) {
+        return view.error(&app, StatusCode::FORBIDDEN, None);
+    }
+    let workspace = principal.workspace_id;
+    let worker = Arc::clone(&app);
+    let scope = workspace.clone();
+    let display_id = id.clone();
+    let operation = action.clone();
+    let value = form.value.clone();
+    let outcome = tokio::spawn(async move {
+        let label = blocking({
+            let worker = Arc::clone(&worker);
+            let scope = scope.clone();
+            let display_id = display_id.clone();
+            move || Ok(worker.displays.store().get(&scope, &display_id))
+        }).await?.map(|row| row.label).map_err(DisplayError::from);
+        let result = match label {
+            Ok(label) => {
+                if operation == "revoke" {
+                    worker.displays.revoke(&worker.secrets, &scope, &display_id).await.map(|()| label)
+                } else {
+                    worker.displays.command(&worker.secrets, &scope, &display_id, &operation, &value)
+                        .await.map(|_| label)
+                }
+            }
+            Err(error) => Err(error),
+        };
+        Ok::<_, WebError>(result)
+    }).await.map_err(WebError::internal)??;
+    let place = format!("display:{id}");
+    match outcome {
+        Ok(label) => {
+            let text = action_feedback(&view, &action, &form.value, &label);
+            redirect_with_feedback(&app, view, if action == "revoke" { "" } else { &place }, text)
+        }
+        Err(error) => {
+            let state = PageState {
+                display_url: (action == "url").then_some((id, form.value)),
+                ..PageState::default()
+            };
+            feedback_page(&app, view, workspace, state, place, error).await
+        }
+    }
+}
+
+fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> String {
+    match action {
+        "url" => view.text(format!("Page envoyée à « {label} »."), format!("Page sent to “{label}”.")),
+        "refresh" => view.text(format!("Rafraîchissement demandé pour « {label} »."), format!("Refresh requested for “{label}”.")),
+        "power" if value == "off" => view.text(format!("Extinction demandée pour « {label} »."), format!("Power off requested for “{label}”.")),
+        "power" => view.text(format!("Allumage demandé pour « {label} »."), format!("Power on requested for “{label}”.")),
+        "revoke" => view.text(format!("« {label} » est dissocié."), format!("“{label}” is unpaired.")),
+        _ => view.text(format!("Commande envoyée à « {label} »."), format!("Command sent to “{label}”.")),
+    }
+}
+
+fn redirect_with_feedback(
+    app: &App,
+    mut view: View,
+    place: &str,
+    text: String,
+) -> Result<Response, WebError> {
+    view.session.insert("feedback", json!({ " t": [place, text] }));
+    view.redirect(app, StatusCode::FOUND, "/")
+}
+
+async fn feedback_page(
+    app: &Arc<App>,
+    view: View,
+    scope: String,
+    mut state: PageState,
+    place: String,
+    error: DisplayError,
+) -> Result<Response, WebError> {
+    state.status = StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let (french, english) = display_message(&error.code);
+    state.notice = Some(Notice { place, error: true, text: view.text(french, english).to_owned() });
+    dashboard(app, view, scope, state).await
+}
+
+fn display_message(code: &str) -> (&'static str, &'static str) {
+    match code {
+        "lan_pairing_unavailable" => (
+            "Appairage local indisponible. Ce compte ne peut ajouter que des écrans distants : l’appairage par le réseau local n’est pas disponible.",
+            "Local pairing unavailable. This account can add only remote displays.",
+        ),
+        "unknown_display" => ("Écran introuvable. Cet écran n’est plus associé au contrôleur.", "Display not found. This display is no longer paired with the controller."),
+        "already_paired" => ("Écran déjà appairé. Dissociez-le de celui-ci avant de saisir un nouveau code.", "Display already paired. Unpair it before entering a new code."),
+        "discovery_unavailable" => ("Détection indisponible. La détection des écrans n’est pas disponible actuellement.", "Display discovery is currently unavailable."),
+        "discovered_display_expired" => ("Écran introuvable. Cet écran n’apparaît plus sur le réseau. Actualisez la liste, puis réessayez.", "Display not found on the network. Refresh the list and try again."),
+        "agent_unreachable" => ("Écran injoignable. Le contrôleur n’a pas pu joindre cet écran. Vérifiez qu’il est allumé et connecté au réseau.", "Display unreachable. Check that the display is powered on and connected to the network."),
+        "invalid_pairing_code" => ("Code incorrect. Le code d’appairage saisi est incorrect.", "Incorrect pairing code."),
+        "pairing_attempts_exhausted" => ("Trop de tentatives. Patientez avant de réessayer avec le code affiché sur l’écran.", "Too many attempts. Wait before trying again with the code on the display."),
+        "invalid_pairing_details" => ("Informations invalides. L’adresse ou le code saisi n’est pas valide.", "The address or code is invalid."),
+        "https_url_required" => ("Adresse non acceptée. Le contenu doit être servi en HTTPS.", "The content must be served over HTTPS."),
+        "url_credentials_forbidden" => ("Adresse non acceptée. L’adresse ne doit contenir ni identifiant ni mot de passe.", "The address must not contain a username or password."),
+        "invalid_url" => ("Adresse non acceptée. L’adresse saisie n’est pas valide.", "The address is invalid."),
+        "display_off" => ("Écran éteint. Allumez l’écran avant de lui envoyer cette commande.", "Turn on the display before sending this command."),
+        "display_disconnected" => ("Écran déconnecté. Cet écran n’est pas connecté actuellement.", "This display is currently disconnected."),
+        "display_offline" => ("Écran hors ligne. Cet écran n’est pas connecté actuellement. Réessayez quand il sera de retour en ligne.", "Display offline. Try again when it is back online."),
+        "certificate_fingerprint_mismatch" => ("Certificat différent. Le certificat de cet écran a changé. Vérifiez l’écran avant de poursuivre.", "The display certificate has changed. Check the display before continuing."),
+        _ => ("Une erreur est survenue. L’opération n’a pas pu aboutir. Veuillez réessayer.", "The operation could not be completed. Try again."),
+    }
+}

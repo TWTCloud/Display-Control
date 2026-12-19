@@ -9,6 +9,7 @@ pub mod account_commands;
 pub mod accounts;
 pub mod audit;
 mod backup;
+pub mod displays;
 mod entitlement_schema;
 mod reader_schema;
 mod relay_schema;
@@ -29,6 +30,6 @@ pub(crate) fn connect(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connect
     Ok(connection)
 }
 
-fn version(connection: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn version(connection: &Connection) -> rusqlite::Result<i64> {
     connection.pragma_query_value(None, "user_version", |row| row.get(0))
 }

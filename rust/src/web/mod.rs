@@ -12,18 +12,20 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, Router, routing::get};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ipnet::IpNet;
-use rusqlite::OpenFlags;
 use serde_json::json;
 
 use crate::auth::manage::RecoveryDisclosures;
 use crate::auth::rate_limit::AttemptLimiter;
 use crate::auth::secrets::Secrets;
 use crate::auth::ui::{Locale, Screen};
+use crate::controller::displays::DisplayService;
+use crate::discovery::DisplayDiscovery;
 use crate::storage::accounts::Accounts;
-use crate::storage::{DATABASE_NAME, connect, sessions::SessionStore};
+use crate::storage::sessions::SessionStore;
 
 mod access;
 mod account;
+mod dashboard;
 mod runtime;
 mod session;
 mod setup;
@@ -35,6 +37,8 @@ struct App {
     accounts: Accounts,
     sessions: SessionStore,
     secrets: Secrets,
+    displays: DisplayService,
+    discovery: Option<DisplayDiscovery>,
     limiter: AttemptLimiter,
     disclosures: RecoveryDisclosures,
     setup_code: Mutex<Option<String>>,
@@ -45,6 +49,7 @@ struct App {
     configured_account: Option<String>,
     dummy_hash: String,
     local_url: String,
+    local_fingerprint: String,
     public_url: String,
     local_addresses: Vec<IpAddr>,
     trusted_proxies: Vec<IpNet>,
@@ -100,6 +105,7 @@ fn routes(app: Arc<App>) -> Router {
     Router::new()
         .merge(access::router())
         .merge(account::router())
+        .merge(dashboard::router())
         .route(
             "/v1/health",
             get(|| async { Json(json!({"ok": true, "api_version": 1})) }),
@@ -139,16 +145,7 @@ fn metrics(app: Arc<App>) -> Router {
 }
 
 async fn controller_metrics(State(app): State<Arc<App>>) -> Result<String, WebError> {
-    let path = app.directory.join(DATABASE_NAME);
-    let displays = tokio::task::spawn_blocking(move || {
-        let database = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        database.query_row("SELECT COUNT(*) FROM displays", [], |row| {
-            row.get::<_, i64>(0)
-        })
-    })
-    .await
-    .map_err(WebError::internal)?
-    .map_err(WebError::internal)?;
+    let displays = access::blocking(move || app.displays.store().count().map_err(WebError::internal)).await?;
     Ok(format!(
         "# TYPE display_controller_up gauge\ndisplay_controller_up 1\n\
          # TYPE display_controller_displays gauge\ndisplay_controller_displays {displays}\n"

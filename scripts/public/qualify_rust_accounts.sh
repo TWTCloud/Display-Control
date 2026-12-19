@@ -6,7 +6,7 @@ set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 [[ "$(git -C "$root" rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]
-image="display-control-rust-accounts:${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+image="display-control-rust-controller:${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 cleanup() {
   docker image rm "$image" >/dev/null 2>&1 || true
 }
@@ -19,4 +19,4 @@ trap 'exit 143' TERM
   cargo build --locked --bin display-control
 )
 docker build --platform linux/amd64 --pull --tag "$image" "$root"
-bash "$root/scripts/public/blackbox.sh" "$image" --accounts "$root/rust/target/debug/display-control"
+bash "$root/scripts/public/blackbox.sh" "$image" --controller "$root/rust/target/debug/display-control"

@@ -79,15 +79,15 @@ pub struct SetupFields<'a> {
     pub failure: &'a str,
 }
 
-pub(super) struct AccessCopy {
-    pub(super) title: &'static str,
-    pub(super) eyebrow: &'static str,
-    pub(super) headline_top: &'static str,
-    pub(super) headline_bottom: &'static str,
-    pub(super) intro: &'static str,
-    pub(super) card_title: &'static str,
-    pub(super) submit: &'static str,
-    pub(super) status: &'static str,
+pub(crate) struct AccessCopy {
+    pub(crate) title: &'static str,
+    pub(crate) eyebrow: &'static str,
+    pub(crate) headline_top: &'static str,
+    pub(crate) headline_bottom: &'static str,
+    pub(crate) intro: &'static str,
+    pub(crate) card_title: &'static str,
+    pub(crate) submit: &'static str,
+    pub(crate) status: &'static str,
 }
 
 struct Labels {
@@ -255,23 +255,25 @@ fn catalogue(locale: Locale) -> &'static Catalogue {
     }
 }
 
-pub(super) struct Page<'a> {
-    pub(super) screen: Screen<'a>,
-    pub(super) locale: &'static str,
-    pub(super) text: &'static AccessCopy,
-    pub(super) css: &'static str,
+pub(crate) struct Page<'a> {
+    pub(crate) screen: Screen<'a>,
+    pub(crate) locale: &'static str,
+    pub(crate) text: &'static AccessCopy,
+    pub(crate) css: &'static str,
     action: &'static str,
     csrf: &'a str,
     notice: &'a str,
     failure: &'a str,
-    pub(super) show_clock: bool,
-    pub(super) show_status: bool,
-    pub(super) tone: &'static str,
-    pub(super) has_nav: bool,
+    pub(crate) show_clock: bool,
+    pub(crate) show_status: bool,
+    pub(crate) tone: &'static str,
+    pub(crate) has_nav: bool,
+    pub(crate) state: &'static str,
+    pub(crate) identity: &'a str,
 }
 
 impl<'a> Page<'a> {
-    pub(super) fn new(
+    pub(crate) fn new(
         screen: Screen<'a>,
         text: &'static AccessCopy,
         action: &'static str,
@@ -292,6 +294,8 @@ impl<'a> Page<'a> {
             show_status: !text.status.is_empty(),
             tone: "neutral",
             has_nav: false,
+            state: "web",
+            identity: "",
         }
     }
 }
@@ -439,39 +443,6 @@ pub fn render_setup_screen(
         qr,
     }
     .render()
-}
-
-const DASHBOARD_SHELL: AccessCopy = AccessCopy {
-    title: "Tableau de bord",
-    status: "Contrôleur actif",
-    ..SETUP_SCREEN
-};
-const ENGLISH_DASHBOARD_SHELL: AccessCopy = AccessCopy {
-    title: "Dashboard",
-    status: "Controller active",
-    ..DASHBOARD_SHELL
-};
-
-#[derive(Template)]
-#[template(path = "accounts/home.html")]
-struct HomeTemplate<'a> {
-    page: Page<'a>,
-    show_account: bool,
-}
-
-pub fn render_home(
-    screen: Screen<'_>,
-    csrf: &str,
-    show_account: bool,
-) -> Result<String, askama::Error> {
-    let copy = match screen.locale {
-        Locale::French => &DASHBOARD_SHELL,
-        Locale::English => &ENGLISH_DASHBOARD_SHELL,
-    };
-    let mut page = Page::new(screen, copy, "", csrf, "", "");
-    page.show_clock = true;
-    page.has_nav = true;
-    HomeTemplate { page, show_account }.render()
 }
 
 const ERROR: AccessCopy = AccessCopy {

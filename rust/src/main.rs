@@ -8,6 +8,9 @@ async fn main() -> ExitCode {
     if let Some(status) = display_control::auth::cli::dispatch(&arguments) {
         return ExitCode::from(u8::try_from(status).unwrap_or(1));
     }
+    if let Some(status) = display_control::operator::dispatch(&arguments) {
+        return ExitCode::from(status);
+    }
     if let Err(message) = display_control::web::serve_from_environment().await {
         eprintln!("{message}");
         return ExitCode::FAILURE;
