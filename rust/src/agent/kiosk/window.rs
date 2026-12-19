@@ -134,6 +134,8 @@ impl Browser {
     fn new(
         container: &gtk::Box,
         loading: &Rc<Loading>,
+        window: &gtk::Window,
+        mapped: &Rc<Cell<bool>>,
         mode: PageMode,
         dashboard_url: Option<&str>,
         runtime: Option<&Handle>,
@@ -184,7 +186,22 @@ impl Browser {
             context.allow_tls_certificate_for_host(&certificate, &pin.host());
         }
         let load = Rc::downgrade(loading);
+        let window = window.downgrade();
+        let mapped = Rc::clone(mapped);
+        let committed = Cell::new(false);
         native.connect_load_changed(move |_, event| {
+            if event == LoadEvent::Committed
+                && !committed.replace(true)
+                && !mapped.get()
+                && let Some(surface) = window
+                    .upgrade()
+                    .filter(|window| window.is_visible())
+                    .and_then(|window| window.window())
+            {
+                // A window manager may still have the initial map request queued at
+                // startup. Reassert fullscreen once the web view has committed a page.
+                surface.fullscreen();
+            }
             if let Some(loading) = load.upgrade() {
                 match event {
                     LoadEvent::Started => loading.start(),
@@ -233,6 +250,7 @@ pub(super) struct KioskWindow {
     browser: Option<Browser>,
     pairing_code: Option<String>,
     restore_at: Option<Instant>,
+    mapped: Rc<Cell<bool>>,
 }
 
 impl KioskWindow {
@@ -247,6 +265,21 @@ impl KioskWindow {
         window.set_widget_name("display-control-kiosk");
         window.set_decorated(false);
         window.set_focus_on_map(interactive);
+        let mapped = Rc::new(Cell::new(false));
+        window.connect_map_event({
+            let mapped = Rc::clone(&mapped);
+            move |_, _| {
+                mapped.set(true);
+                glib::Propagation::Proceed
+            }
+        });
+        window.connect_unmap_event({
+            let mapped = Rc::clone(&mapped);
+            move |_, _| {
+                mapped.set(false);
+                glib::Propagation::Proceed
+            }
+        });
 
         let overlay = gtk::Overlay::new();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -261,6 +294,7 @@ impl KioskWindow {
             browser: None,
             pairing_code: None,
             restore_at: None,
+            mapped,
         }
     }
 
@@ -373,6 +407,8 @@ impl KioskWindow {
             self.browser = Some(Browser::new(
                 &self.content,
                 &self.loading,
+                &self.window,
+                &self.mapped,
                 mode,
                 dashboard_url,
                 runtime,
