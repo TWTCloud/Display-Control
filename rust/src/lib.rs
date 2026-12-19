@@ -5,7 +5,9 @@ pub mod controller;
 pub mod discovery;
 pub mod entitlements;
 pub mod operator;
+pub mod reader;
 pub mod storage;
+pub mod surfaces;
 pub mod usage;
 pub mod web;
 
