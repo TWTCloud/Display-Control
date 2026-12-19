@@ -26,7 +26,7 @@ use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
 
-use super::{App, epoch_seconds, metrics, routes, token};
+use super::{App, epoch_seconds, metrics, reader::ReaderSettings, routes, token};
 
 const SETUP_CODE_NAME: &str = "setup.code";
 const SHARED_PASSWORD_SECONDS: i64 = 31 * 24 * 3_600;
@@ -109,6 +109,8 @@ struct Settings {
     port: u16,
     metrics_port: u16,
     public_url: String,
+    reader: Option<ReaderSettings>,
+    entitlements: crate::entitlements::Settings,
     admin_email: String,
     admin_password: String,
     signup_enabled: bool,
@@ -121,7 +123,7 @@ struct Settings {
 
 impl Settings {
     fn from_environment() -> Result<Self, String> {
-        crate::entitlements::Settings::from_environment()?;
+        let entitlements = crate::entitlements::Settings::from_environment()?;
         controller_role()?;
         let signup_enabled = match env_setting("DISPLAY_SIGNUP_ENABLED", "")?
             .trim()
@@ -133,6 +135,7 @@ impl Settings {
             _ => return Err("DISPLAY_SIGNUP_ENABLED must be true or false".to_owned()),
         };
         let public_url = public_origin(&env_setting("DISPLAY_PUBLIC_URL", "")?)?;
+        let reader = ReaderSettings::from_environment(&public_url)?;
         let admin_email = normalize_email(&env_setting("DISPLAY_ADMIN_EMAIL", "")?);
         let admin_password = admin_password()?;
         if signup_enabled {
@@ -172,6 +175,8 @@ impl Settings {
             port: port("DISPLAY_SERVER_PORT", "8780")?,
             metrics_port: port("DISPLAY_SERVER_METRICS_PORT", "8782")?,
             public_url,
+            reader,
+            entitlements,
             admin_email,
             admin_password,
             signup_enabled,
@@ -191,7 +196,7 @@ impl Settings {
         ensure_relay_secret(&self.directory)?;
         let accounts = Accounts::new(path.clone());
         let sessions = SessionStore::new(path.clone());
-        let displays = DisplayService::new(path, local_url.clone(), local_fingerprint.clone());
+        let displays = DisplayService::new(path.clone(), local_url.clone(), local_fingerprint.clone());
         let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
         let agent_port = env_setting("DISPLAY_AGENT_PORT", "8781")?;
         let discovery = match DisplayDiscovery::start(&network, &self.host, &agent_port) {
@@ -252,6 +257,9 @@ impl Settings {
         if let Ok(address) = self.host.parse() {
             local_addresses.push(address);
         }
+        let reader = self.reader.map(|settings| {
+            settings.create(path, secrets.session_key(), &local_url, &local_addresses, self.entitlements)
+        }).transpose()?;
         Ok(App {
             directory: self.directory,
             accounts,
@@ -259,6 +267,7 @@ impl Settings {
             secrets,
             displays,
             discovery,
+            reader,
             limiter: Default::default(),
             disclosures: Default::default(),
             setup_code: Mutex::new(setup_code),

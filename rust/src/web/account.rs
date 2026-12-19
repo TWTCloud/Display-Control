@@ -397,6 +397,7 @@ fn apply(
                 .delete(account, &form.password, &form.code, now)
                 .map_err(|_| WebError(StatusCode::SERVICE_UNAVAILABLE))?;
             if let Some(deleted) = deleted {
+                notify_deleted_readers(app, &deleted);
                 if app.onboarding {
                     let mut code = app.setup_code.lock().map_err(WebError::internal)?;
                     *code = runtime::prepare_setup_code_file(&app.directory, &app.accounts)
@@ -423,4 +424,19 @@ fn apply(
 
 fn rejected(failure: AccountFailure<'static>) -> Outcome {
     Outcome::Failed(StatusCode::UNAUTHORIZED, failure)
+}
+
+fn notify_deleted_readers(app: &App, deleted: &DeletionResult) {
+    let Some(reader) = &app.reader else { return };
+    let Some(workspace) = deleted.workspace_id.as_deref() else { return };
+    for snapshot in &deleted.displays {
+        let transport = snapshot.get("transport");
+        let id = snapshot.get("id");
+        if let (Some(rusqlite::types::Value::Text(transport)), Some(rusqlite::types::Value::Text(id))) = (transport, id)
+            && transport == "web"
+            && reader.hub.notify_revocation(workspace, id).is_err()
+        {
+            eprintln!("auth event=deleted_account_cleanup_failed transport=web");
+        }
+    }
 }

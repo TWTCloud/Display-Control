@@ -132,6 +132,12 @@ fn normalize_origin(value: &str) -> Option<Url> {
     if parsed.scheme() != "https" || parsed.host().is_none() {
         return None;
     }
+    if matches!(parsed.host(), Some(url::Host::Ipv4(_))) {
+        let address = raw.split(':').next()?.trim_end_matches('.');
+        if address.parse::<std::net::Ipv4Addr>().is_err() {
+            return None;
+        }
+    }
     if let Some(domain) = parsed.domain()
         && (domain.len() > 254 || !domain.trim_end_matches('.').split('.').all(|label| {
             !label.is_empty() && label.len() <= 63

@@ -22,8 +22,11 @@ case "${GITHUB_WORKFLOW_REF:-}" in
       scenarios+='|CLI account setup, create, reset and deletion'
       scenarios+='|CLI plan reporting and backup invalidation'
       scenarios+='|Agent LAN, appairage, commandes et isolation des espaces'
+      scenarios+='|Lecteur web v2, appairage, commandes et repli HTTPS'
+      scenarios+='|Lecteur web, ressources HTTP et séparation des origines'
       arguments=(--test --test-concurrency=1 --test-name-pattern "^($scenarios)$"
-        /contract-tests/blackbox/http-cli.test.mjs /contract-tests/blackbox/lan.test.mjs)
+        /contract-tests/blackbox/http-cli.test.mjs /contract-tests/blackbox/lan.test.mjs
+        /contract-tests/blackbox/reader-agent.test.mjs /contract-tests/blackbox/reader-boundary.test.mjs)
     else
       [[ $# == 2 && -x "$2" ]]
       storage_path="/usr/local/bin/display-control-storage"
@@ -54,6 +57,7 @@ mkdir -p "$context/fixtures/legacy"
 cp "$root"/tests/blackbox/*.mjs "$root"/tests/blackbox/package*.json "$context/"
 cp "$root/tests/blackbox/fixtures/lan_agent.py" "$context/fixtures/"
 cp -R "$root/tests/fixtures/reader" "$context/fixtures/reader"
+cp -R "$root/display_control/reader" "$context/fixtures/reader/assets"
 git -C "$root" fetch --no-tags --depth=1 origin "$legacy_sha"
 git -C "$root" archive "$legacy_sha" display_control | tar -xf - -C "$context/fixtures/legacy"
 docker image inspect "$application" >/dev/null

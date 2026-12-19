@@ -1,0 +1,7 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "accounts/access.html" %}
+{% block fields %}
+<input type="hidden" name="code" value="{{ fields.code }}">
+<input type="hidden" name="name" value="{{ fields.name }}">
+<input type="hidden" name="replace_surface_id" value="{{ fields.replace_surface_id }}">
+{% endblock %}
