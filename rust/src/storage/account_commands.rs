@@ -224,11 +224,7 @@ fn display_snapshots(
     workspace_id: &str,
 ) -> rusqlite::Result<Vec<DisplaySnapshot>> {
     let mut query = db.prepare("SELECT * FROM displays WHERE workspace_id = ? ORDER BY id")?;
-    let columns: Vec<String> = query
-        .column_names()
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let columns: Vec<String> = query.column_names().map(str::to_owned).collect();
     let snapshots = query.query_map([workspace_id], |row| {
         columns
             .iter()
