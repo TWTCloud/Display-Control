@@ -3,18 +3,31 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
 
-options=()
+options=(--env DISPLAY_CONTROL_COMMAND)
 arguments=()
 case "${GITHUB_WORKFLOW_REF:-}" in
   "${GITHUB_REPOSITORY:?}/.github/workflows/public-ci.yml@"*)
     [[ $# == 1 ]]
     ;;
   "$GITHUB_REPOSITORY/.github/workflows/rust-ci.yml@"*)
-    [[ $# == 2 && -x "$2" ]]
-    storage_path="/usr/local/bin/display-control-storage"
-    options=(--mount "type=bind,source=$2,target=$storage_path,readonly"
-      --env "DISPLAY_CONTROL_STORAGE_COMMAND=$storage_path" --entrypoint /usr/bin/node)
-    arguments=(--test /contract-tests/blackbox/legacy-fixture.test.mjs)
+    if [[ $# == 3 && "$2" == --accounts ]]; then
+      [[ -x "$3" ]]
+      controller_path="/usr/local/bin/display-control"
+      options=(--mount "type=bind,source=$3,target=$controller_path,readonly"
+        --env "DISPLAY_CONTROL_COMMAND=[\"$controller_path\"]" --entrypoint /usr/bin/node)
+      scenarios='HTTPS health, first account, session cookie, CSRF, metrics and logout'
+      scenarios+='|Base64 configuration enables the shared password mode'
+      scenarios+='|Configured account sessions survive a controller swap'
+      scenarios+='|TOTP challenge and one-time recovery codes'
+      scenarios+='|CLI account setup, create, reset and deletion'
+      arguments=(--test --test-name-pattern "^($scenarios)$" /contract-tests/blackbox/http-cli.test.mjs)
+    else
+      [[ $# == 2 && -x "$2" ]]
+      storage_path="/usr/local/bin/display-control-storage"
+      options+=(--mount "type=bind,source=$2,target=$storage_path,readonly"
+        --env "DISPLAY_CONTROL_STORAGE_COMMAND=$storage_path" --entrypoint /usr/bin/node)
+      arguments=(--test /contract-tests/blackbox/legacy-fixture.test.mjs)
+    fi
     ;;
   *) exit 2 ;;
 esac
@@ -44,4 +57,4 @@ docker build --platform linux/amd64 --pull=false --build-arg "APPLICATION_IMAGE=
   --file "$root/tests/blackbox/Dockerfile" --tag "$image" "$context"
 docker run --pull never --rm --init --name "$name" --network none --read-only \
   --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=128m \
-  --env DISPLAY_CONTROL_COMMAND "${options[@]}" "$image" "${arguments[@]}"
+  "${options[@]}" "$image" "${arguments[@]}"

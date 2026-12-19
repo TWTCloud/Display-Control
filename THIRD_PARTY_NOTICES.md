@@ -71,6 +71,20 @@ Microsystems, Inc. » dans la clause de non-endossement, alors que l'EDL-1.0 de
 l'amont désigne « Eclipse Foundation, Inc. ». Le texte de référence est ici
 celui de l'amont (annexe A).
 
+## Fernet dans le port Rust
+
+Le port des comptes lit et écrit les mêmes données Fernet avec la crate
+`fernet` 0.2.2 et son moteur RustCrypto. Les sources de cette version sont
+sous MPL-2.0 et ne portent pas la mention de l'annexe B. La MPL désigne
+l'AGPLv3 comme licence secondaire et permet la combinaison selon son §3.3.
+[Sources de fernet 0.2.2](https://github.com/mozilla-services/fernet-rs/tree/0.2.2) · [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/)
+
+À la bascule de la distribution, joindre aux binaires les avis de la version
+verrouillée et l'accès aux sources correspondantes. Distribuer ces fichiers
+aux conditions de la MPL-2.0 ainsi qu'aux conditions de la licence secondaire
+applicable à l'œuvre combinée.
+[Conditions Mozilla pour la distribution](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
+
 ## Annexe A. Eclipse Distribution License 1.0 (paho-mqtt)
 
 Texte du fichier `edl-v10` du tag v2.1.0 de

@@ -1,0 +1,17 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% import "components/forms.html" as forms %}
+{% block content %}
+<div class="pair-layout"><section class="instructions">
+<p class="eyebrow">{{ page.text.eyebrow }}</p>
+<h1>{{ page.text.headline_top }}<br>{{ page.text.headline_bottom }}</h1>
+<p class="intro">{{ page.text.intro }}</p>
+{% block aside %}{% endblock %}</section>
+<section class="pair-card form-card" aria-label="{{ page.text.title }}">
+<h2 class="card-title">{{ page.text.card_title }}</h2><p class="card-note">{{ note }}</p>
+{{ forms::notices(page.notice, page.failure) }}
+<form method="post" action="{{ page.action }}">{{ forms::csrf(page.csrf) }}
+{% block fields %}{% endblock %}
+<button class="button button-primary button-wide" type="submit">{{ page.text.submit }}</button></form>
+{% block extra %}{% endblock %}</section></div>
+{% endblock %}

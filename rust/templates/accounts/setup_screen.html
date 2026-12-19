@@ -1,0 +1,40 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+<div class="pair-layout"><section class="instructions">
+<p class="eyebrow">{{ page.screen.locale.text("Bienvenue", "Welcome") }}</p>
+<h1>{{ page.screen.locale.text("Configurons", "Set up") }}<br>{{ page.screen.locale.text("votre contrôleur.", "your controller.") }}</h1>
+<p class="intro">{{ page.screen.locale.text("Votre tableau de bord commence ici.", "Your dashboard starts here.") }}</p>
+<ol class="steps">
+<li><div><strong>{{ page.screen.locale.text("Ouvrez la page de configuration", "Open the setup page") }}</strong>
+{% if qr.is_some() %}
+{{ page.screen.locale.text("Depuis votre téléphone, scannez le QR code ou ouvrez l’adresse suivante.", "On your phone, scan the QR code or open this address.") }}
+{% else %}
+{{ page.screen.locale.text("Depuis un appareil du même réseau, ouvrez l’adresse suivante.", "On a device on the same network, open this address.") }}
+{% endif %}<br><span class="controller-address">{{ address }}</span></div></li>
+<li><div><strong>{{ page.screen.locale.text("Saisissez le code affiché ici", "Enter the code shown here") }}</strong>
+{{ page.screen.locale.text("Renseignez ensuite votre adresse e-mail et un mot de passe pour créer le compte administrateur.", "Then enter your email address and a password to create the administrator account.") }}</div></li>
+</ol>
+<div class="manual-access"><span>{{ page.screen.locale.text("Un clavier et une souris sont branchés ?", "Have a keyboard and mouse connected?") }}</span>
+<a class="button" href="/setup?manual=1">{{ page.screen.locale.text("Configurer manuellement", "Set up manually") }}</a></div>
+</section>
+<section class="pair-card" aria-label="{{ page.screen.locale.text("Informations d’installation", "Setup information") }}">
+<p class="card-label">{{ page.screen.locale.text("Votre code d’installation", "Your setup code") }}</p>
+<strong class="code code-setup" role="status">{{ code }}</strong>
+{% match qr %}
+{% when Some with (src) %}
+<div class="qr-block"><img class="qr" src="{{ src }}" alt="{{ page.screen.locale.text("QR code vers la page de configuration, code prérempli", "QR code for the setup page with the code prefilled") }}">
+<p class="qr-label"><strong>{{ page.screen.locale.text("SCANNEZ POUR CONFIGURER", "SCAN TO SET UP") }}</strong>
+{{ page.screen.locale.text("Avec votre téléphone, ouvrez la page de configuration : le code est prérempli.", "Open the setup page on your phone. The code is already filled in.") }}</p></div>
+{% when None %}
+<p class="qr-label">{{ page.screen.locale.text("Saisissez ce code sur la page de configuration.", "Enter this code on the setup page.") }}</p>
+{% endmatch %}
+</section></div>
+{% endblock %}
+{% block script %}
+setInterval(function () {
+  fetch("/setup", {method: "HEAD", cache: "no-store", redirect: "manual"})
+    .then(function (response) { if (!response.ok) location.reload(); })
+    .catch(function () {});
+}, 3000);
+{% endblock %}

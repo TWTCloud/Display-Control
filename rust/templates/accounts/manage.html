@@ -1,0 +1,123 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% import "components/forms.html" as forms %}
+
+{% macro password_field(field_id) %}
+<div><label for="{{ field_id }}">{{ copy.password }}</label>
+<input id="{{ field_id }}" type="password" name="password" autocomplete="current-password" required></div>
+{% endmacro %}
+
+{% macro factor_field(field_id) %}
+<div><label for="{{ field_id }}">{{ copy.factor_code }}</label>
+<input id="{{ field_id }}" name="code" inputmode="text" maxlength="10" autocomplete="one-time-code" required></div>
+{% endmacro %}
+
+{% block nav %}
+<nav class="header-actions" aria-label="{{ page.text.title }}">
+<a class="button" href="/account">{{ page.text.title }}</a>
+<form method="post" action="/logout">{{ forms::csrf(fields.csrf) }}
+<button class="button" type="submit">{{ copy.sign_out }}</button></form>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="pair-layout account-layout">
+<section class="instructions">
+<p class="eyebrow">{{ page.text.eyebrow }}</p>
+<h1>{{ page.text.headline_top }}<br>{{ page.text.headline_bottom }}</h1>
+<p class="intro">{{ intro }}</p>
+<p class="manual-access"><a class="button" href="/">{{ copy.back }}</a></p>
+</section>
+<div class="card-stack">
+<section class="pair-card form-card" aria-labelledby="totp-title">
+<div class="card-head"><h2 class="card-title" id="totp-title">{{ page.text.card_title }}</h2>
+{% match fields.totp %}
+{% when TotpState::Enabled { .. } %}<span class="pill"><i class="dot"></i> {{ copy.totp.enabled_status }}</span>
+{% when TotpState::Pending { .. } %}<span class="pill pill-neutral">{{ copy.totp.pending_status }}</span>
+{% when TotpState::Disabled %}<span class="pill pill-off"><i class="dot"></i> {{ copy.totp.disabled_status }}</span>
+{% endmatch %}
+</div>
+{% match fields.totp %}
+{% when TotpState::Enabled { .. } %}
+<p class="card-note">{{ copy.totp.enabled_note }}</p>
+{{ forms::notices("", failures.totp) }}
+<form method="post" action="/account/totp/disable">{{ forms::csrf(fields.csrf) }}
+{{ password_field("account-password") }}
+{{ factor_field("disable-code") }}
+<button class="button button-danger" type="submit">{{ copy.totp.disable }}</button></form>
+{% when TotpState::Pending { secret, qr_data_uri } %}
+<p class="card-note">{{ copy.totp.pending_note }}</p>
+<img class="totp-qr" src="{{ qr_data_uri }}" alt="{{ copy.totp.qr_alt }}">
+<p class="card-note">{{ copy.totp.key }} <code class="totp-secret">{{ secret }}</code></p>
+{{ forms::notices("", failures.totp) }}
+<form method="post" action="/account/totp/enable">{{ forms::csrf(fields.csrf) }}
+<div><label for="totp-code">{{ copy.totp.app_code }}</label>
+<input id="totp-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></div>
+<button class="button button-primary" type="submit">{{ copy.totp.enable }}</button></form>
+{% when TotpState::Disabled %}
+<p class="card-note">{{ copy.totp.disabled_note }}</p>
+<form method="post" action="/account/totp/start">{{ forms::csrf(fields.csrf) }}
+<button class="button button-primary" type="submit">{{ copy.totp.start }}</button></form>
+{% endmatch %}
+</section>
+{% if let TotpState::Enabled { disclosure, .. } = fields.totp %}
+<section class="pair-card form-card" aria-labelledby="recovery-title">
+<div class="card-head"><h2 class="card-title" id="recovery-title">{{ copy.recovery.title }}</h2></div>
+{% match disclosure %}
+{% when RecoveryDisclosure::Codes(codes) %}
+{{ forms::notices(copy.recovery.show, "") }}
+<ul class="recovery-codes">{% for code in codes.iter() %}
+<li><code class="recovery-code">{{ code }}</code></li>
+{% endfor %}</ul>
+{% when RecoveryDisclosure::Expired %}
+<p class="notice notice-warning" role="status">{{ copy.recovery.expired }}</p>
+{% when RecoveryDisclosure::None %}
+{% endmatch %}
+{% if recovery_running_low %}
+<p class="notice notice-warning" role="status">{{ recovery_count }}</p>
+{% else %}
+<p class="card-note">{{ recovery_count }}</p>
+{% endif %}
+<p class="card-note">{{ copy.recovery.note }}</p>
+{{ forms::notices("", failures.recovery) }}
+<form method="post" action="/account/recovery-codes">{{ forms::csrf(fields.csrf) }}
+{{ password_field("recovery-password") }}
+{{ factor_field("recovery-code") }}
+<button class="button" type="submit">{{ copy.recovery.regenerate }}</button></form>
+</section>
+{% endif %}
+<section class="pair-card form-card" aria-labelledby="password-title">
+<div class="card-head"><h2 class="card-title" id="password-title">{{ copy.password }}</h2></div>
+{% if fields.password_managed %}
+<p class="card-note">{{ copy.change.managed }}</p>
+{% else %}
+{% if fields.password_changed %}{{ forms::notices(copy.change.changed, "") }}{% endif %}
+<p class="card-note">{{ copy.change.note }}</p>
+{{ forms::notices("", failures.password) }}
+<form method="post" action="/account/password">{{ forms::csrf(fields.csrf) }}
+<div><label for="current-password">{{ copy.change.current }}</label>
+<input id="current-password" type="password" name="current" autocomplete="current-password" required></div>
+<div><label for="new-password">{{ new_password_label }}</label>
+<input id="new-password" type="password" name="password" autocomplete="new-password" minlength="{{ minimum_password_length }}" required></div>
+<div><label for="new-confirmation">{{ copy.change.confirm }}</label>
+<input id="new-confirmation" type="password" name="confirmation" autocomplete="new-password" minlength="{{ minimum_password_length }}" required></div>
+<button class="button button-primary" type="submit">{{ copy.change.submit }}</button></form>
+{% endif %}
+</section>
+{% if fields.config_managed %}
+<section class="pair-card form-card"><h2 class="card-title">{{ copy.delete.managed_title }}</h2>
+<p class="card-note">{{ copy.delete.managed }}</p></section>
+{% else %}
+<section class="pair-card form-card" aria-labelledby="delete-title">
+<h2 class="card-title" id="delete-title">{{ copy.delete.title }}</h2>
+<p class="card-note">{{ copy.delete.note }}</p>
+{{ forms::notices("", failures.delete) }}
+<form method="post" action="/account/delete" data-confirm="{{ copy.delete.confirm }}">{{ forms::csrf(fields.csrf) }}
+{{ password_field("delete-password") }}
+{% if totp_enabled %}{{ factor_field("delete-code") }}{% endif %}
+<button class="button button-danger" type="submit">{{ copy.delete.title }}</button></form>
+</section>
+{% endif %}
+</div>
+</div>
+{% endblock %}

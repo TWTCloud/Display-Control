@@ -1,0 +1,30 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "accounts/access.html" %}
+{% block aside %}
+<ol class="steps">
+<li><div><strong>{{ labels.read_code }}</strong>
+{{ labels.code_location }}</div></li>
+<li><div><strong>{{ labels.choose_details }}</strong>
+{{ labels.details }}</div></li>
+</ol>
+{% endblock %}
+{% block fields %}
+<div><label for="setup-code">{{ labels.code }}</label>
+<input id="setup-code" name="setup_code"{% if let Some(code) = fields.local_code %} value="{{ code }}"{% endif %} autocomplete="off" autocapitalize="none" spellcheck="false"{% if fields.local_code.is_none() %} autofocus{% endif %} required></div>
+<div><label for="setup-email">{{ labels.email }}</label>
+<input id="setup-email" type="email" name="email" autocomplete="username" value="{{ fields.email }}"{% if fields.local_code.is_some() %} autofocus{% endif %} required></div>
+<div><label for="setup-password">{{ labels.initial_password }}</label>
+<input id="setup-password" type="password" name="password" autocomplete="new-password" minlength="12" required></div>
+<div><label for="setup-confirmation">{{ labels.confirm_password }}</label>
+<input id="setup-confirmation" type="password" name="confirmation" autocomplete="new-password" minlength="12" required></div>
+{% endblock %}
+{% block extra %}
+{% if fields.local_code.is_some() %}<p class="card-note"><a href="/setup">{{ labels.back_to_code }}</a></p>{% endif %}
+{% endblock %}
+{% block script %}
+var m = /^#code=([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/i.exec(location.hash);
+if (m) {
+  document.getElementById("setup-code").value = m[1];
+  history.replaceState(null, "", location.pathname);
+}
+{% endblock %}

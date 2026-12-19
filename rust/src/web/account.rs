@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::extract::{ConnectInfo, Form, Path, State, rejection::FormRejection};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::{
+    Router,
+    routing::{get, post},
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::auth::account_ui::{
+    AccountFailure, AccountFields, RecoveryDisclosure, TotpState, render_account,
+};
+use crate::auth::manage::{ManageAuth, PasswordChange, TotpEnable};
+use crate::auth::ui::qr_data_uri;
+use crate::storage::accounts::Account;
+
+use super::access::{View, blocking, form_or_default};
+use super::{App, WebError, epoch_seconds, runtime};
+
+pub(super) fn router() -> Router<Arc<App>> {
+    Router::new()
+        .route("/account", get(account))
+        .route("/account/{action}", post(general_action))
+        .route("/account/totp/{action}", post(totp_action))
+}
+
+fn manager(app: &App) -> ManageAuth<'_> {
+    ManageAuth::new(&app.accounts, &app.sessions, &app.secrets, &app.disclosures)
+}
+
+struct DisclosureView {
+    remaining: i64,
+    was_requested: bool,
+    codes: Option<Vec<String>>,
+}
+
+enum FactorView {
+    Disabled,
+    Pending { secret: String, qr: String },
+    Enabled(DisclosureView),
+}
+
+async fn account(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, WebError> {
+    let view = View::new(&app, &headers)?;
+    if app.shared_password.is_some() {
+        return view.error(&app, StatusCode::NOT_FOUND, None);
+    }
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::FOUND, "/login");
+    };
+    account_page(&app, view, principal.account, StatusCode::OK, None).await
+}
+
+async fn account_page(
+    app: &Arc<App>,
+    mut view: View,
+    account: String,
+    status: StatusCode,
+    failure: Option<AccountFailure<'static>>,
+) -> Result<Response, WebError> {
+    let sid = view.session.sid().unwrap_or_default().to_owned();
+    let pending = view
+        .session
+        .get("totp_setup")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let reference = view
+        .session
+        .take("recovery_codes_once")
+        .and_then(|value| value.as_str().map(str::to_owned));
+    let password_changed = view.session.take("password_changed").is_some();
+    let password_managed = app.configured_account.as_deref() == Some(account.as_str());
+    let worker = Arc::clone(app);
+    let Some((config_managed, factor)) = blocking(move || {
+        let Some(user) = worker.accounts.user(&account).map_err(WebError::internal)? else {
+            return Ok(None);
+        };
+        let factor = factor_view(
+            &worker,
+            &user,
+            &sid,
+            pending.as_deref(),
+            reference.as_deref(),
+        )?;
+        Ok(Some((user.config_managed, factor)))
+    })
+    .await?
+    else {
+        return view.redirect(app, StatusCode::FOUND, "/login");
+    };
+    view.html(app, status, |screen, session| {
+        let totp = match &factor {
+            FactorView::Disabled => TotpState::Disabled,
+            FactorView::Pending { secret, qr } => TotpState::Pending {
+                secret,
+                qr_data_uri: qr,
+            },
+            FactorView::Enabled(disclosure) => TotpState::Enabled {
+                remaining: disclosure.remaining,
+                disclosure: match &disclosure.codes {
+                    Some(codes) => RecoveryDisclosure::Codes(codes),
+                    None if disclosure.was_requested => RecoveryDisclosure::Expired,
+                    None => RecoveryDisclosure::None,
+                },
+            },
+        };
+        render_account(
+            screen,
+            AccountFields {
+                csrf: session.csrf()?,
+                password_managed,
+                config_managed,
+                totp,
+                password_changed,
+                failure,
+            },
+        )
+        .map_err(WebError::internal)
+    })
+}
+
+fn factor_view(
+    app: &App,
+    user: &Account,
+    sid: &str,
+    pending: Option<&str>,
+    reference: Option<&str>,
+) -> Result<FactorView, WebError> {
+    let auth = manager(app);
+    if user.totp_secret.is_some() {
+        let remaining = auth
+            .remaining_recovery_codes(&user.id)
+            .map_err(WebError::internal)?;
+        let codes = reference
+            .and_then(|reference| auth.take_disclosure(&user.id, sid, reference, epoch_seconds()));
+        return Ok(FactorView::Enabled(DisclosureView {
+            remaining,
+            was_requested: reference.is_some(),
+            codes,
+        }));
+    }
+    if let Some(sealed) = pending
+        && let Some(pending) = auth
+            .pending_totp(&user.id, sealed)
+            .map_err(WebError::internal)?
+    {
+        let qr = qr_data_uri(&pending.uri, 6).map_err(WebError::internal)?;
+        return Ok(FactorView::Pending {
+            secret: pending.secret,
+            qr,
+        });
+    }
+    Ok(FactorView::Disabled)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Password,
+    RecoveryCodes,
+    Delete,
+    StartTotp,
+    EnableTotp,
+    DisableTotp,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SecurityForm {
+    csrf: String,
+    current: String,
+    password: String,
+    confirmation: String,
+    code: String,
+}
+
+async fn general_action(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(action): Path<String>,
+    form: Result<Form<SecurityForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    let action = match action.as_str() {
+        "password" => Action::Password,
+        "recovery-codes" => Action::RecoveryCodes,
+        "delete" => Action::Delete,
+        _ => return View::new(&app, &headers)?.error(&app, StatusCode::NOT_FOUND, None),
+    };
+    submit(app, peer, headers, action, form).await
+}
+
+async fn totp_action(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(action): Path<String>,
+    form: Result<Form<SecurityForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    let action = match action.as_str() {
+        "start" => Action::StartTotp,
+        "enable" => Action::EnableTotp,
+        "disable" => Action::DisableTotp,
+        _ => return View::new(&app, &headers)?.error(&app, StatusCode::NOT_FOUND, None),
+    };
+    submit(app, peer, headers, action, form).await
+}
+
+enum Outcome {
+    Redirect,
+    NotFound,
+    Blocked(u64),
+    Failed(StatusCode, AccountFailure<'static>),
+    Pending(String),
+    Disclose { reference: String, enabled: bool },
+    ChangedPassword,
+    Deleted,
+}
+
+async fn submit(
+    app: Arc<App>,
+    peer: SocketAddr,
+    headers: HeaderMap,
+    action: Action,
+    form: Result<Form<SecurityForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    let mut view = View::new(&app, &headers)?;
+    if app.shared_password.is_some() {
+        return view.error(&app, StatusCode::NOT_FOUND, None);
+    }
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
+    };
+    let form = form_or_default(form)?;
+    if !view.session.csrf_valid(&form.csrf) {
+        return view.error(&app, StatusCode::FORBIDDEN, None);
+    }
+    let account = principal.account;
+    let actor = account.clone();
+    let sid = view.session.sid().unwrap_or_default().to_owned();
+    let pending = view
+        .session
+        .get("totp_setup")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let ip = app.request_ip(peer, &headers);
+    let worker = Arc::clone(&app);
+    let outcome =
+        blocking(move || apply(&worker, &actor, &sid, &pending, &ip, action, form)).await?;
+    match outcome {
+        Outcome::NotFound => return view.error(&app, StatusCode::NOT_FOUND, None),
+        Outcome::Blocked(wait) => {
+            return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
+        }
+        Outcome::Failed(status, failure) => {
+            return account_page(&app, view, account, status, Some(failure)).await;
+        }
+        Outcome::Deleted => {
+            view.session.clear();
+            view.session.insert("account_deleted", Value::Bool(true));
+            return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
+        }
+        Outcome::Pending(secret) => view.session.insert("totp_setup", Value::String(secret)),
+        Outcome::Disclose { reference, enabled } => {
+            if enabled {
+                view.session.take("totp_setup");
+            }
+            view.session
+                .insert("recovery_codes_once", Value::String(reference));
+        }
+        Outcome::ChangedPassword => view.session.insert("password_changed", Value::Bool(true)),
+        Outcome::Redirect => {}
+    }
+    view.redirect(&app, StatusCode::FOUND, "/account")
+}
+
+fn apply(
+    app: &App,
+    account: &str,
+    sid: &str,
+    pending: &str,
+    ip: &str,
+    action: Action,
+    form: SecurityForm,
+) -> Result<Outcome, WebError> {
+    let Some(user) = app.accounts.user(account).map_err(WebError::internal)? else {
+        return Ok(Outcome::NotFound);
+    };
+    if action == Action::Password && app.configured_account.as_deref() == Some(account)
+        || action == Action::RecoveryCodes && user.totp_secret.is_none()
+        || action == Action::Delete && user.config_managed
+    {
+        return Ok(Outcome::NotFound);
+    }
+
+    let auth = manager(app);
+    let key = app.secrets.account_key(&user.email);
+    let now = epoch_seconds();
+    if action == Action::StartTotp {
+        return Ok(auth
+            .start_totp(account)
+            .map_err(WebError::internal)?
+            .map_or(Outcome::Redirect, Outcome::Pending));
+    }
+    if action == Action::EnableTotp {
+        return match auth
+            .enable_totp(account, sid, pending, &form.code, now)
+            .map_err(WebError::internal)?
+        {
+            TotpEnable::Unavailable => Ok(Outcome::Redirect),
+            TotpEnable::IncorrectCode => Ok(Outcome::Failed(
+                StatusCode::BAD_REQUEST,
+                AccountFailure::TotpCode,
+            )),
+            TotpEnable::Enabled(reference) => {
+                eprintln!("auth event=totp_enabled ip={ip} user={key}");
+                Ok(Outcome::Disclose {
+                    reference,
+                    enabled: true,
+                })
+            }
+        };
+    }
+    let wait = app.limiter.retry_after(ip, Some(&key));
+    if wait > 0 {
+        eprintln!("auth event=login_blocked ip={ip} user={key}");
+        return Ok(Outcome::Blocked(wait));
+    }
+    let (outcome, event) = match action {
+        Action::Password => match auth
+            .change_password(
+                account,
+                sid,
+                &form.current,
+                &form.password,
+                &form.confirmation,
+            )
+            .map_err(WebError::internal)?
+        {
+            PasswordChange::Unavailable => return Ok(Outcome::NotFound),
+            PasswordChange::IncorrectPassword => (
+                rejected(AccountFailure::CurrentPassword),
+                "password_change_failed",
+            ),
+            PasswordChange::InvalidPassword(problem) => {
+                return Ok(Outcome::Failed(
+                    StatusCode::BAD_REQUEST,
+                    AccountFailure::InvalidPassword(problem),
+                ));
+            }
+            PasswordChange::Changed => (Outcome::ChangedPassword, "password_changed"),
+        },
+        Action::DisableTotp => {
+            if auth
+                .disable_totp(account, sid, &form.password, &form.code, now)
+                .map_err(WebError::internal)?
+            {
+                (Outcome::Redirect, "totp_disabled")
+            } else {
+                (rejected(AccountFailure::TotpCredentials), "totp_failed")
+            }
+        }
+        Action::RecoveryCodes => {
+            let reference = auth
+                .regenerate_recovery_codes(account, sid, &form.password, &form.code, now)
+                .map_err(WebError::internal)?;
+            match reference {
+                Some(reference) => (
+                    Outcome::Disclose {
+                        reference,
+                        enabled: false,
+                    },
+                    "recovery_codes_regenerated",
+                ),
+                None => (
+                    rejected(AccountFailure::RecoveryCredentials),
+                    "recovery_codes_failed",
+                ),
+            }
+        }
+        Action::Delete => {
+            let deleted = auth
+                .delete(account, &form.password, &form.code, now)
+                .map_err(|_| WebError(StatusCode::SERVICE_UNAVAILABLE))?;
+            if deleted.is_some() {
+                if app.onboarding {
+                    let mut code = app.setup_code.lock().map_err(WebError::internal)?;
+                    *code = runtime::prepare_setup_code_file(&app.directory, &app.accounts)
+                        .map_err(WebError::internal)?;
+                }
+                (Outcome::Deleted, "account_deleted")
+            } else {
+                (
+                    rejected(AccountFailure::DeleteCredentials),
+                    "account_delete_failed",
+                )
+            }
+        }
+        Action::StartTotp | Action::EnableTotp => unreachable!("setup actions handled above"),
+    };
+    if matches!(&outcome, Outcome::Failed(StatusCode::UNAUTHORIZED, _)) {
+        app.limiter.record_failure(ip, Some(&key));
+    } else {
+        app.limiter.record_success(&key, ip);
+    }
+    eprintln!("auth event={event} ip={ip} user={key}");
+    Ok(outcome)
+}
+
+fn rejected(failure: AccountFailure<'static>) -> Outcome {
+    Outcome::Failed(StatusCode::UNAUTHORIZED, failure)
+}

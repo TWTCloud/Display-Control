@@ -1,0 +1,561 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::env;
+use std::fs::{self, File, Permissions};
+use std::io::{self, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::http::HeaderName;
+use axum_server::{Handle, tls_rustls::RustlsConfig};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use data_encoding::HEXLOWER;
+use ipnet::IpNet;
+use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
+
+use crate::auth::password::hash_password;
+use crate::auth::secrets::Secrets;
+use crate::storage::accounts::{Accounts, normalize_email};
+use crate::storage::sessions::SessionStore;
+use crate::storage::{DATABASE_NAME, schema};
+
+use super::{App, epoch_seconds, metrics, routes, token};
+
+const SETUP_CODE_NAME: &str = "setup.code";
+const SHARED_PASSWORD_SECONDS: i64 = 31 * 24 * 3_600;
+const TLS_ERROR: &str = "Le certificat TLS ou sa clé ne sont pas utilisables.";
+const SETUP_CODE_ERROR: &str = "Impossible de préparer le code d’installation.";
+const SESSION_HOURS_ERROR: &str =
+    "DISPLAY_SESSION_HOURS must be a whole number of hours between 1 and 168";
+const PUBLIC_URL_ERROR: &str = "DISPLAY_PUBLIC_URL must be an https origin without path, \
+    credentials, query or fragment (e.g. https://display.example.org)";
+const TRUSTED_PROXIES_ERROR: &str =
+    "DISPLAY_TRUSTED_PROXIES must list IP addresses or CIDR networks separated by commas";
+
+/// Start the controller HTTPS interface and its loopback metrics listener.
+pub async fn serve_from_environment() -> Result<(), String> {
+    let settings = Settings::from_environment()?;
+    fs::create_dir_all(&settings.directory)
+        .map_err(|_| "Le dossier de données du contrôleur est inaccessible.".to_owned())?;
+    let (certificate, key) =
+        server_identity(&settings.directory, &settings.host).map_err(|_| TLS_ERROR.to_owned())?;
+    let fingerprint = certificate_fingerprint(&certificate)?;
+    let tls = RustlsConfig::from_pem(certificate, key)
+        .await
+        .map_err(|_| TLS_ERROR.to_owned())?;
+
+    let public = listen(SocketAddr::from((Ipv4Addr::UNSPECIFIED, settings.port)))
+        .map_err(|_| "Le port HTTPS du contrôleur est indisponible.".to_owned())?;
+    let local = listen(SocketAddr::from((
+        Ipv4Addr::LOCALHOST,
+        settings.metrics_port,
+    )))
+    .map_err(|_| "Le port des métriques du contrôleur est indisponible.".to_owned())?;
+    let local_port = public
+        .local_addr()
+        .map_err(|_| "L’adresse du contrôleur est indisponible.".to_owned())?
+        .port();
+    let local_url = controller_url(&settings.host, local_port);
+    let app = Arc::new(settings.into_app(local_url.clone())?);
+
+    let https_handle = Handle::<SocketAddr>::new();
+    let metrics_handle = Handle::<SocketAddr>::new();
+    let https_server =
+        axum_server::from_tcp_rustls(public, tls).map_err(|_| TLS_ERROR.to_owned())?;
+    let metrics_server = axum_server::from_tcp(local)
+        .map_err(|_| "Le port des métriques du contrôleur est indisponible.".to_owned())?;
+    let https = https_server
+        .handle(https_handle.clone())
+        .serve(routes(app.clone()).into_make_service_with_connect_info::<SocketAddr>());
+    let http = metrics_server
+        .handle(metrics_handle.clone())
+        .serve(metrics(app).into_make_service());
+
+    println!("Controller: {local_url} | TLS SHA-256: {fingerprint}");
+    io::stdout()
+        .flush()
+        .map_err(|_| "Impossible d’écrire l’état de démarrage du contrôleur.".to_owned())?;
+
+    tokio::pin!(https, http);
+    let result = tokio::select! {
+        result = &mut https => result,
+        result = &mut http => result,
+        signal = wait_for_shutdown() => {
+            if signal.is_ok() {
+                let grace = Some(Duration::from_secs(5));
+                https_handle.graceful_shutdown(grace);
+                metrics_handle.graceful_shutdown(grace);
+                tokio::try_join!(https, http).map(|_| ())
+            } else {
+                signal
+            }
+        }
+    };
+    https_handle.shutdown();
+    metrics_handle.shutdown();
+    result.map_err(|_| "Le service du contrôleur s’est interrompu.".to_owned())
+}
+
+struct Settings {
+    directory: PathBuf,
+    host: String,
+    port: u16,
+    metrics_port: u16,
+    public_url: String,
+    admin_email: String,
+    admin_password: String,
+    signup_enabled: bool,
+    session_hours: i64,
+    trusted_proxies: Vec<IpNet>,
+    client_ip_header: HeaderName,
+    timezone: String,
+    low_power: bool,
+}
+
+impl Settings {
+    fn from_environment() -> Result<Self, String> {
+        controller_role()?;
+        let signup_enabled = match env_setting("DISPLAY_SIGNUP_ENABLED", "")?
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "" | "false" => false,
+            "true" => true,
+            _ => return Err("DISPLAY_SIGNUP_ENABLED must be true or false".to_owned()),
+        };
+        let public_url = public_origin(&env_setting("DISPLAY_PUBLIC_URL", "")?)?;
+        let admin_email = normalize_email(&env_setting("DISPLAY_ADMIN_EMAIL", "")?);
+        let admin_password = admin_password()?;
+        if signup_enabled {
+            if public_url.is_empty() || env_setting("DISPLAY_SMTP_HOST", "")?.is_empty() {
+                return Err(
+                    "DISPLAY_SIGNUP_ENABLED requires DISPLAY_PUBLIC_URL and SMTP".to_owned(),
+                );
+            }
+            if admin_email.is_empty() && !admin_password.is_empty() {
+                return Err(
+                    "DISPLAY_SIGNUP_ENABLED cannot be combined with a shared password".to_owned(),
+                );
+            }
+            return Err("DISPLAY_SIGNUP_ENABLED requires the Rust e-mail transport".to_owned());
+        }
+        if !admin_email.is_empty() && admin_password.is_empty() {
+            return Err("DISPLAY_ADMIN_PASSWORD is required with DISPLAY_ADMIN_EMAIL".to_owned());
+        }
+
+        let host = env_setting("DISPLAY_PUBLIC_HOST", "127.0.0.1")?;
+        validate_host(&host)?;
+        let header = env_setting("DISPLAY_CLIENT_IP_HEADER", "")?;
+        let header = match header.trim() {
+            "" => "CF-Connecting-IP",
+            header => header,
+        };
+        let client_ip_header = HeaderName::from_bytes(header.as_bytes())
+            .map_err(|_| "DISPLAY_CLIENT_IP_HEADER must be a valid HTTP header name".to_owned())?;
+        let directory = match env::var_os("DISPLAY_DATA_DIR") {
+            Some(value) if value.is_empty() => PathBuf::from("."),
+            Some(value) => PathBuf::from(value),
+            None => PathBuf::from("/var/lib/display-control"),
+        };
+        Ok(Self {
+            directory,
+            host,
+            port: port("DISPLAY_SERVER_PORT", "8780")?,
+            metrics_port: port("DISPLAY_SERVER_METRICS_PORT", "8782")?,
+            public_url,
+            admin_email,
+            admin_password,
+            signup_enabled,
+            session_hours: session_hours(&env_setting("DISPLAY_SESSION_HOURS", "")?)?,
+            trusted_proxies: trusted_proxies(&env_setting("DISPLAY_TRUSTED_PROXIES", "")?)?,
+            client_ip_header,
+            timezone: env_setting("DISPLAY_TIMEZONE", "Europe/Paris")?,
+            low_power: env_setting("DISPLAY_LOW_POWER", "")? == "1",
+        })
+    }
+
+    fn into_app(self, local_url: String) -> Result<App, String> {
+        let now = epoch_seconds();
+        let path = self.directory.join(DATABASE_NAME);
+        let secrets = Secrets::load(&self.directory).map_err(|error| error.to_string())?;
+        schema::migrate(&path, now).map_err(migration_error)?;
+        ensure_relay_secret(&self.directory)?;
+        let accounts = Accounts::new(path.clone());
+        let sessions = SessionStore::new(path);
+        sessions
+            .purge_expired(now)
+            .map_err(|error| error.to_string())?;
+
+        let configured_account = if !self.admin_email.is_empty() {
+            let sync = accounts
+                .sync_admin(&self.admin_email, &self.admin_password, now)
+                .map_err(|error| error.to_string())?;
+            for email in sync.removed_emails {
+                eprintln!(
+                    "auth event=account_removed user={}",
+                    secrets.account_key(&email)
+                );
+            }
+            if sync.created {
+                eprintln!(
+                    "auth event=account_created user={}",
+                    secrets.account_key(&self.admin_email),
+                );
+            }
+            Some(sync.account_id)
+        } else {
+            None
+        };
+        let onboarding =
+            self.admin_password.is_empty() && self.admin_email.is_empty() && !self.signup_enabled;
+        let shared_password = (!self.admin_password.is_empty() && self.admin_email.is_empty())
+            .then_some(self.admin_password);
+        let (dummy_hash, session_seconds) = if shared_password.is_some() {
+            (String::new(), SHARED_PASSWORD_SECONDS)
+        } else {
+            let dummy = token::<32>().map_err(|_| {
+                "Impossible de préparer l’authentification du contrôleur.".to_owned()
+            })?;
+            let hash = hash_password(&dummy).map_err(|_| {
+                "Impossible de préparer l’authentification du contrôleur.".to_owned()
+            })?;
+            (hash, self.session_hours * 3_600)
+        };
+        let setup_code = if onboarding {
+            prepare_setup_code_file(&self.directory, &accounts)?
+        } else {
+            None
+        };
+        let mut local_addresses = vec![
+            IpAddr::from(Ipv4Addr::LOCALHOST),
+            IpAddr::from(Ipv6Addr::LOCALHOST),
+        ];
+        if let Ok(address) = self.host.parse() {
+            local_addresses.push(address);
+        }
+        Ok(App {
+            directory: self.directory,
+            accounts,
+            sessions,
+            secrets,
+            limiter: Default::default(),
+            disclosures: Default::default(),
+            setup_code: Mutex::new(setup_code),
+            onboarding,
+            signup_enabled: self.signup_enabled,
+            session_seconds,
+            shared_password,
+            configured_account,
+            dummy_hash,
+            local_url,
+            public_url: self.public_url,
+            local_addresses,
+            trusted_proxies: self.trusted_proxies,
+            client_ip_header: self.client_ip_header,
+            timezone: self.timezone,
+            low_power: self.low_power,
+        })
+    }
+}
+
+fn env_setting(name: &str, default: &str) -> Result<String, String> {
+    match env::var(name) {
+        Ok(value) => Ok(value),
+        Err(env::VarError::NotPresent) => Ok(default.to_owned()),
+        Err(env::VarError::NotUnicode(_)) => Err(format!("{name} must be valid UTF-8")),
+    }
+}
+
+fn controller_role() -> Result<(), String> {
+    let role = env_setting("DISPLAY_ROLE", "client")?.to_ascii_lowercase();
+    if !matches!(role.as_str(), "client" | "server" | "both") {
+        return Err("DISPLAY_ROLE must be client, server, or both".to_owned());
+    }
+    let dashboard_output = env_setting("DISPLAY_DASHBOARD_OUTPUT", "")?;
+    if role == "both" {
+        let outputs = env_setting("DISPLAY_OUTPUTS", "")?;
+        if dashboard_output.trim().is_empty()
+            || !outputs.split(',').any(|value| !value.trim().is_empty())
+        {
+            return Err(
+                "DISPLAY_ROLE=both requires DISPLAY_DASHBOARD_OUTPUT and DISPLAY_OUTPUTS"
+                    .to_owned(),
+            );
+        }
+    } else if !dashboard_output.trim().is_empty() {
+        return Err("DISPLAY_DASHBOARD_OUTPUT is only available with DISPLAY_ROLE=both".to_owned());
+    }
+    if role != "server" {
+        return Err(format!("DISPLAY_ROLE={role} requires the Rust kiosk agent"));
+    }
+    Ok(())
+}
+
+fn port(name: &str, default: &str) -> Result<u16, String> {
+    env_setting(name, default)?
+        .trim()
+        .parse()
+        .map_err(|_| format!("{name} must be an integer port between 0 and 65535"))
+}
+
+fn session_hours(value: &str) -> Result<i64, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(12);
+    }
+    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(SESSION_HOURS_ERROR.to_owned());
+    }
+    let hours = value
+        .parse::<i64>()
+        .map_err(|_| SESSION_HOURS_ERROR.to_owned())?;
+    if !(1..=168).contains(&hours) {
+        return Err(SESSION_HOURS_ERROR.to_owned());
+    }
+    Ok(hours)
+}
+
+fn public_origin(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    let (scheme, address) = value
+        .split_once("://")
+        .ok_or_else(|| PUBLIC_URL_ERROR.to_owned())?;
+    let authority = address.strip_suffix('/').unwrap_or(address);
+    if !scheme.eq_ignore_ascii_case("https")
+        || authority.chars().any(|character| {
+            matches!(character, '/' | '\\' | '@' | '?' | '#')
+                || character.is_whitespace()
+                || character.is_control()
+        })
+        || url::Url::parse(value).is_err()
+    {
+        return Err(PUBLIC_URL_ERROR.to_owned());
+    }
+    Ok(format!("https://{authority}"))
+}
+
+fn trusted_proxies(value: &str) -> Result<Vec<IpNet>, String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            value
+                .parse::<IpNet>()
+                .ok()
+                .or_else(|| value.parse::<IpAddr>().ok().map(IpNet::from))
+                .or_else(|| dotted_network(value))
+                .map(|network| network.trunc())
+                .ok_or_else(|| TRUSTED_PROXIES_ERROR.to_owned())
+        })
+        .collect()
+}
+
+fn dotted_network(value: &str) -> Option<IpNet> {
+    let (address, mask) = value.split_once('/')?;
+    let address = address.parse::<Ipv4Addr>().ok()?;
+    let mask = mask.parse::<Ipv4Addr>().ok()?;
+    IpNet::with_netmask(address.into(), mask.into())
+        .or_else(|_| IpNet::with_netmask(address.into(), Ipv4Addr::from(!u32::from(mask)).into()))
+        .ok()
+}
+
+fn admin_password() -> Result<String, String> {
+    let encoded = env_setting("DISPLAY_ADMIN_PASSWORD_B64", "")?;
+    if encoded.is_empty() {
+        return env_setting("DISPLAY_ADMIN_PASSWORD", "");
+    }
+    const ERROR: &str = "DISPLAY_ADMIN_PASSWORD_B64 must contain a Base64-encoded UTF-8 password";
+    if !encoded.is_ascii() {
+        return Err(ERROR.to_owned());
+    }
+    let encoded: Vec<_> = encoded
+        .bytes()
+        .filter(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+        .collect();
+    let bytes = STANDARD.decode(encoded).map_err(|_| ERROR.to_owned())?;
+    String::from_utf8(bytes).map_err(|_| ERROR.to_owned())
+}
+
+fn validate_host(host: &str) -> Result<(), String> {
+    if host.parse::<IpAddr>().is_ok()
+        || (!host.is_empty()
+            && host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')))
+    {
+        Ok(())
+    } else {
+        Err("DISPLAY_PUBLIC_HOST must be an IP address or a hostname".to_owned())
+    }
+}
+
+fn controller_url(host: &str, port: u16) -> String {
+    if host.parse::<Ipv6Addr>().is_ok() {
+        format!("https://[{host}]:{port}")
+    } else {
+        format!("https://{host}:{port}")
+    }
+}
+
+fn listen(address: SocketAddr) -> io::Result<TcpListener> {
+    let listener = TcpListener::bind(address)?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+async fn wait_for_shutdown() -> io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    tokio::select! {
+        _ = interrupt.recv() => Ok(()),
+        _ = terminate.recv() => Ok(()),
+    }
+}
+
+fn migration_error(error: schema::SchemaError) -> String {
+    match error {
+        schema::SchemaError::Backup(_) => "cannot write the copy taken before migrating".to_owned(),
+        schema::SchemaError::Sqlite(_) => {
+            "La base du contrôleur est absente, inaccessible ou incompatible avec cette version."
+                .to_owned()
+        }
+        error => error.to_string(),
+    }
+}
+
+fn server_identity(directory: &Path, host: &str) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    // Serialize generation and reading of the pair without adding a persistent lock file.
+    let lock = File::open(directory)?;
+    lock.lock()?;
+    let certificate = directory.join("server.pem");
+    let key = directory.join("server.key");
+    let has_certificate = certificate.try_exists()?;
+    let has_key = key.try_exists()?;
+    if !has_certificate || !has_key {
+        let staged = tempfile::tempdir_in(directory)?;
+        fs::set_permissions(staged.path(), Permissions::from_mode(0o700))?;
+        let staged_certificate = staged.path().join("server.pem");
+        let staged_key = staged.path().join("server.key");
+        let san = if host.parse::<IpAddr>().is_ok() {
+            format!("subjectAltName=IP:{host}")
+        } else {
+            format!("subjectAltName=DNS:{host}")
+        };
+        let status = Command::new("openssl")
+            .args([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-keyout",
+            ])
+            .arg(&staged_key)
+            .arg("-out")
+            .arg(&staged_certificate)
+            .arg("-subj")
+            .arg(format!("/CN={host}"))
+            .arg("-addext")
+            .arg(san)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other(
+                "OpenSSL could not generate the controller certificate",
+            ));
+        }
+        fs::set_permissions(&staged_key, Permissions::from_mode(0o600))?;
+        fs::set_permissions(&staged_certificate, Permissions::from_mode(0o644))?;
+        // Replace an existing half first so an interrupted installation is retryable.
+        if has_certificate {
+            fs::rename(staged_certificate, &certificate)?;
+            fs::rename(staged_key, &key)?;
+        } else {
+            fs::rename(staged_key, &key)?;
+            fs::rename(staged_certificate, &certificate)?;
+        }
+    }
+    Ok((fs::read(certificate)?, fs::read(key)?))
+}
+
+fn certificate_fingerprint(mut certificate: &[u8]) -> Result<String, String> {
+    let leaf = rustls_pemfile::certs(&mut certificate)
+        .next()
+        .transpose()
+        .map_err(|_| TLS_ERROR.to_owned())?
+        .ok_or_else(|| TLS_ERROR.to_owned())?;
+    Ok(HEXLOWER.encode(&Sha256::digest(leaf.as_ref())))
+}
+
+pub(super) fn clear_setup_code_file(directory: &Path) -> io::Result<()> {
+    match fs::remove_file(directory.join(SETUP_CODE_NAME)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+pub(super) fn prepare_setup_code_file(
+    directory: &Path,
+    accounts: &Accounts,
+) -> Result<Option<String>, String> {
+    clear_setup_code_file(directory).map_err(|_| SETUP_CODE_ERROR.to_owned())?;
+    if accounts.user_count().map_err(|error| error.to_string())? != 0 {
+        return Ok(None);
+    }
+    let mut random = [0; 8];
+    getrandom::fill(&mut random).map_err(|_| SETUP_CODE_ERROR.to_owned())?;
+    let code = random
+        .chunks_exact(2)
+        .map(|group| HEXLOWER.encode(group))
+        .collect::<Vec<_>>()
+        .join("-");
+    let file = private_file(directory, format!("{code}\n").as_bytes())
+        .map_err(|_| SETUP_CODE_ERROR.to_owned())?;
+    file.persist(directory.join(SETUP_CODE_NAME))
+        .map_err(|_| SETUP_CODE_ERROR.to_owned())?;
+    eprintln!("auth event=setup_pending");
+    Ok(Some(code))
+}
+
+fn ensure_relay_secret(directory: &Path) -> Result<(), String> {
+    const ERROR: &str = "Clé relais invalide.";
+    let path = directory.join("relay.secret");
+    let secret = match fs::read(&path) {
+        Ok(secret) => secret,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mut secret = [0; 32];
+            getrandom::fill(&mut secret).map_err(|_| ERROR.to_owned())?;
+            let file = private_file(directory, &secret).map_err(|_| ERROR.to_owned())?;
+            match file.persist_noclobber(&path) {
+                Ok(_) => return Ok(()),
+                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                    fs::read(&path).map_err(|_| ERROR.to_owned())?
+                }
+                Err(_) => return Err(ERROR.to_owned()),
+            }
+        }
+        Err(_) => return Err(ERROR.to_owned()),
+    };
+    if secret.len() != 32 {
+        return Err(ERROR.to_owned());
+    }
+    Ok(())
+}
+
+fn private_file(directory: &Path, contents: &[u8]) -> io::Result<NamedTempFile> {
+    let mut file = NamedTempFile::new_in(directory)?;
+    file.as_file()
+        .set_permissions(Permissions::from_mode(0o600))?;
+    file.write_all(contents)?;
+    file.as_file().sync_all()?;
+    Ok(file)
+}

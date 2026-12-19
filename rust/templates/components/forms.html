@@ -1,0 +1,7 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% macro notices(notice, failure) %}
+{% if !notice.is_empty() %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+{% if !failure.is_empty() %}<p class="notice notice-error" role="alert">{{ failure }}</p>{% endif %}
+{% endmacro %}
+
+{% macro csrf(token) %}<input type="hidden" name="csrf" value="{{ token }}">{% endmacro %}

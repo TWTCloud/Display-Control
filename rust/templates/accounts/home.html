@@ -1,0 +1,13 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% import "components/forms.html" as forms %}
+{% block content %}
+<h1>{{ page.text.title }}</h1>
+{% endblock %}
+{% block nav %}
+<nav class="header-actions" aria-label="{{ page.screen.locale.text("Compte", "Account") }}">
+{% if show_account %}<a class="button" href="/account">{{ page.screen.locale.text("Compte", "Account") }}</a>{% endif %}
+<form method="post" action="/logout">{{ forms::csrf(page.csrf) }}
+<button class="button" type="submit">{{ page.screen.locale.text("Déconnexion", "Sign out") }}</button></form>
+</nav>
+{% endblock %}
