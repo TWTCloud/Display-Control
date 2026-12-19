@@ -179,6 +179,7 @@ impl Session {
 
 pub(super) struct Principal {
     pub(super) account: String,
+    pub(super) workspace_id: String,
 }
 
 pub(super) fn principal_for_sid(
@@ -209,7 +210,10 @@ pub(super) fn principal_for_sid(
             .account_workspace(&account)
             .map_err(WebError::internal)?
     };
-    Ok(workspace_id.map(|_| Principal { account }))
+    Ok(workspace_id.map(|workspace_id| Principal {
+        account,
+        workspace_id,
+    }))
 }
 
 pub(super) fn secure_response(

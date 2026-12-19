@@ -1,0 +1,129 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% import "components/forms.html" as forms %}
+{% import "controller/display_card.html" as cards_ui %}
+{% import "controller/feedback.html" as feedback_ui %}
+
+{% macro display_list(locale) %}
+<section aria-label="{{ locale.text("Écrans appairés", "Paired displays") }}">
+<div class="section-head"><h2>{{ locale.text("Écrans appairés", "Paired displays") }}</h2>
+<p class="muted">{{ display_count }}</p></div>
+<div class="display-list">
+{% for view in cards %}{{ cards_ui::display(view, fields.csrf, locale) }}{% else %}
+<div class="empty-state"><h3>{{ locale.text("Aucun écran appairé", "No paired displays") }}</h3>
+<p class="muted">{{ locale.text("Votre premier écran apparaîtra ici après l’appairage.", "Your first display will appear here after pairing.") }}</p></div>
+{% endfor %}
+</div></section>
+{% endmacro %}
+
+{% macro discovery_list(rows, locale) %}
+<section class="discovery-section" aria-labelledby="discovery-title">
+<div class="section-head"><h2 id="discovery-title">{{ locale.text("Écrans détectés", "Discovered displays") }}</h2>
+<a href="/#discovery-title">{{ locale.text("Actualiser la page", "Reload the page") }}</a></div>
+<p class="muted">{{ locale.text("Saisissez le code affiché sur l’écran à appairer.", "Enter the code shown on the display you want to pair.") }}</p>
+<div class="discovery-list">
+{% for view in rows.iter() %}
+<article class="panel discovered-display">
+<div><span class="eyebrow">{{ locale.text("Écran détecté", "Discovered display") }}</span>
+<h3>{{ view.card.host_name }} · {{ view.card.display_id }}</h3></div>
+{{ feedback_ui::notice(view.feedback) }}
+{% if view.card.paired %}
+<p class="muted">{{ locale.text("Cet écran est déjà appairé à un contrôleur. Dissociez-le de son contrôleur actuel avant de saisir un nouveau code.", "This display is already paired with a controller. Unpair it from that controller before entering a new code.") }}</p>
+{% else %}
+<form method="post" action="/pair/discovered" class="discovered-form">{{ forms::csrf(fields.csrf) }}
+<input type="hidden" name="service" value="{{ view.card.key }}">
+<label>{{ locale.text("Code affiché sur l’écran", "Code shown on the display") }}<input name="code" aria-label="{{ locale.text("Code affiché sur l’écran", "Code shown on the display") }} {{ view.card.host_name }} · {{ view.card.display_id }}" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" value="{{ view.card.code }}" required></label>
+<button class="button button-primary" type="submit" aria-label="{{ locale.text("Appairer cet écran :", "Pair this display:") }} {{ view.card.host_name }} · {{ view.card.display_id }}">{{ locale.text("Appairer cet écran", "Pair this display") }} <span aria-hidden="true">→</span></button>
+</form>
+{% endif %}
+</article>
+{% else %}
+<p class="muted">{{ locale.text("Aucun nouvel écran détecté pour le moment.", "No new displays found yet.") }}</p>
+{% endfor %}
+</div>
+</section>
+{% endmacro %}
+
+{% macro pairing_form(pairing, locale) %}
+<section id="pair" class="pair-layout pair-section" aria-labelledby="pair-title">
+<div class="instructions"><p class="eyebrow">{{ locale.text("Nouvel écran", "New display") }}</p>
+{% if pairing.prefilled %}
+<h2 class="section-title" id="pair-title">{{ locale.text("Dernière étape", "Last step") }}</h2>
+<p class="intro">{{ locale.text("Les informations du QR code sont déjà renseignées. Vérifiez le code, puis confirmez l’appairage.", "The information from the QR code is already filled in. Check the code, then confirm pairing.") }}</p>
+<ol class="steps">
+<li><div><strong>{{ locale.text("Vérifiez le code", "Check the code") }}</strong>{{ locale.text("Le code à six chiffres doit être encore valable.", "The six-digit code must still be valid.") }}</div></li>
+<li><div><strong>{{ locale.text("Confirmez l’appairage", "Confirm pairing") }}</strong>{{ locale.text("Le contrôleur prend alors la main sur cet écran.", "The controller can then manage this display.") }}</div></li>
+</ol>
+{% else %}
+<h2 class="section-title" id="pair-title">{{ locale.text("Ajouter un écran", "Add a display") }}</h2>
+<p class="intro">{{ locale.text("Écran non détecté ? Saisissez son adresse et le code affiché dessus.", "Can’t find the display? Enter its address and the code shown on it.") }}</p>
+<ol class="steps">
+<li><div><strong>{{ locale.text("Relevez l’adresse et le code", "Find the address and code") }}</strong>{{ locale.text("Ils sont affichés sur l’écran à appairer.", "They are shown on the display you want to pair.") }}</div></li>
+<li><div><strong>{{ locale.text("Saisissez-les dans le formulaire", "Enter them in the form") }}</strong>{{ locale.text("Puis confirmez l’appairage.", "Then confirm pairing.") }}</div></li>
+</ol>
+{% endif %}
+</div>
+<div class="pair-card form-card"><h3 class="card-title">{{ locale.text("Adresse et code", "Address and code") }}</h3>
+<p class="card-note">{{ locale.text("Le code expire après cinq minutes. Un nouveau code apparaît alors sur l’écran.", "The code expires after five minutes. A new code will then appear on the display.") }}</p>
+{{ feedback_ui::notice(pairing_feedback) }}
+{% if pairing.prefilled %}
+<p class="notice" role="status">{{ locale.text("Informations récupérées depuis le QR code. Vérifiez-les avant de continuer.", "The information was read from the QR code. Check it before continuing.") }}</p>
+{% endif %}
+<form method="post" action="/pair">{{ forms::csrf(fields.csrf) }}
+<input type="hidden" name="display_id" value="{{ pairing.display_id }}">
+<input type="hidden" name="agent_fingerprint" value="{{ pairing.agent_fingerprint }}">
+<div><label for="pair-agent-url">{{ locale.text("Adresse de l’écran", "Display address") }}</label>
+<input id="pair-agent-url" name="agent_url" value="{{ pairing.agent_url }}" placeholder="192.0.2.11" autocomplete="off" required>
+<small class="field-help">{{ locale.text("Affichée en bas de l’écran.", "Shown at the bottom of the display.") }}</small></div>
+<div><label for="pair-code">{{ locale.text("Code d’appairage", "Pairing code") }}</label>
+<input id="pair-code" name="code" value="{{ pairing.code }}" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
+<small class="field-help">{{ locale.text("Les six chiffres affichés sur l’écran.", "The six digits shown on the display.") }}</small></div>
+<button class="button button-primary" type="submit">{{ locale.text("Appairer l’écran", "Pair the display") }} <span aria-hidden="true">→</span></button>
+</form></div>
+</section>
+{% endmacro %}
+
+{% block nav %}
+{% let locale = page.screen.locale %}
+<nav class="header-actions" aria-label="{{ locale.text("Compte", "Account") }}">
+{% if fields.show_account %}<a class="button" href="/account">{{ locale.text("Compte", "Account") }}</a>{% endif %}
+<form method="post" action="/logout">{{ forms::csrf(fields.csrf) }}
+<button class="button" type="submit">{{ locale.text("Déconnexion", "Sign out") }}</button></form>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% let locale = page.screen.locale %}
+<div class="dashboard">
+<section class="page-head"><div>
+{% if prefilled %}
+<p class="eyebrow">{{ locale.text("Appairage", "Pairing") }}</p>
+<h1 class="page-title">{{ locale.text("Appairer un écran", "Pair a display") }}</h1>
+<p class="intro">{{ locale.text("Vérifiez les informations récupérées depuis le QR code et terminez l’appairage.", "Check the information read from the QR code and complete pairing.") }}</p>
+{% else %}
+<p class="eyebrow">{{ page.text.eyebrow }}</p>
+<h1 class="page-title">{{ page.text.headline_top }}</h1>
+<p class="intro">{{ page.text.intro }}</p>
+{% endif %}
+</div>
+{% if !prefilled && fields.pairing.is_some() %}
+<a class="button" href="#pair">{{ locale.text("+ Appairer un écran", "+ Pair a display") }}</a>
+{% endif %}
+</section>
+{{ feedback_ui::notice(unplaced_feedback) }}
+{% if prefilled %}
+{% if let Some(pairing) = fields.pairing %}{{ pairing_form(pairing, locale) }}{% endif %}
+{{ display_list(locale) }}
+{% else %}
+{{ display_list(locale) }}
+{% if let Some(rows) = discovered %}{{ discovery_list(rows, locale) }}{% endif %}
+{% if let Some(pairing) = fields.pairing %}{{ pairing_form(pairing, locale) }}{% endif %}
+{% endif %}
+<p class="controller-info">{{ locale.text("Contrôleur :", "Controller:") }} {{ fields.controller_url }} · {{ locale.text("Empreinte TLS :", "TLS fingerprint:") }} {{ fields.fingerprint }}</p>
+</div>
+{% endblock %}
+
+{% block script %}
+const feedback = document.querySelector("[data-feedback]");
+if (feedback) feedback.focus();
+{% endblock %}

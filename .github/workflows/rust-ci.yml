@@ -34,5 +34,5 @@ jobs:
       - name: Open and restore the Python beta fixture with Rust
         shell: bash
         run: bash scripts/public/qualify_rust_storage.sh
-      - name: Qualify local Rust accounts with the shared black-box tests
+      - name: Qualify the Rust controller with the shared black-box tests
         run: bash scripts/public/qualify_rust_accounts.sh

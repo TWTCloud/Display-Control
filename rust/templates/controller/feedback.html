@@ -1,0 +1,10 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% macro notice(feedback) %}
+{% if let Some(message) = feedback %}
+{% if message.error %}
+<p class="notice notice-error" role="alert" tabindex="-1" data-feedback>{{ message.text }}</p>
+{% else %}
+<p class="notice" role="status" tabindex="-1" data-feedback>{{ message.text }}</p>
+{% endif %}
+{% endif %}
+{% endmacro %}

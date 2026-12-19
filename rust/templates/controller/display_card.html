@@ -1,0 +1,38 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% import "components/forms.html" as forms %}
+{% import "controller/feedback.html" as feedback %}
+
+{% macro display(view, csrf, locale) %}
+<article class="panel display-card">
+<div class="panel-head"><div><span class="eyebrow">{{ view.eyebrow }}</span><h3>{{ view.card.label }}</h3>
+<div class="meta">{{ view.card.display_id }} · {{ view.origin }}</div></div>
+<span class="pill {{ view.power_class }}"><i class="dot"></i> {{ view.power_text }}</span></div>
+{{ feedback::notice(view.feedback) }}
+{% if view.lan_actions %}
+<p class="muted">{{ view.link }}</p>
+{% else if !view.link.is_empty() %}
+<p class="muted" role="status">{{ view.link }}</p>
+{% endif %}
+{% if view.restore_pending %}
+<p class="notice notice-warning" role="status">{{ locale.text("À réassocier après restauration.", "Pair this player again after restoring.") }}</p>
+{% else if let Some(render_text) = view.render_text %}
+<p class="muted" role="status">{{ render_text }}</p>
+{% endif %}
+<div class="display-current"><span>{{ locale.text("Page affichée", "Displayed page") }}</span>
+<strong>{% if view.card.url.is_empty() %}{{ locale.text("Page de confirmation", "Confirmation page") }}{% else %}{{ view.card.url }}{% endif %}</strong></div>
+{% if view.lan_actions %}
+<form method="post" action="/displays/{{ view.action_id }}/url" class="display-url-form">{{ forms::csrf(csrf) }}
+<input type="url" name="value" value="{{ view.input_url }}" aria-label="{{ locale.text("Adresse à afficher sur", "Address to display on") }} {{ view.card.label }}" placeholder="{{ locale.text("https://exemple.local/", "https://example.local/") }}" required>
+<button class="button button-primary" type="submit" aria-label="{{ locale.text("Afficher la page sur", "Show the page on") }} {{ view.card.label }}">{{ locale.text("Afficher la page", "Show page") }}</button></form>
+<div class="display-actions">
+<form method="post" action="/displays/{{ view.action_id }}/refresh">{{ forms::csrf(csrf) }}
+<button class="button" type="submit" aria-label="{{ locale.text("Rafraîchir", "Refresh") }} {{ view.card.label }}">{{ locale.text("Rafraîchir", "Refresh") }}</button></form>
+<form method="post" action="/displays/{{ view.action_id }}/power">{{ forms::csrf(csrf) }}
+<input type="hidden" name="value" value="{{ view.power_target }}">
+<button class="button" type="submit" aria-label="{{ view.power_button }} {{ view.card.label }}">{{ view.power_button }}</button></form>
+<form method="post" action="/displays/{{ view.action_id }}/revoke" data-confirm="{{ view.revoke_confirmation }}">{{ forms::csrf(csrf) }}
+<button class="button button-danger" type="submit" aria-label="{{ locale.text("Dissocier", "Unpair") }} {{ view.card.label }}">{{ locale.text("Dissocier", "Unpair") }}</button></form>
+</div>
+{% endif %}
+</article>
+{% endmacro %}

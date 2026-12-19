@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY package.json package-lock.json /contract-tests/blackbox/
 RUN npm ci --prefix /contract-tests/blackbox --ignore-scripts --no-audit --no-fund
 COPY *.mjs /contract-tests/blackbox/
+COPY fixtures/lan_agent.py /contract-tests/blackbox/fixtures/
 COPY fixtures/reader /contract-tests/fixtures/reader/
 COPY fixtures/legacy /contract-tests/fixtures/legacy/
 

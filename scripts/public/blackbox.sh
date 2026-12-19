@@ -10,7 +10,7 @@ case "${GITHUB_WORKFLOW_REF:-}" in
     [[ $# == 1 ]]
     ;;
   "$GITHUB_REPOSITORY/.github/workflows/rust-ci.yml@"*)
-    if [[ $# == 3 && "$2" == --accounts ]]; then
+    if [[ $# == 3 && "$2" == --controller ]]; then
       [[ -x "$3" ]]
       controller_path="/usr/local/bin/display-control"
       options=(--mount "type=bind,source=$3,target=$controller_path,readonly"
@@ -20,7 +20,10 @@ case "${GITHUB_WORKFLOW_REF:-}" in
       scenarios+='|Configured account sessions survive a controller swap'
       scenarios+='|TOTP challenge and one-time recovery codes'
       scenarios+='|CLI account setup, create, reset and deletion'
-      arguments=(--test --test-name-pattern "^($scenarios)$" /contract-tests/blackbox/http-cli.test.mjs)
+      scenarios+='|CLI plan reporting and backup invalidation'
+      scenarios+='|Agent LAN, appairage, commandes et isolation des espaces'
+      arguments=(--test --test-concurrency=1 --test-name-pattern "^($scenarios)$"
+        /contract-tests/blackbox/http-cli.test.mjs /contract-tests/blackbox/lan.test.mjs)
     else
       [[ $# == 2 && -x "$2" ]]
       storage_path="/usr/local/bin/display-control-storage"
@@ -49,6 +52,7 @@ trap 'exit 143' TERM
 legacy_sha=f5b649e470021d58e3e82a3fc35201d091ab75fd
 mkdir -p "$context/fixtures/legacy"
 cp "$root"/tests/blackbox/*.mjs "$root"/tests/blackbox/package*.json "$context/"
+cp "$root/tests/blackbox/fixtures/lan_agent.py" "$context/fixtures/"
 cp -R "$root/tests/fixtures/reader" "$context/fixtures/reader"
 git -C "$root" fetch --no-tags --depth=1 origin "$legacy_sha"
 git -C "$root" archive "$legacy_sha" display_control | tar -xf - -C "$context/fixtures/legacy"

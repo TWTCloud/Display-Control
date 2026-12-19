@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ page.text.title }} · Display Control</title>
 <style>{{ page.css|safe }}</style></head>
-<body class="{{ page.tone }}" data-timezone="{{ page.screen.timezone }}" data-state="web" data-low-power="{{ page.screen.low_power }}"><div class="screen">
+<body class="{{ page.tone }}" data-timezone="{{ page.screen.timezone }}" data-state="{{ page.state }}" data-low-power="{{ page.screen.low_power }}"><div class="screen">
 <header class="{% if !page.show_clock %}no-clock{% endif %}{% if page.has_nav %} with-nav{% endif %}"><div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"/><path d="M11 28h10"/></svg>
 <span>Display Control</span><span class="brand-release">{{ page.screen.release }}</span></div>
 {% if page.show_clock %}
@@ -14,7 +14,7 @@
 {% block nav %}{% endblock %}
 </header>
 <main>{% block content %}{% endblock %}</main>
-{% if page.show_status %}<footer><span class="status"><i aria-hidden="true"></i>{{ page.text.status }}</span><span class="identity"></span></footer>{% endif %}
+{% if page.show_status %}<footer><span class="status"><i aria-hidden="true"></i>{{ page.text.status }}</span><span class="identity">{{ page.identity }}</span></footer>{% endif %}
 </div><script nonce="{{ page.screen.nonce }}">
 {% if page.show_clock %}{% include "components/clock.js" %}{% endif %}
 document.querySelectorAll("form[data-confirm]").forEach(function (form) {

@@ -21,7 +21,6 @@ use super::{App, WebError, epoch_seconds, setup, token};
 
 pub(super) fn router() -> Router<Arc<App>> {
     Router::new()
-        .route("/", get(index))
         .route("/login", get(login).post(login_post))
         .route("/login/totp", get(verify).post(verify_post))
         .route("/setup", get(setup::page).post(setup::submit))
@@ -54,8 +53,11 @@ impl View {
         blocking(move || principal_for_sid(&app, sid.as_deref())).await
     }
 
-    pub(super) fn text<'a>(&self, french: &'a str, english: &'a str) -> &'a str {
-        self.locale.text(french, english)
+    pub(super) fn text<T>(&self, french: T, english: T) -> T {
+        match self.locale {
+            Locale::French => french,
+            Locale::English => english,
+        }
     }
 
     pub(super) fn html(
@@ -129,17 +131,6 @@ pub(super) fn form_or_default<T: Default>(
 
 async fn not_found(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, WebError> {
     View::new(&app, &headers)?.error(&app, StatusCode::NOT_FOUND, None)
-}
-
-async fn index(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, WebError> {
-    let view = View::new(&app, &headers)?;
-    if view.principal(&app).await?.is_none() {
-        return view.redirect(&app, StatusCode::FOUND, "/login");
-    }
-    view.html(&app, StatusCode::OK, |screen, session| {
-        ui::render_home(screen, session.csrf()?, app.shared_password.is_none())
-            .map_err(WebError::internal)
-    })
 }
 
 async fn login(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, WebError> {

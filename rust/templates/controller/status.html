@@ -1,0 +1,38 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+<section class="state-panel">
+<div class="state-icon" aria-hidden="true">
+{% match status %}
+{% when PairingStatus::Paired %}<svg viewBox="0 0 48 48"><path class="checkmark" d="M12 25l8 8 17-19"/></svg>
+{% when PairingStatus::Pending %}<span class="tv-loader"><i></i><i></i><i></i><i></i></span>
+{% when PairingStatus::Unknown %}!
+{% endmatch %}
+</div>
+<p class="eyebrow">{{ page.text.eyebrow }}</p><h1>{{ page.text.headline_top }}</h1>
+<p class="description">{{ page.text.intro }}</p><p class="state-note">{{ note }}</p>
+</section>
+{% endblock %}
+{% block script %}
+{% if let PairingStatus::Pending = status %}
+async function checkPairing() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(location.href, {cache:'no-store', signal:controller.signal});
+    if (response.ok || response.status === 404) {
+      const next = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const state = next.body.dataset.state;
+      if (state === 'paired' || state === 'unknown') {
+        location.reload();
+        return;
+      }
+    }
+  } catch (_) {
+    // Keep the pairing animation while the connection recovers.
+  } finally { clearTimeout(timeout); }
+  setTimeout(checkPairing, 2000);
+}
+setTimeout(checkPairing, 2000);
+{% endif %}
+{% endblock %}
