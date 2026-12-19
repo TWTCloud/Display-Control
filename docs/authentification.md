@@ -93,3 +93,18 @@ identité** puis envoyez le formulaire après le retour. Le fournisseur reçoit
 `prompt=login` avec `max_age=60`. La preuve du même sujet est consommée avec la
 mutation. En mode proxy, une preuve locale reste disponible si elle est permise
 pour le compte. La déconnexion ferme la session Display Control.
+
+## Migration et retour à la version Python
+
+À l'ouverture d'une base v8, le contrôleur Rust conserve une sauvegarde
+`controller.sqlite3.v8-*.bak` avant de migrer la base vers le schéma v9.
+Les sessions locales Python encore valides restent utilisables après la
+migration et le redémarrage du contrôleur Rust avec les mêmes données et clés.
+
+Pour revenir au contrôleur Python v0.8.3-beta1, arrêtez le contrôleur Rust puis
+restaurez le jeu de données v8 dans un répertoire distinct, en plaçant la
+sauvegarde v8 sous le nom `controller.sqlite3` avec les clés correspondantes.
+Utilisez ce répertoire dans `DISPLAY_DATA_DIR` pour exécuter `restore-invalidate`
+avec la version Python avant de la redémarrer. Le fichier v9 et les données
+écrites depuis la migration restent dans le répertoire du contrôleur Rust.
+[Procédure de restauration](exploitation.md#sauvegarde-et-restauration)
