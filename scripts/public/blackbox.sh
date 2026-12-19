@@ -2,9 +2,23 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-[[ "${GITHUB_WORKFLOW_REF:-}" == "${GITHUB_REPOSITORY:?}/.github/workflows/public-ci.yml@"* ]]
 
-application="${1:?Usage: blackbox.sh LOCAL_APPLICATION_IMAGE}"
+options=()
+arguments=()
+case "${GITHUB_WORKFLOW_REF:-}" in
+  "${GITHUB_REPOSITORY:?}/.github/workflows/public-ci.yml@"*)
+    [[ $# == 1 ]]
+    ;;
+  "$GITHUB_REPOSITORY/.github/workflows/rust-ci.yml@"*)
+    [[ $# == 2 && -x "$2" ]]
+    storage_path="/usr/local/bin/display-control-storage"
+    options=(--mount "type=bind,source=$2,target=$storage_path,readonly"
+      --env "DISPLAY_CONTROL_STORAGE_COMMAND=$storage_path" --entrypoint /usr/bin/node)
+    arguments=(--test /contract-tests/blackbox/legacy-fixture.test.mjs)
+    ;;
+  *) exit 2 ;;
+esac
+application="$1"
 root="$(git rev-parse --show-toplevel)"
 [[ "$(git -C "$root" rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]
 name="display-control-contracts-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
@@ -30,4 +44,4 @@ docker build --platform linux/amd64 --pull=false --build-arg "APPLICATION_IMAGE=
   --file "$root/tests/blackbox/Dockerfile" --tag "$image" "$context"
 docker run --pull never --rm --init --name "$name" --network none --read-only \
   --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=128m \
-  --env DISPLAY_CONTROL_COMMAND "$image"
+  --env DISPLAY_CONTROL_COMMAND "${options[@]}" "$image" "${arguments[@]}"

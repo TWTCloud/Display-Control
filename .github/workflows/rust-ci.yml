@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Rust qualification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Format, lint and test Rust
+        working-directory: rust
+        shell: bash
+        run: |
+          cargo fmt --all --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: Check Cargo dependency licences
+        working-directory: rust
+        shell: bash
+        run: |
+          cargo install cargo-deny --version 0.22.3 --locked
+          cargo deny --locked check licenses
+      - name: Open and restore the Python beta fixture with Rust
+        shell: bash
+        run: bash scripts/public/qualify_rust_storage.sh

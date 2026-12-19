@@ -13,6 +13,7 @@ import { connectWire } from "./wire.mjs";
 const run = promisify(execFile);
 const legacyCommand = ["python3", "-m", "display_control"];
 const legacySource = process.env.DISPLAY_CONTROL_LEGACY_SOURCE ?? "/contract-tests/fixtures/legacy";
+const storageExecutable = process.env.DISPLAY_CONTROL_STORAGE_COMMAND;
 const dbName = "controller.sqlite3";
 const fixtureUrl = "https://content.example.invalid/avant-portage";
 const account = { email: "migration@example.invalid", password: "synthetic-migration-password" };
@@ -42,8 +43,15 @@ async function sendForm(client, pagePath, action, fields, status = 302) {
   return response.body;
 }
 
-async function readDatabase(file) {
-  const query = `SELECT json_object(
+async function sqliteJson(file, query) {
+  const { stdout } = await run("sqlite3", ["-batch", "-bail", "-init", "/dev/null", "-readonly", file, query], {
+    timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 128 * 1024,
+  });
+  return parseJson(stdout, "Lecture SQLite");
+}
+
+function readDatabase(file) {
+  return sqliteJson(file, `SELECT json_object(
     'version', (SELECT user_version FROM pragma_user_version),
     'integrity', (SELECT integrity_check FROM pragma_integrity_check),
     'foreign_key_errors', (SELECT count(*) FROM pragma_foreign_key_check),
@@ -60,11 +68,12 @@ async function readDatabase(file) {
       'screen', surface_id, 'action', action, 'revision', target_revision, 'status', status) FROM commands)),
     'plan', json((SELECT json_object(
       'workspace', workspace_id, 'limit', max_screens, 'source', source) FROM workspace_plans))
-  );`;
-  const { stdout } = await run("sqlite3", ["-batch", "-bail", "-init", "/dev/null", "-readonly", file, query], {
-    timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 128 * 1024,
-  });
-  return parseJson(stdout, "Lecture SQLite");
+  );`);
+}
+
+function schemaObjects(file) {
+  return sqliteJson(file, `SELECT json_group_array(json_array(type, name, tbl_name))
+    FROM (SELECT type, name, tbl_name FROM sqlite_master ORDER BY type, name);`);
 }
 
 async function enrolScreen(t, app, client) {
@@ -168,13 +177,25 @@ async function createHistoricalFixture(t) {
   } };
   assert.deepEqual(await readDatabase(join(invalidated, dbName)), restoredState);
   assert.deepEqual(await readDatabase(join(original, dbName)), originalState);
-  return { directory, original, backup, restoredState, cookie, screen, workspace, ca: app.ca };
+  return { directory, original, backup, originalState, restoredState, cookie, screen, workspace, ca: app.ca };
 }
 
 test("Base et sauvegarde réelles de v0.8.3-beta1, reprise du compte et de l’écran", { timeout: 85_000 }, async (t) => {
   const fixture = await createHistoricalFixture(t);
   const opened = join(fixture.directory, "opened");
   await cp(fixture.original, opened, { recursive: true });
+  if (storageExecutable) {
+    const database = join(opened, dbName);
+    const options = { command: [storageExecutable], directory: opened };
+    const report = await cli(["migrate", database], options);
+    assert.deepEqual(report, { schema_version: fixture.originalState.version, backup: null });
+    assert.deepEqual(await readDatabase(database), fixture.originalState);
+    const fresh = join(fixture.directory, "rust-initialized.sqlite3");
+    const created = await cli(["migrate", fresh], options);
+    assert.deepEqual(created, report);
+    assert.deepEqual(await schemaObjects(fresh), await schemaObjects(database));
+    t.diagnostic("Le stockage Rust ouvre la base v0.8.3-beta1 et conserve ses données.");
+  }
   const untouched = await startController(t, { directory: opened });
   try {
     assert.ok(untouched.ca.equals(fixture.ca), "Le certificat du contrôleur est conservé.");
@@ -191,13 +212,22 @@ test("Base et sauvegarde réelles de v0.8.3-beta1, reprise du compte et de l’�
     return name !== dbName && !name.startsWith(`${dbName}-`) && !name.startsWith(`${dbName}.`);
   } });
   await copyFile(fixture.backup, join(restored, dbName));
-  const report = await cli(["restore-invalidate"], { directory: restored });
+  const report = await cli(["restore-invalidate"], {
+    directory: restored, command: storageExecutable ? [storageExecutable] : undefined,
+  });
   assert.equal(report.invalidated.auth_sessions, 1);
   assert.equal(report.invalidated.enrolment_tokens, 1);
   const { version, ...data } = await readDatabase(join(restored, dbName));
   assert.equal(version, report.schema_version);
   assert.ok(version >= fixture.restoredState.version);
   assert.deepEqual({ ...data, version: fixture.restoredState.version }, fixture.restoredState);
+  if (storageExecutable) {
+    assert.ok(/^controller\.sqlite3\.v8-\d{8}T\d{6}Z\.bak$/.test(report.backup));
+    const verifiedBackup = join(restored, report.backup);
+    assert.equal((await stat(verifiedBackup)).mode & 0o777, 0o600);
+    assert.deepEqual(await readDatabase(verifiedBackup), fixture.originalState);
+    t.diagnostic("Le stockage Rust restaure la sauvegarde Python et produit une copie privée vérifiée.");
+  }
   const plan = await cli(["show-plan", fixture.workspace], { directory: restored });
   assert.equal(plan.max_screens, 4);
   assert.equal(plan.used, 1);
