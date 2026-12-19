@@ -184,7 +184,10 @@ fn reset_password(email: &OsStr) -> i32 {
 fn reset_totp(email: &OsStr) -> i32 {
     let directory = data_directory();
     if std::fs::create_dir_all(&directory).is_err() {
-        eprintln!("Aucun TOTP réinitialisé : {}", AccountCommandError::Database);
+        eprintln!(
+            "Aucun TOTP réinitialisé : {}",
+            AccountCommandError::Database
+        );
         return 1;
     }
     let Some(email) = email.to_str() else {
@@ -248,7 +251,8 @@ fn operator_password(prompt: &str) -> Result<String, &'static str> {
         }
         (password, None)
     };
-    if let Some(problem) = password_problem(&password, confirmation.as_deref().unwrap_or(&password)) {
+    if let Some(problem) = password_problem(&password, confirmation.as_deref().unwrap_or(&password))
+    {
         return Err(problem);
     }
     Ok(password)
@@ -279,7 +283,8 @@ fn data_directory() -> PathBuf {
 }
 
 fn now() -> i64 {
-    let seconds = |duration: std::time::Duration| i64::try_from(duration.as_secs()).unwrap_or(i64::MAX);
+    let seconds =
+        |duration: std::time::Duration| i64::try_from(duration.as_secs()).unwrap_or(i64::MAX);
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(duration) => seconds(duration),
         Err(error) => -seconds(error.duration()),

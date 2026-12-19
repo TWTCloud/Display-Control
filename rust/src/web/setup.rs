@@ -42,17 +42,33 @@ pub(super) async fn page(
     };
     let local = app.is_local(peer, &headers);
     if local && !query.contains_key("manual") {
-        let url = if app.public_url.is_empty() { &app.local_url } else { &app.public_url };
+        let url = if app.public_url.is_empty() {
+            &app.local_url
+        } else {
+            &app.public_url
+        };
         let address = format!("{url}/setup");
-        let qr = if app.public_url.is_empty() { None } else {
-            Some(ui::qr_data_uri(&format!("{address}#code={code}"), 10).map_err(WebError::internal)?)
+        let qr = if app.public_url.is_empty() {
+            None
+        } else {
+            Some(
+                ui::qr_data_uri(&format!("{address}#code={code}"), 10)
+                    .map_err(WebError::internal)?,
+            )
         };
         return view.html(&app, StatusCode::OK, |screen, _| {
             ui::render_setup_screen(screen, &address, &code, qr.as_deref())
                 .map_err(WebError::internal)
         });
     }
-    form_page(&app, view, StatusCode::OK, "", "", local.then_some(code.as_str()))
+    form_page(
+        &app,
+        view,
+        StatusCode::OK,
+        "",
+        "",
+        local.then_some(code.as_str()),
+    )
 }
 
 #[derive(Default, Deserialize)]
@@ -98,15 +114,36 @@ pub(super) async fn submit(
         SetupOutcome::Blocked(wait) => view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait)),
         SetupOutcome::BadCode => {
             let failure = view.text("Code d’installation incorrect.", "Incorrect setup code.");
-            form_page(&app, view, StatusCode::UNAUTHORIZED, failure, &email, local_code)
+            form_page(
+                &app,
+                view,
+                StatusCode::UNAUTHORIZED,
+                failure,
+                &email,
+                local_code,
+            )
         }
         SetupOutcome::InvalidEmail => {
             let failure = view.text("Adresse e-mail invalide.", "Invalid email address.");
-            form_page(&app, view, StatusCode::BAD_REQUEST, failure, &normalize_email(&email), local_code)
+            form_page(
+                &app,
+                view,
+                StatusCode::BAD_REQUEST,
+                failure,
+                &normalize_email(&email),
+                local_code,
+            )
         }
         SetupOutcome::PasswordProblem(problem) => {
             let failure = password_problem_text(&view, problem);
-            form_page(&app, view, StatusCode::BAD_REQUEST, failure, &normalize_email(&email), local_code)
+            form_page(
+                &app,
+                view,
+                StatusCode::BAD_REQUEST,
+                failure,
+                &normalize_email(&email),
+                local_code,
+            )
         }
         SetupOutcome::Created => {
             view.session.fresh();
@@ -127,12 +164,20 @@ pub(super) fn password_problem_text<'a>(view: &View, french: &'a str) -> &'a str
 
 fn install_account(app: &App, ip: &str, form: SetupForm) -> Result<SetupOutcome, WebError> {
     let mut code = app.setup_code.lock().map_err(WebError::internal)?;
-    let Some(expected) = code.as_ref() else { return Ok(SetupOutcome::Closed) };
+    let Some(expected) = code.as_ref() else {
+        return Ok(SetupOutcome::Closed);
+    };
     let wait = app.limiter.retry_after(ip, Some(SETUP_ACCOUNT));
     if wait > 0 {
         return Ok(SetupOutcome::Blocked(wait));
     }
-    if !bool::from(form.setup_code.trim().to_ascii_lowercase().as_bytes().ct_eq(expected.as_bytes())) {
+    if !bool::from(
+        form.setup_code
+            .trim()
+            .to_ascii_lowercase()
+            .as_bytes()
+            .ct_eq(expected.as_bytes()),
+    ) {
         app.limiter.record_failure(ip, Some(SETUP_ACCOUNT));
         return Ok(SetupOutcome::BadCode);
     }
@@ -143,7 +188,9 @@ fn install_account(app: &App, ip: &str, form: SetupForm) -> Result<SetupOutcome,
     if let Some(problem) = password_problem(&form.password, &form.confirmation) {
         return Ok(SetupOutcome::PasswordProblem(problem));
     }
-    let created = app.accounts.create_first_user(&email, &form.password, epoch_seconds())
+    let created = app
+        .accounts
+        .create_first_user(&email, &form.password, epoch_seconds())
         .map_err(WebError::internal)?;
     *code = None;
     runtime::clear_setup_code_file(&app.directory).map_err(WebError::internal)?;
@@ -163,7 +210,15 @@ fn form_page(
     local_code: Option<&str>,
 ) -> Result<Response, WebError> {
     view.html(app, status, |screen, session| {
-        ui::render_setup(screen, SetupFields { csrf: session.csrf()?, email, local_code, failure })
-            .map_err(WebError::internal)
+        ui::render_setup(
+            screen,
+            SetupFields {
+                csrf: session.csrf()?,
+                email,
+                local_code,
+                failure,
+            },
+        )
+        .map_err(WebError::internal)
     })
 }

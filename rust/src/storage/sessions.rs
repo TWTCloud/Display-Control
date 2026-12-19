@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use data_encoding::HEXLOWER;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
@@ -140,8 +142,10 @@ impl SessionStore {
     }
 
     pub fn end_session(&self, sid: &str) -> Result<(), SessionError> {
-        self.connection()?
-            .execute("DELETE FROM auth_sessions WHERE id_hash = ?", [token_hash(sid)])?;
+        self.connection()?.execute(
+            "DELETE FROM auth_sessions WHERE id_hash = ?",
+            [token_hash(sid)],
+        )?;
         Ok(())
     }
 
@@ -187,7 +191,11 @@ impl SessionStore {
         Ok(challenge)
     }
 
-    pub fn challenge_account(&self, challenge: &str, now: i64) -> Result<Option<String>, SessionError> {
+    pub fn challenge_account(
+        &self,
+        challenge: &str,
+        now: i64,
+    ) -> Result<Option<String>, SessionError> {
         Ok(self
             .connection()?
             .query_row(
@@ -286,7 +294,8 @@ fn require_user(db: &Connection, account: &str) -> Result<(), SessionError> {
 }
 
 fn expiry(now: i64, ttl_seconds: i64) -> Result<i64, SessionError> {
-    now.checked_add(ttl_seconds).ok_or(SessionError::InvalidExpiry)
+    now.checked_add(ttl_seconds)
+        .ok_or(SessionError::InvalidExpiry)
 }
 
 fn new_token() -> Result<String, SessionError> {
@@ -340,16 +349,24 @@ mod tests {
         )
         .unwrap();
         let expiry = || {
-            db.query_row("SELECT expires_at FROM auth_sessions", [], |row| row.get::<_, i64>(0))
-                .unwrap()
+            db.query_row("SELECT expires_at FROM auth_sessions", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
         };
         assert_eq!(
-            store.session_account("abc", TTL, NOW + 60).unwrap().as_deref(),
+            store
+                .session_account("abc", TTL, NOW + 60)
+                .unwrap()
+                .as_deref(),
             Some("owner"),
         );
         assert_eq!(expiry(), NOW + TTL);
         assert_eq!(
-            store.session_account("abc", TTL, NOW + 61).unwrap().as_deref(),
+            store
+                .session_account("abc", TTL, NOW + 61)
+                .unwrap()
+                .as_deref(),
             Some("owner"),
         );
         let refreshed = NOW + 61 + TTL;
@@ -369,7 +386,9 @@ mod tests {
         let keep = store.create_session("owner", TTL, NOW).unwrap();
         let revoke = store.create_session("owner", TTL, NOW).unwrap();
         let other = store.create_session("other", TTL, NOW).unwrap();
-        let shared = store.create_session(SHARED_PASSWORD_ACCOUNT, TTL, NOW).unwrap();
+        let shared = store
+            .create_session(SHARED_PASSWORD_ACCOUNT, TTL, NOW)
+            .unwrap();
         assert_eq!(keep.len(), 32);
         assert_eq!(URL_SAFE_NO_PAD.decode(&keep).unwrap().len(), TOKEN_BYTES);
         let digest: String = store
@@ -390,8 +409,14 @@ mod tests {
 
         store.end_other_sessions("owner", &keep).unwrap();
         assert_eq!(store.session_account(&revoke, TTL, NOW).unwrap(), None);
-        assert_eq!(store.session_account(&keep, TTL, NOW).unwrap().as_deref(), Some("owner"));
-        assert_eq!(store.session_account(&other, TTL, NOW).unwrap().as_deref(), Some("other"));
+        assert_eq!(
+            store.session_account(&keep, TTL, NOW).unwrap().as_deref(),
+            Some("owner")
+        );
+        assert_eq!(
+            store.session_account(&other, TTL, NOW).unwrap().as_deref(),
+            Some("other")
+        );
         store.end_session(&keep).unwrap();
         assert_eq!(store.session_account(&keep, TTL, NOW).unwrap(), None);
         assert_eq!(
@@ -425,11 +450,17 @@ mod tests {
                 .count()
         });
         assert_eq!(accepted, 5);
-        assert_eq!(store.challenge_account(&challenge, NOW + 299).unwrap(), None);
+        assert_eq!(
+            store.challenge_account(&challenge, NOW + 299).unwrap(),
+            None
+        );
 
         let next = store.create_challenge("owner", 300, NOW).unwrap();
         assert_eq!(store.challenge_account(&next, NOW + 300).unwrap(), None);
-        assert_eq!(store.use_challenge_attempt(&next, 5, NOW + 300).unwrap(), None);
+        assert_eq!(
+            store.use_challenge_attempt(&next, 5, NOW + 300).unwrap(),
+            None
+        );
         assert_eq!(store.challenge_account(&next, NOW).unwrap(), None);
     }
 
@@ -444,7 +475,8 @@ mod tests {
         )
         .unwrap();
         let result = store.with_write_transaction(|tx| {
-            let attempt = SessionStore::count_challenge_attempt_in(tx, &challenge, 5, NOW)?.unwrap();
+            let attempt =
+                SessionStore::count_challenge_attempt_in(tx, &challenge, 5, NOW)?.unwrap();
             tx.execute(
                 "UPDATE users SET totp_last_step = 1 WHERE id = ?",
                 [attempt.account.as_str()],
@@ -462,6 +494,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!((attempts, last_step), (0, 0));
-        assert_eq!(store.challenge_account(&challenge, NOW).unwrap().as_deref(), Some("owner"));
+        assert_eq!(
+            store.challenge_account(&challenge, NOW).unwrap().as_deref(),
+            Some("owner")
+        );
     }
 }

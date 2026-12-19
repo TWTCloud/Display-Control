@@ -51,8 +51,11 @@ pub async fn serve_from_environment() -> Result<(), String> {
 
     let public = listen(SocketAddr::from((Ipv4Addr::UNSPECIFIED, settings.port)))
         .map_err(|_| "Le port HTTPS du contrôleur est indisponible.".to_owned())?;
-    let local = listen(SocketAddr::from((Ipv4Addr::LOCALHOST, settings.metrics_port)))
-        .map_err(|_| "Le port des métriques du contrôleur est indisponible.".to_owned())?;
+    let local = listen(SocketAddr::from((
+        Ipv4Addr::LOCALHOST,
+        settings.metrics_port,
+    )))
+    .map_err(|_| "Le port des métriques du contrôleur est indisponible.".to_owned())?;
     let local_port = public
         .local_addr()
         .map_err(|_| "L’adresse du contrôleur est indisponible.".to_owned())?
@@ -131,7 +134,9 @@ impl Settings {
         let admin_password = admin_password()?;
         if signup_enabled {
             if public_url.is_empty() || env_setting("DISPLAY_SMTP_HOST", "")?.is_empty() {
-                return Err("DISPLAY_SIGNUP_ENABLED requires DISPLAY_PUBLIC_URL and SMTP".to_owned());
+                return Err(
+                    "DISPLAY_SIGNUP_ENABLED requires DISPLAY_PUBLIC_URL and SMTP".to_owned(),
+                );
             }
             if admin_email.is_empty() && !admin_password.is_empty() {
                 return Err(
@@ -183,14 +188,19 @@ impl Settings {
         ensure_relay_secret(&self.directory)?;
         let accounts = Accounts::new(path.clone());
         let sessions = SessionStore::new(path);
-        sessions.purge_expired(now).map_err(|error| error.to_string())?;
+        sessions
+            .purge_expired(now)
+            .map_err(|error| error.to_string())?;
 
         let configured_account = if !self.admin_email.is_empty() {
             let sync = accounts
                 .sync_admin(&self.admin_email, &self.admin_password, now)
                 .map_err(|error| error.to_string())?;
             for email in sync.removed_emails {
-                eprintln!("auth event=account_removed user={}", secrets.account_key(&email));
+                eprintln!(
+                    "auth event=account_removed user={}",
+                    secrets.account_key(&email)
+                );
             }
             if sync.created {
                 eprintln!(
@@ -209,10 +219,12 @@ impl Settings {
         let (dummy_hash, session_seconds) = if shared_password.is_some() {
             (String::new(), SHARED_PASSWORD_SECONDS)
         } else {
-            let dummy = token::<32>()
-                .map_err(|_| "Impossible de préparer l’authentification du contrôleur.".to_owned())?;
-            let hash = hash_password(&dummy)
-                .map_err(|_| "Impossible de préparer l’authentification du contrôleur.".to_owned())?;
+            let dummy = token::<32>().map_err(|_| {
+                "Impossible de préparer l’authentification du contrôleur.".to_owned()
+            })?;
+            let hash = hash_password(&dummy).map_err(|_| {
+                "Impossible de préparer l’authentification du contrôleur.".to_owned()
+            })?;
             (hash, self.session_hours * 3_600)
         };
         let setup_code = if onboarding {
@@ -377,9 +389,9 @@ fn admin_password() -> Result<String, String> {
 fn validate_host(host: &str) -> Result<(), String> {
     if host.parse::<IpAddr>().is_ok()
         || (!host.is_empty()
-            && host.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')
-            }))
+            && host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')))
     {
         Ok(())
     } else {
@@ -457,7 +469,9 @@ fn server_identity(directory: &Path, host: &str) -> io::Result<(Vec<u8>, Vec<u8>
             .stderr(Stdio::null())
             .status()?;
         if !status.success() {
-            return Err(io::Error::other("OpenSSL could not generate the controller certificate"));
+            return Err(io::Error::other(
+                "OpenSSL could not generate the controller certificate",
+            ));
         }
         fs::set_permissions(&staged_key, Permissions::from_mode(0o600))?;
         fs::set_permissions(&staged_certificate, Permissions::from_mode(0o644))?;
@@ -539,7 +553,8 @@ fn ensure_relay_secret(directory: &Path) -> Result<(), String> {
 
 fn private_file(directory: &Path, contents: &[u8]) -> io::Result<NamedTempFile> {
     let mut file = NamedTempFile::new_in(directory)?;
-    file.as_file().set_permissions(Permissions::from_mode(0o600))?;
+    file.as_file()
+        .set_permissions(Permissions::from_mode(0o600))?;
     file.write_all(contents)?;
     file.as_file().sync_all()?;
     Ok(file)

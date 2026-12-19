@@ -186,7 +186,8 @@ mod tests {
         let fixture = Fixture::new();
         let auth = fixture.auth(LoginMode::SharedPassword { password: PASSWORD });
         assert!(matches!(
-            auth.sign_in(IP, EMAIL, "other fixture password", NOW).unwrap(),
+            auth.sign_in(IP, EMAIL, "other fixture password", NOW)
+                .unwrap(),
             LoginOutcome::Refused
         ));
         let LoginOutcome::Authenticated { account, sid } =
@@ -254,8 +255,7 @@ mod tests {
             params![fixture.secrets.seal(b"fixture totp seed"), id],
         )
         .unwrap();
-        let LoginOutcome::Challenge { challenge } =
-            auth.sign_in(IP, EMAIL, PASSWORD, NOW).unwrap()
+        let LoginOutcome::Challenge { challenge } = auth.sign_in(IP, EMAIL, PASSWORD, NOW).unwrap()
         else {
             panic!("the second factor should be requested before opening a session");
         };

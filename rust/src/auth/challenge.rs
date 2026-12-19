@@ -106,9 +106,9 @@ impl<'a> ChallengeAuth<'a> {
             });
         }
 
-        let attempt = self.sessions.with_write_transaction(|tx| {
-            self.finish_in(tx, challenge_id, &owner.id, code, now)
-        })?;
+        let attempt = self
+            .sessions
+            .with_write_transaction(|tx| self.finish_in(tx, challenge_id, &owner.id, code, now))?;
         match attempt {
             CommittedAttempt::Authenticated { session_id } => {
                 self.limiter.record_success(&account_key, ip);
@@ -136,8 +136,12 @@ impl<'a> ChallengeAuth<'a> {
         code: &str,
         now: i64,
     ) -> Result<CommittedAttempt, ChallengeError> {
-        let attempt =
-            SessionStore::count_challenge_attempt_in(tx, challenge_id, MAX_CHALLENGE_ATTEMPTS, now)?;
+        let attempt = SessionStore::count_challenge_attempt_in(
+            tx,
+            challenge_id,
+            MAX_CHALLENGE_ATTEMPTS,
+            now,
+        )?;
         let Some(attempt) = attempt.filter(|attempt| attempt.account == account_id) else {
             SessionStore::end_challenge_in(tx, challenge_id)?;
             return Ok(CommittedAttempt::Rejected {
@@ -156,7 +160,8 @@ impl<'a> ChallengeAuth<'a> {
             && self.consume_factor_in(tx, account_id, sealed, *last_step, code, now)?
         {
             SessionStore::end_challenge_in(tx, challenge_id)?;
-            let session_id = SessionStore::create_session_in(tx, account_id, self.ttl_seconds, now)?;
+            let session_id =
+                SessionStore::create_session_in(tx, account_id, self.ttl_seconds, now)?;
             return Ok(CommittedAttempt::Authenticated { session_id });
         }
 
@@ -308,7 +313,8 @@ mod tests {
                 .is_none()
         );
         assert!(matches!(
-            auth.complete(IP, &fixture.challenge(), RFC_CODE, NOW).unwrap(),
+            auth.complete(IP, &fixture.challenge(), RFC_CODE, NOW)
+                .unwrap(),
             ChallengeOutcome::Rejected {
                 challenge_active: true,
                 ..
@@ -355,7 +361,8 @@ mod tests {
             ChallengeOutcome::Authenticated { .. }
         ));
         assert!(matches!(
-            auth.complete(IP, &fixture.challenge(), RECOVERY_CODE, NOW).unwrap(),
+            auth.complete(IP, &fixture.challenge(), RECOVERY_CODE, NOW)
+                .unwrap(),
             ChallengeOutcome::Rejected { .. }
         ));
     }

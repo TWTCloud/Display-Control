@@ -271,7 +271,10 @@ pub fn render_account(
     let (recovery_running_low, recovery_count) = match fields.totp {
         TotpState::Enabled { remaining, .. } => {
             let running_low = remaining <= 2;
-            (running_low, recovery_count(screen.locale, remaining, running_low))
+            (
+                running_low,
+                recovery_count(screen.locale, remaining, running_low),
+            )
         }
         _ => (false, String::new()),
     };

@@ -24,7 +24,8 @@ pub struct FlaskCookie {
 impl FlaskCookie {
     pub fn new(secret: [u8; 32]) -> Self {
         // Flask 3.1 uses ItsDangerous's HMAC key derivation with this salt.
-        let mut derivation = SessionMac::new_from_slice(&secret).expect("HMAC accepts any key size");
+        let mut derivation =
+            SessionMac::new_from_slice(&secret).expect("HMAC accepts any key size");
         derivation.update(b"cookie-session");
         let signing_key = derivation.finalize().into_bytes();
         let signer = SessionMac::new_from_slice(&signing_key).expect("HMAC accepts any key size");

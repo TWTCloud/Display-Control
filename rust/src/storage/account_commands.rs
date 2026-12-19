@@ -99,7 +99,10 @@ pub fn reset_password(
 /// Perform the local operator's TOTP reset on an existing account.
 pub fn reset_totp(directory: &Path, email: &str) -> Result<bool, AccountCommandError> {
     let path = directory.join(DATABASE_NAME);
-    if !path.try_exists().map_err(|_| AccountCommandError::Database)? {
+    if !path
+        .try_exists()
+        .map_err(|_| AccountCommandError::Database)?
+    {
         return Ok(false);
     }
     let db = open_existing(&path)?;
@@ -216,9 +219,16 @@ fn require_current_schema(db: &Connection) -> Result<(), AccountCommandError> {
     Ok(())
 }
 
-fn display_snapshots(db: &Connection, workspace_id: &str) -> rusqlite::Result<Vec<DisplaySnapshot>> {
+fn display_snapshots(
+    db: &Connection,
+    workspace_id: &str,
+) -> rusqlite::Result<Vec<DisplaySnapshot>> {
     let mut query = db.prepare("SELECT * FROM displays WHERE workspace_id = ? ORDER BY id")?;
-    let columns: Vec<String> = query.column_names().into_iter().map(str::to_owned).collect();
+    let columns: Vec<String> = query
+        .column_names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let snapshots = query.query_map([workspace_id], |row| {
         columns
             .iter()
@@ -336,9 +346,11 @@ mod tests {
             schema::migrate(&path, NOW).unwrap();
             let db = open_existing(&path).unwrap();
             let origin: String = db
-                .query_row("SELECT id FROM workspaces WHERE lan_access = 1", [], |row| {
-                    row.get(0)
-                })
+                .query_row(
+                    "SELECT id FROM workspaces WHERE lan_access = 1",
+                    [],
+                    |row| row.get(0),
+                )
                 .unwrap();
             db.execute("INSERT INTO workspaces VALUES (?,1,0)", [WORKSPACE_B])
                 .unwrap();
@@ -352,8 +364,11 @@ mod tests {
                     params![id, email, OLD_HASH, workspace],
                 )
                 .unwrap();
-                db.execute("INSERT INTO auth_sessions VALUES (?,?,1,9)", params![id, id])
-                    .unwrap();
+                db.execute(
+                    "INSERT INTO auth_sessions VALUES (?,?,1,9)",
+                    params![id, id],
+                )
+                .unwrap();
                 db.execute(
                     "INSERT INTO auth_challenges VALUES (?,?,9,0)",
                     params![id, id],
@@ -364,8 +379,11 @@ mod tests {
                     params![id, email, id],
                 )
                 .unwrap();
-                db.execute("INSERT INTO recovery_codes VALUES (?,'fixture-code',NULL)", [id])
-                    .unwrap();
+                db.execute(
+                    "INSERT INTO recovery_codes VALUES (?,'fixture-code',NULL)",
+                    [id],
+                )
+                .unwrap();
             }
             db.execute(
                 "INSERT INTO email_tokens VALUES ('signup-a','signup',?,NULL,NULL,9,NULL)",
@@ -465,8 +483,14 @@ mod tests {
             strings(&db, "SELECT password_hash FROM users WHERE id='account-b'"),
             [OLD_HASH],
         );
-        assert_eq!(strings(&db, "SELECT account FROM auth_sessions"), ["account-b"]);
-        assert_eq!(strings(&db, "SELECT account FROM auth_challenges"), ["account-b"]);
+        assert_eq!(
+            strings(&db, "SELECT account FROM auth_sessions"),
+            ["account-b"]
+        );
+        assert_eq!(
+            strings(&db, "SELECT account FROM auth_challenges"),
+            ["account-b"]
+        );
         assert_eq!(
             strings(&db, "SELECT id_hash FROM email_tokens ORDER BY id_hash"),
             ["account-b", "signup-a"],
@@ -517,7 +541,10 @@ mod tests {
             .unwrap();
         let result = delete_account_rows(&tx, "account-a", NOW).unwrap();
         assert!(result.deleted);
-        assert_eq!(result.workspace_id.as_deref(), Some(fixture.origin.as_str()));
+        assert_eq!(
+            result.workspace_id.as_deref(),
+            Some(fixture.origin.as_str())
+        );
         assert_eq!(result.displays.len(), 1);
         let display = &result.displays[0];
         assert_eq!(display["id"], Value::Text("display-a".to_owned()));
@@ -534,12 +561,24 @@ mod tests {
         );
         assert_eq!(strings(&db, "SELECT id FROM users"), ["account-b"]);
         assert_eq!(strings(&db, "SELECT id FROM displays"), ["display-b"]);
-        assert_eq!(strings(&db, "SELECT id FROM relay_resources"), ["resource-b"]);
-        assert_eq!(strings(&db, "SELECT screen_id FROM relay_assignments"), ["display-b"]);
-        assert_eq!(strings(&db, "SELECT id_hash FROM reader_pairing_requests"), ["anonymous"]);
+        assert_eq!(
+            strings(&db, "SELECT id FROM relay_resources"),
+            ["resource-b"]
+        );
+        assert_eq!(
+            strings(&db, "SELECT screen_id FROM relay_assignments"),
+            ["display-b"]
+        );
+        assert_eq!(
+            strings(&db, "SELECT id_hash FROM reader_pairing_requests"),
+            ["anonymous"]
+        );
         assert!(strings(&db, "SELECT id_hash FROM reader_session_secrets").is_empty());
         assert_eq!(
-            strings(&db, "SELECT id_hash FROM reader_revocations ORDER BY id_hash"),
+            strings(
+                &db,
+                "SELECT id_hash FROM reader_revocations ORDER BY id_hash"
+            ),
             ["current-a", "shared-hash"],
         );
         let expiry: i64 = db
@@ -595,14 +634,26 @@ mod tests {
         assert!(!tx.is_autocommit());
         tx.commit().unwrap();
 
-        assert_eq!(strings(&db, "SELECT id FROM users ORDER BY id"), ["account-a", "account-b"]);
-        assert_eq!(strings(&db, "SELECT id FROM displays ORDER BY id"), ["display-a", "display-b"]);
         assert_eq!(
-            strings(&db, "SELECT resource_key FROM relay_assignments ORDER BY resource_key"),
+            strings(&db, "SELECT id FROM users ORDER BY id"),
+            ["account-a", "account-b"]
+        );
+        assert_eq!(
+            strings(&db, "SELECT id FROM displays ORDER BY id"),
+            ["display-a", "display-b"]
+        );
+        assert_eq!(
+            strings(
+                &db,
+                "SELECT resource_key FROM relay_assignments ORDER BY resource_key"
+            ),
             ["resource-a", "resource-b"],
         );
         assert_eq!(
-            strings(&db, "SELECT id_hash FROM reader_revocations ORDER BY id_hash"),
+            strings(
+                &db,
+                "SELECT id_hash FROM reader_revocations ORDER BY id_hash"
+            ),
             ["expired-a", "shared-hash"],
         );
         let created_at: i64 = db

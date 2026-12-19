@@ -233,7 +233,10 @@ const ENGLISH: Catalogue = Catalogue {
         initial_password: "Password (at least 12 characters)",
         confirm_password: "Confirm password",
         back_to_code: "← Back to the setup code",
-        setup_note: ["Enter the code shown on the controller screen.", "The setup code is already filled in."],
+        setup_note: [
+            "Enter the code shown on the controller screen.",
+            "The setup code is already filled in.",
+        ],
         login_note: [
             "Enter the controller password to continue.",
             "Enter your email address and password to continue.",
@@ -305,9 +308,20 @@ struct LoginTemplate<'a> {
 pub fn render_login(screen: Screen<'_>, fields: LoginFields<'_>) -> Result<String, askama::Error> {
     let copy = catalogue(screen.locale);
     let mode = usize::from(fields.email_mode);
-    let failure = if fields.failed { copy.labels.login_failure[mode] } else { "" };
+    let failure = if fields.failed {
+        copy.labels.login_failure[mode]
+    } else {
+        ""
+    };
     LoginTemplate {
-        page: Page::new(screen, &copy.login, "/login", fields.csrf, fields.notice, failure),
+        page: Page::new(
+            screen,
+            &copy.login,
+            "/login",
+            fields.csrf,
+            fields.notice,
+            failure,
+        ),
         labels: &copy.labels,
         note: copy.labels.login_note[mode],
         fields,
@@ -329,7 +343,11 @@ pub fn render_verify(
     failed: bool,
 ) -> Result<String, askama::Error> {
     let copy = catalogue(screen.locale);
-    let failure = if failed { copy.labels.verify_failure } else { "" };
+    let failure = if failed {
+        copy.labels.verify_failure
+    } else {
+        ""
+    };
     VerifyTemplate {
         page: Page::new(screen, &copy.verify, "/login/totp", csrf, "", failure),
         label: copy.labels.verify_code,
@@ -350,7 +368,14 @@ struct SetupTemplate<'a> {
 pub fn render_setup(screen: Screen<'_>, fields: SetupFields<'_>) -> Result<String, askama::Error> {
     let copy = catalogue(screen.locale);
     SetupTemplate {
-        page: Page::new(screen, &copy.setup, "/setup", fields.csrf, "", fields.failure),
+        page: Page::new(
+            screen,
+            &copy.setup,
+            "/setup",
+            fields.csrf,
+            "",
+            fields.failure,
+        ),
         labels: &copy.labels,
         note: copy.labels.setup_note[usize::from(fields.local_code.is_some())],
         fields,
@@ -389,7 +414,10 @@ pub fn qr_data_uri(value: &str, scale: u32) -> Result<String, qrcode::types::QrE
         .render::<svg::Color<'_>>()
         .module_dimensions(scale, scale)
         .build();
-    Ok(format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg)))
+    Ok(format!(
+        "data:image/svg+xml;base64,{}",
+        STANDARD.encode(svg)
+    ))
 }
 
 pub fn render_setup_screen(
@@ -404,7 +432,13 @@ pub fn render_setup_screen(
     };
     let mut page = Page::new(screen, text, "", "", "", "");
     page.show_clock = true;
-    SetupScreenTemplate { page, address, code, qr }.render()
+    SetupScreenTemplate {
+        page,
+        address,
+        code,
+        qr,
+    }
+    .render()
 }
 
 const DASHBOARD_SHELL: AccessCopy = AccessCopy {
@@ -425,7 +459,11 @@ struct HomeTemplate<'a> {
     show_account: bool,
 }
 
-pub fn render_home(screen: Screen<'_>, csrf: &str, show_account: bool) -> Result<String, askama::Error> {
+pub fn render_home(
+    screen: Screen<'_>,
+    csrf: &str,
+    show_account: bool,
+) -> Result<String, askama::Error> {
     let copy = match screen.locale {
         Locale::French => &DASHBOARD_SHELL,
         Locale::English => &ENGLISH_DASHBOARD_SHELL,
@@ -436,8 +474,16 @@ pub fn render_home(screen: Screen<'_>, csrf: &str, show_account: bool) -> Result
     HomeTemplate { page, show_account }.render()
 }
 
-const ERROR: AccessCopy = AccessCopy { title: "Erreur", status: "Contrôleur actif", ..SETUP_SCREEN };
-const ENGLISH_ERROR: AccessCopy = AccessCopy { title: "Error", status: "Controller active", ..ERROR };
+const ERROR: AccessCopy = AccessCopy {
+    title: "Erreur",
+    status: "Contrôleur actif",
+    ..SETUP_SCREEN
+};
+const ENGLISH_ERROR: AccessCopy = AccessCopy {
+    title: "Error",
+    status: "Controller active",
+    ..ERROR
+};
 
 #[derive(Template)]
 #[template(path = "accounts/error.html")]
@@ -457,30 +503,50 @@ pub fn render_error(
     let (heading, message) = match wait {
         Some(wait) => (
             locale.text("Trop de tentatives", "Too many attempts"),
-            format!("{}{wait} s.", locale.text("Veuillez réessayer dans ", "Try again in ")),
+            format!(
+                "{}{wait} s.",
+                locale.text("Veuillez réessayer dans ", "Try again in ")
+            ),
         ),
         None => {
             let (heading, message) = match status {
                 StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => (
                     locale.text("Page introuvable", "Page not found"),
-                    locale.text("Cette page n’existe pas ou n’est plus disponible.", "This page does not exist or is no longer available."),
+                    locale.text(
+                        "Cette page n’existe pas ou n’est plus disponible.",
+                        "This page does not exist or is no longer available.",
+                    ),
                 ),
                 StatusCode::FORBIDDEN => (
                     locale.text("Session expirée", "Session expired"),
-                    locale.text("Votre session a expiré. Rechargez la page, puis réessayez.", "Your session has expired. Reload the page and try again."),
+                    locale.text(
+                        "Votre session a expiré. Rechargez la page, puis réessayez.",
+                        "Your session has expired. Reload the page and try again.",
+                    ),
                 ),
                 _ => (
                     locale.text("Une erreur est survenue", "An error occurred"),
-                    locale.text("L’opération n’a pas pu aboutir. Veuillez réessayer.", "The operation could not be completed. Try again."),
+                    locale.text(
+                        "L’opération n’a pas pu aboutir. Veuillez réessayer.",
+                        "The operation could not be completed. Try again.",
+                    ),
                 ),
             };
             (heading, message.to_owned())
         }
     };
-    let copy = match locale { Locale::French => &ERROR, Locale::English => &ENGLISH_ERROR };
+    let copy = match locale {
+        Locale::French => &ERROR,
+        Locale::English => &ENGLISH_ERROR,
+    };
     let mut page = Page::new(screen, copy, "", "", "", "");
     page.tone = "warning";
     page.show_clock = show_status;
     page.show_status = show_status;
-    ErrorTemplate { page, heading, message: &message }.render()
+    ErrorTemplate {
+        page,
+        heading,
+        message: &message,
+    }
+    .render()
 }

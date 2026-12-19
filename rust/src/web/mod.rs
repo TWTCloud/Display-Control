@@ -55,13 +55,17 @@ struct App {
 
 impl App {
     fn trusted(&self, address: IpAddr) -> bool {
-        self.trusted_proxies.iter().any(|network| network.contains(&address))
+        self.trusted_proxies
+            .iter()
+            .any(|network| network.contains(&address))
     }
 
     fn request_ip(&self, peer: SocketAddr, headers: &HeaderMap) -> String {
         let address = peer.ip();
         if self.trusted(address)
-            && let Some(value) = headers.get(&self.client_ip_header).and_then(|value| value.to_str().ok())
+            && let Some(value) = headers
+                .get(&self.client_ip_header)
+                .and_then(|value| value.to_str().ok())
             && let Some(client) = value
                 .rsplit(',')
                 .filter_map(|item| item.trim().parse::<IpAddr>().ok())
@@ -96,8 +100,14 @@ fn routes(app: Arc<App>) -> Router {
     Router::new()
         .merge(access::router())
         .merge(account::router())
-        .route("/v1/health", get(|| async { Json(json!({"ok": true, "api_version": 1})) }))
-        .layer(middleware::from_fn_with_state(Arc::clone(&app), secure_controller_response))
+        .route(
+            "/v1/health",
+            get(|| async { Json(json!({"ok": true, "api_version": 1})) }),
+        )
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&app),
+            secure_controller_response,
+        ))
         .with_state(app)
 }
 
@@ -108,7 +118,10 @@ async fn secure_controller_response(
 ) -> Result<Response, WebError> {
     let cookie = request.headers().get(header::COOKIE).cloned();
     let mut response = next.run(request).await;
-    if !response.headers().contains_key(header::STRICT_TRANSPORT_SECURITY) {
+    if !response
+        .headers()
+        .contains_key(header::STRICT_TRANSPORT_SECURITY)
+    {
         session::secure_response(&mut response, None)?;
         if let Some(cookie) = cookie {
             let mut headers = HeaderMap::new();
@@ -120,14 +133,18 @@ async fn secure_controller_response(
 }
 
 fn metrics(app: Arc<App>) -> Router {
-    Router::new().route("/metrics", get(controller_metrics)).with_state(app)
+    Router::new()
+        .route("/metrics", get(controller_metrics))
+        .with_state(app)
 }
 
 async fn controller_metrics(State(app): State<Arc<App>>) -> Result<String, WebError> {
     let path = app.directory.join(DATABASE_NAME);
     let displays = tokio::task::spawn_blocking(move || {
         let database = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        database.query_row("SELECT COUNT(*) FROM displays", [], |row| row.get::<_, i64>(0))
+        database.query_row("SELECT COUNT(*) FROM displays", [], |row| {
+            row.get::<_, i64>(0)
+        })
     })
     .await
     .map_err(WebError::internal)?

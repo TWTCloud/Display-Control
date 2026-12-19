@@ -199,28 +199,30 @@ impl<'a> ManageAuth<'a> {
         // Keep publication ordered with other factor changes while SQLite commits.
         let mut disclosures = self.disclosures.lock();
         let mut staged = None;
-        let outcome = self.sessions.with_write_transaction(|tx| -> Result<_, ManageError> {
-            let available: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND totp_secret IS NULL)",
-                [account_id],
-                |row| row.get(0),
-            )?;
-            if !available {
-                return Ok(TotpEnable::Unavailable);
-            }
-            let secret = self.open_totp(sealed.as_bytes())?;
-            let Some(step) = verify_totp_step(&secret, code, 0, now) else {
-                return Ok(TotpEnable::IncorrectCode);
-            };
-            tx.execute(
-                "UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?",
-                params![self.secrets.seal(secret.as_bytes()), step, account_id],
-            )?;
-            let (reference, disclosure) = self.replace_codes_in(tx, account_id, sid, now)?;
-            end_other_logins(tx, account_id, sid)?;
-            staged = Some((reference.clone(), disclosure));
-            Ok(TotpEnable::Enabled(reference))
-        })?;
+        let outcome = self
+            .sessions
+            .with_write_transaction(|tx| -> Result<_, ManageError> {
+                let available: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND totp_secret IS NULL)",
+                    [account_id],
+                    |row| row.get(0),
+                )?;
+                if !available {
+                    return Ok(TotpEnable::Unavailable);
+                }
+                let secret = self.open_totp(sealed.as_bytes())?;
+                let Some(step) = verify_totp_step(&secret, code, 0, now) else {
+                    return Ok(TotpEnable::IncorrectCode);
+                };
+                tx.execute(
+                    "UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?",
+                    params![self.secrets.seal(secret.as_bytes()), step, account_id],
+                )?;
+                let (reference, disclosure) = self.replace_codes_in(tx, account_id, sid, now)?;
+                end_other_logins(tx, account_id, sid)?;
+                staged = Some((reference.clone(), disclosure));
+                Ok(TotpEnable::Enabled(reference))
+            })?;
         if let Some((reference, disclosure)) = staged {
             disclosure.publish(reference, &mut disclosures, now);
         }
@@ -293,17 +295,20 @@ impl<'a> ManageAuth<'a> {
         }
 
         let mut disclosures = self.disclosures.lock();
-        let deleted = self.sessions.with_write_transaction(|tx| -> Result<_, ManageError> {
-            let Some(factor) = current_factor(tx, account_id, &account.password_hash)? else {
-                return Ok(None);
-            };
-            if factor.sealed.is_some() && !self.consume_factor_in(tx, account_id, &factor, code, now)?
-            {
-                return Ok(None);
-            }
-            let result = delete_account_rows(tx, account_id, now)?;
-            Ok(result.deleted.then_some(result))
-        })?;
+        let deleted = self
+            .sessions
+            .with_write_transaction(|tx| -> Result<_, ManageError> {
+                let Some(factor) = current_factor(tx, account_id, &account.password_hash)? else {
+                    return Ok(None);
+                };
+                if factor.sealed.is_some()
+                    && !self.consume_factor_in(tx, account_id, &factor, code, now)?
+                {
+                    return Ok(None);
+                }
+                let result = delete_account_rows(tx, account_id, now)?;
+                Ok(result.deleted.then_some(result))
+            })?;
         if deleted.is_some() {
             disclosures.retain(|_, disclosure| disclosure.account_id != account_id);
         }
@@ -403,7 +408,8 @@ impl<'a> ManageAuth<'a> {
         if now < 0 {
             return Err(ManageError::InvalidTimestamp);
         }
-        let Some(digest) = recovery_code_hash(account_id, &self.secrets.session_key(), code)? else {
+        let Some(digest) = recovery_code_hash(account_id, &self.secrets.session_key(), code)?
+        else {
             return Ok(false);
         };
         Ok(tx.execute(
@@ -583,9 +589,18 @@ mod tests {
 
         let user = fixture.accounts.user(account_id).unwrap().unwrap();
         assert!(verify_password(&user.password_hash, replacement));
-        assert!(fixture.sessions.session_account(&other, TTL, NOW).unwrap().is_none());
+        assert!(
+            fixture
+                .sessions
+                .session_account(&other, TTL, NOW)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
-            fixture.sessions.session_account(&current, TTL, NOW).unwrap(),
+            fixture
+                .sessions
+                .session_account(&current, TTL, NOW)
+                .unwrap(),
             Some(account_id.clone())
         );
         assert_eq!(
@@ -604,29 +619,59 @@ mod tests {
         let reference = fixture.enable(&current);
         let manage = fixture.manage();
 
-        assert!(fixture.sessions.session_account(&other, TTL, NOW).unwrap().is_none());
-        assert!(fixture.sessions.challenge_account(&challenge, NOW).unwrap().is_none());
+        assert!(
+            fixture
+                .sessions
+                .session_account(&other, TTL, NOW)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            fixture
+                .sessions
+                .challenge_account(&challenge, NOW)
+                .unwrap()
+                .is_none()
+        );
         assert!(manage.start_totp(account_id).unwrap().is_none());
-        assert!(manage.take_disclosure(account_id, &other, &reference, NOW).is_none());
+        assert!(
+            manage
+                .take_disclosure(account_id, &other, &reference, NOW)
+                .is_none()
+        );
         let codes = manage
             .take_disclosure(account_id, &current, &reference, NOW)
             .unwrap();
         assert_eq!(codes.len(), 10);
-        assert!(manage.take_disclosure(account_id, &current, &reference, NOW).is_none());
-        assert!(manage
-            .regenerate_recovery_codes(account_id, &current, PASSWORD, RFC_CODE, NOW)
-            .unwrap()
-            .is_none());
+        assert!(
+            manage
+                .take_disclosure(account_id, &current, &reference, NOW)
+                .is_none()
+        );
+        assert!(
+            manage
+                .regenerate_recovery_codes(account_id, &current, PASSWORD, RFC_CODE, NOW)
+                .unwrap()
+                .is_none()
+        );
 
         let replacement = manage
             .regenerate_recovery_codes(account_id, &current, PASSWORD, &codes[0], NOW)
             .unwrap()
             .unwrap();
-        assert!(!manage.disable_totp(account_id, &current, PASSWORD, &codes[0], NOW).unwrap());
+        assert!(
+            !manage
+                .disable_totp(account_id, &current, PASSWORD, &codes[0], NOW)
+                .unwrap()
+        );
         let codes = manage
             .take_disclosure(account_id, &current, &replacement, NOW)
             .unwrap();
-        assert!(manage.disable_totp(account_id, &current, PASSWORD, &codes[0], NOW).unwrap());
+        assert!(
+            manage
+                .disable_totp(account_id, &current, PASSWORD, &codes[0], NOW)
+                .unwrap()
+        );
         assert_eq!(manage.remaining_recovery_codes(account_id).unwrap(), 0);
     }
 
@@ -646,10 +691,19 @@ mod tests {
         ));
         assert_eq!(manage.remaining_recovery_codes(account_id).unwrap(), 10);
 
-        let result = manage.delete(account_id, PASSWORD, &codes[0], NOW).unwrap().unwrap();
+        let result = manage
+            .delete(account_id, PASSWORD, &codes[0], NOW)
+            .unwrap()
+            .unwrap();
         assert!(result.deleted);
         assert!(result.workspace_id.is_some());
         assert!(fixture.accounts.user(account_id).unwrap().is_none());
-        assert!(fixture.sessions.session_account(&current, TTL, NOW).unwrap().is_none());
+        assert!(
+            fixture
+                .sessions
+                .session_account(&current, TTL, NOW)
+                .unwrap()
+                .is_none()
+        );
     }
 }

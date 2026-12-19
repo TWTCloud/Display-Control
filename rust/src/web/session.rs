@@ -199,7 +199,11 @@ pub(super) fn principal_for_sid(
         if account != SHARED_PASSWORD_ACCOUNT {
             return Ok(None);
         }
-        Some(app.accounts.origin_workspace().map_err(WebError::internal)?)
+        Some(
+            app.accounts
+                .origin_workspace()
+                .map_err(WebError::internal)?,
+        )
     } else {
         app.accounts
             .account_workspace(&account)

@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior, params,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -209,7 +211,11 @@ impl Accounts {
     pub fn user(&self, ident: &str) -> Result<Option<Account>, AccountError> {
         Ok(self
             .read()?
-            .query_row("SELECT * FROM users WHERE id = ?", [ident], Account::from_row)
+            .query_row(
+                "SELECT * FROM users WHERE id = ?",
+                [ident],
+                Account::from_row,
+            )
             .optional()?)
     }
 
@@ -228,9 +234,11 @@ impl Accounts {
     pub fn account_workspace(&self, ident: &str) -> Result<Option<String>, AccountError> {
         let workspace = self
             .read()?
-            .query_row("SELECT workspace_id FROM users WHERE id = ?", [ident], |row| {
-                row.get::<_, Option<String>>(0)
-            })
+            .query_row(
+                "SELECT workspace_id FROM users WHERE id = ?",
+                [ident],
+                |row| row.get::<_, Option<String>>(0),
+            )
             .optional()?;
         Ok(workspace.flatten())
     }
@@ -330,9 +338,7 @@ pub fn normalize_email(email: &str) -> String {
 }
 
 pub fn valid_email(email: &str) -> bool {
-    email.contains('@')
-        && email.chars().count() <= 254
-        && !email.chars().any(email_whitespace)
+    email.contains('@') && email.chars().count() <= 254 && !email.chars().any(email_whitespace)
 }
 
 pub fn password_problem(password: &str, confirmation: &str) -> Option<&'static str> {
@@ -369,7 +375,11 @@ fn require_latest(db: &Connection) -> Result<(), AccountError> {
 
 fn find_email(db: &Connection, email: &str) -> Result<Option<Account>, AccountError> {
     Ok(db
-        .query_row("SELECT * FROM users WHERE email = ?", [email], Account::from_row)
+        .query_row(
+            "SELECT * FROM users WHERE email = ?",
+            [email],
+            Account::from_row,
+        )
         .optional()?)
 }
 
@@ -492,8 +502,14 @@ mod tests {
         assert_eq!(user.email, "first@example.test");
         assert!(!user.config_managed);
         assert_eq!(user.workspace_id.as_deref(), Some(origin.as_str()));
-        assert_eq!(accounts.only_user_id().unwrap().as_deref(), Some(first.as_str()));
-        assert_eq!(accounts.account_workspace(&first).unwrap(), Some(origin.clone()));
+        assert_eq!(
+            accounts.only_user_id().unwrap().as_deref(),
+            Some(first.as_str())
+        );
+        assert_eq!(
+            accounts.account_workspace(&first).unwrap(),
+            Some(origin.clone())
+        );
         assert!(accounts.lan_access(&origin).unwrap());
         assert!(!accounts.lan_access("unknown-workspace").unwrap());
         assert!(accounts.account_workspace("admin").unwrap().is_none());
@@ -538,7 +554,8 @@ mod tests {
         assert!(!parent.exists());
 
         let db = writable(&accounts);
-        db.pragma_update(None, "user_version", schema::LATEST - 1).unwrap();
+        db.pragma_update(None, "user_version", schema::LATEST - 1)
+            .unwrap();
         drop(db);
         let before = fs::read(&accounts.path).unwrap();
         assert!(matches!(
@@ -571,7 +588,9 @@ mod tests {
             .unwrap();
         drop(db);
 
-        let same = accounts.sync_admin("OWNER@EXAMPLE.TEST", PASSWORD, NOW).unwrap();
+        let same = accounts
+            .sync_admin("OWNER@EXAMPLE.TEST", PASSWORD, NOW)
+            .unwrap();
         assert_eq!(same.account_id, id);
         assert!(!same.created);
         let user = accounts.user(&id).unwrap().unwrap();
@@ -632,10 +651,14 @@ mod tests {
             Err(AccountError::Database)
         ));
         assert_eq!(
-            accounts.account_workspace(&previous.account_id).unwrap().as_deref(),
+            accounts
+                .account_workspace(&previous.account_id)
+                .unwrap()
+                .as_deref(),
             Some(origin.as_str())
         );
-        db.execute_batch("DROP TRIGGER reject_configured_insert;").unwrap();
+        db.execute_batch("DROP TRIGGER reject_configured_insert;")
+            .unwrap();
         drop(db);
 
         let changed = accounts
@@ -645,7 +668,10 @@ mod tests {
         assert_eq!(changed.removed_emails, ["old@example.test"]);
         assert!(accounts.user(&previous.account_id).unwrap().is_none());
         assert!(accounts.user(&registered).unwrap().is_some());
-        assert_eq!(accounts.account_workspace(&changed.account_id).unwrap(), Some(origin));
+        assert_eq!(
+            accounts.account_workspace(&changed.account_id).unwrap(),
+            Some(origin)
+        );
         assert_eq!(accounts.user_count().unwrap(), 2);
     }
 }

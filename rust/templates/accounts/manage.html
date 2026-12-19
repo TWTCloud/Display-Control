@@ -15,7 +15,7 @@
 {% block nav %}
 <nav class="header-actions" aria-label="{{ page.text.title }}">
 <a class="button" href="/account">{{ page.text.title }}</a>
-<form method="post" action="/logout">{% call forms::csrf(fields.csrf) %}
+<form method="post" action="/logout">{{ forms::csrf(fields.csrf) }}
 <button class="button" type="submit">{{ copy.sign_out }}</button></form>
 </nav>
 {% endblock %}
@@ -40,8 +40,8 @@
 {% match fields.totp %}
 {% when TotpState::Enabled { .. } %}
 <p class="card-note">{{ copy.totp.enabled_note }}</p>
-{% call forms::notices("", failures.totp) %}
-<form method="post" action="/account/totp/disable">{% call forms::csrf(fields.csrf) %}
+{{ forms::notices("", failures.totp) }}
+<form method="post" action="/account/totp/disable">{{ forms::csrf(fields.csrf) }}
 {% call password_field("account-password") %}
 {% call factor_field("disable-code") %}
 <button class="button button-danger" type="submit">{{ copy.totp.disable }}</button></form>
@@ -49,14 +49,14 @@
 <p class="card-note">{{ copy.totp.pending_note }}</p>
 <img class="totp-qr" src="{{ qr_data_uri }}" alt="{{ copy.totp.qr_alt }}">
 <p class="card-note">{{ copy.totp.key }} <code class="totp-secret">{{ secret }}</code></p>
-{% call forms::notices("", failures.totp) %}
-<form method="post" action="/account/totp/enable">{% call forms::csrf(fields.csrf) %}
+{{ forms::notices("", failures.totp) }}
+<form method="post" action="/account/totp/enable">{{ forms::csrf(fields.csrf) }}
 <div><label for="totp-code">{{ copy.totp.app_code }}</label>
 <input id="totp-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></div>
 <button class="button button-primary" type="submit">{{ copy.totp.enable }}</button></form>
 {% when TotpState::Disabled %}
 <p class="card-note">{{ copy.totp.disabled_note }}</p>
-<form method="post" action="/account/totp/start">{% call forms::csrf(fields.csrf) %}
+<form method="post" action="/account/totp/start">{{ forms::csrf(fields.csrf) }}
 <button class="button button-primary" type="submit">{{ copy.totp.start }}</button></form>
 {% endmatch %}
 </section>
@@ -65,7 +65,7 @@
 <div class="card-head"><h2 class="card-title" id="recovery-title">{{ copy.recovery.title }}</h2></div>
 {% match disclosure %}
 {% when RecoveryDisclosure::Codes(codes) %}
-{% call forms::notices(copy.recovery.show, "") %}
+{{ forms::notices(copy.recovery.show, "") }}
 <ul class="recovery-codes">{% for code in codes.iter() %}
 <li><code class="recovery-code">{{ code }}</code></li>
 {% endfor %}</ul>
@@ -79,8 +79,8 @@
 <p class="card-note">{{ recovery_count }}</p>
 {% endif %}
 <p class="card-note">{{ copy.recovery.note }}</p>
-{% call forms::notices("", failures.recovery) %}
-<form method="post" action="/account/recovery-codes">{% call forms::csrf(fields.csrf) %}
+{{ forms::notices("", failures.recovery) }}
+<form method="post" action="/account/recovery-codes">{{ forms::csrf(fields.csrf) }}
 {% call password_field("recovery-password") %}
 {% call factor_field("recovery-code") %}
 <button class="button" type="submit">{{ copy.recovery.regenerate }}</button></form>
@@ -91,10 +91,10 @@
 {% if fields.password_managed %}
 <p class="card-note">{{ copy.change.managed }}</p>
 {% else %}
-{% if fields.password_changed %}{% call forms::notices(copy.change.changed, "") %}{% endif %}
+{% if fields.password_changed %}{{ forms::notices(copy.change.changed, "") }}{% endif %}
 <p class="card-note">{{ copy.change.note }}</p>
-{% call forms::notices("", failures.password) %}
-<form method="post" action="/account/password">{% call forms::csrf(fields.csrf) %}
+{{ forms::notices("", failures.password) }}
+<form method="post" action="/account/password">{{ forms::csrf(fields.csrf) }}
 <div><label for="current-password">{{ copy.change.current }}</label>
 <input id="current-password" type="password" name="current" autocomplete="current-password" required></div>
 <div><label for="new-password">{{ new_password_label }}</label>
@@ -111,8 +111,8 @@
 <section class="pair-card form-card" aria-labelledby="delete-title">
 <h2 class="card-title" id="delete-title">{{ copy.delete.title }}</h2>
 <p class="card-note">{{ copy.delete.note }}</p>
-{% call forms::notices("", failures.delete) %}
-<form method="post" action="/account/delete" data-confirm="{{ copy.delete.confirm }}">{% call forms::csrf(fields.csrf) %}
+{{ forms::notices("", failures.delete) }}
+<form method="post" action="/account/delete" data-confirm="{{ copy.delete.confirm }}">{{ forms::csrf(fields.csrf) }}
 {% call password_field("delete-password") %}
 {% if totp_enabled %}{% call factor_field("delete-code") %}{% endif %}
 <button class="button button-danger" type="submit">{{ copy.delete.title }}</button></form>

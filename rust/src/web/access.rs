@@ -6,7 +6,10 @@ use std::sync::Arc;
 use axum::extract::{ConnectInfo, Form, State, rejection::FormRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
-use axum::{Router, routing::{get, post}};
+use axum::{
+    Router,
+    routing::{get, post},
+};
 use serde::Deserialize;
 
 use crate::auth::challenge::{ChallengeAuth, ChallengeOutcome};
@@ -79,7 +82,9 @@ impl View {
              <p>You should be redirected automatically to the target URL: <a href=\"{destination}\">{destination}</a>. If not, click the link.\n"
         );
         let mut response = (status, Html(body)).into_response();
-        response.headers_mut().insert(header::LOCATION, HeaderValue::from_static(destination));
+        response
+            .headers_mut()
+            .insert(header::LOCATION, HeaderValue::from_static(destination));
         secure_response(&mut response, Some(&self.nonce))?;
         self.session.apply(app, &mut response)?;
         Ok(response)
@@ -96,7 +101,9 @@ impl View {
                 .map_err(WebError::internal)
         })?;
         if let Some(wait) = retry_after {
-            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(wait));
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(wait));
         }
         Ok(response)
     }
@@ -105,10 +112,14 @@ impl View {
 pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, WebError> + Send + 'static,
 ) -> Result<T, WebError> {
-    tokio::task::spawn_blocking(work).await.map_err(WebError::internal)?
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(WebError::internal)?
 }
 
-pub(super) fn form_or_default<T: Default>(form: Result<Form<T>, FormRejection>) -> Result<T, WebError> {
+pub(super) fn form_or_default<T: Default>(
+    form: Result<Form<T>, FormRejection>,
+) -> Result<T, WebError> {
     match form {
         Ok(Form(form)) => Ok(form),
         Err(error) if error.status() == StatusCode::UNSUPPORTED_MEDIA_TYPE => Ok(T::default()),
@@ -137,7 +148,10 @@ async fn login(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respon
         return view.redirect(&app, StatusCode::FOUND, "/setup");
     }
     let notice = if view.session.take("account_deleted").is_some() {
-        view.text("Votre compte a été supprimé.", "Your account has been deleted.")
+        view.text(
+            "Votre compte a été supprimé.",
+            "Your account has been deleted.",
+        )
     } else if view.session.take("account_created").is_some() {
         view.text(
             "Compte créé. Connectez-vous avec votre adresse e-mail et votre mot de passe.",
@@ -157,15 +171,19 @@ fn login_page(
     notice: &str,
 ) -> Result<Response, WebError> {
     view.html(app, status, |screen, session| {
-        ui::render_login(screen, LoginFields {
-            csrf: session.csrf()?,
-            email,
-            notice,
-            email_mode: app.shared_password.is_none(),
-            failed: status == StatusCode::UNAUTHORIZED,
-            recovery: false,
-            signup: app.signup_enabled,
-        }).map_err(WebError::internal)
+        ui::render_login(
+            screen,
+            LoginFields {
+                csrf: session.csrf()?,
+                email,
+                notice,
+                email_mode: app.shared_password.is_none(),
+                failed: status == StatusCode::UNAUTHORIZED,
+                recovery: false,
+                signup: app.signup_enabled,
+            },
+        )
+        .map_err(WebError::internal)
     })
 }
 
@@ -202,10 +220,17 @@ async fn login_post(
             },
             |password| LoginMode::SharedPassword { password },
         );
-        LocalAuth::new(&worker.accounts, &worker.sessions, &worker.secrets, &worker.limiter, mode)
-            .sign_in(&ip, &form.email, &form.password, epoch_seconds())
-            .map_err(WebError::internal)
-    }).await?;
+        LocalAuth::new(
+            &worker.accounts,
+            &worker.sessions,
+            &worker.secrets,
+            &worker.limiter,
+            mode,
+        )
+        .sign_in(&ip, &form.email, &form.password, epoch_seconds())
+        .map_err(WebError::internal)
+    })
+    .await?;
     match outcome {
         LoginOutcome::Refused => login_page(&app, view, StatusCode::UNAUTHORIZED, &email, ""),
         LoginOutcome::Throttled { retry_after } => {
@@ -233,16 +258,26 @@ async fn verify(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respo
     } else {
         let worker = Arc::clone(&app);
         blocking(move || {
-            let account = worker.sessions.challenge_account(&challenge, epoch_seconds())
+            let account = worker
+                .sessions
+                .challenge_account(&challenge, epoch_seconds())
                 .map_err(WebError::internal)?;
             if let Some(account) = account
-                && worker.accounts.user(&account).map_err(WebError::internal)?.is_some()
+                && worker
+                    .accounts
+                    .user(&account)
+                    .map_err(WebError::internal)?
+                    .is_some()
             {
                 return Ok(true);
             }
-            worker.sessions.end_challenge(&challenge).map_err(WebError::internal)?;
+            worker
+                .sessions
+                .end_challenge(&challenge)
+                .map_err(WebError::internal)?;
             Ok(false)
-        }).await?
+        })
+        .await?
     };
     if !valid {
         view.session.take("challenge");
@@ -252,7 +287,11 @@ async fn verify(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respo
 }
 
 fn verify_page(app: &App, view: View, failed: bool) -> Result<Response, WebError> {
-    let status = if failed { StatusCode::UNAUTHORIZED } else { StatusCode::OK };
+    let status = if failed {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::OK
+    };
     view.html(app, status, |screen, session| {
         ui::render_verify(screen, session.csrf()?, failed).map_err(WebError::internal)
     })
@@ -284,18 +323,32 @@ async fn verify_post(
     let worker = Arc::clone(&app);
     let outcome = blocking(move || {
         ChallengeAuth::new(
-            &worker.accounts, &worker.sessions, &worker.secrets, &worker.limiter, worker.session_seconds,
-        ).complete(&ip, &challenge, &form.code, epoch_seconds()).map_err(WebError::internal)
-    }).await?;
+            &worker.accounts,
+            &worker.sessions,
+            &worker.secrets,
+            &worker.limiter,
+            worker.session_seconds,
+        )
+        .complete(&ip, &challenge, &form.code, epoch_seconds())
+        .map_err(WebError::internal)
+    })
+    .await?;
     match outcome {
-        ChallengeOutcome::Expired | ChallengeOutcome::Rejected { challenge_active: false, .. } => {
+        ChallengeOutcome::Expired
+        | ChallengeOutcome::Rejected {
+            challenge_active: false,
+            ..
+        } => {
             view.session.take("challenge");
             view.redirect(&app, StatusCode::FOUND, "/login")
         }
         ChallengeOutcome::Blocked { retry_after, .. } => {
             view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(retry_after))
         }
-        ChallengeOutcome::Rejected { challenge_active: true, .. } => verify_page(&app, view, true),
+        ChallengeOutcome::Rejected {
+            challenge_active: true,
+            ..
+        } => verify_page(&app, view, true),
         ChallengeOutcome::Authenticated { session_id, .. } => {
             view.session.open(session_id);
             view.redirect(&app, StatusCode::FOUND, "/")
@@ -318,7 +371,13 @@ async fn logout(
     }
     let sid = view.session.sid().unwrap_or_default().to_owned();
     let worker = Arc::clone(&app);
-    blocking(move || worker.sessions.end_session(&sid).map_err(WebError::internal)).await?;
+    blocking(move || {
+        worker
+            .sessions
+            .end_session(&sid)
+            .map_err(WebError::internal)
+    })
+    .await?;
     view.session.clear();
     view.redirect(&app, StatusCode::FOUND, "/login")
 }
