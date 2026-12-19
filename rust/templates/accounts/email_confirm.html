@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "accounts/access.html" %}
+{% block fields %}
+{% let locale = page.screen.locale %}
+<div{% if !token.is_empty() %} hidden{% endif %}><label for="{{ token_id }}">{{ locale.text("Jeton du lien reçu par e-mail", "Token from the link sent by email") }}</label><input id="{{ token_id }}" name="token" value="{{ token }}" autocomplete="off" spellcheck="false" maxlength="43" required></div>
+{% if signup %}
+<div><label for="join-password">{{ locale.text("Votre mot de passe", "Your password") }}</label>
+<input id="join-password" type="password" name="password" autocomplete="current-password" required></div>
+{% else %}
+<div><label for="recover-password">{{ locale.text("Nouveau mot de passe (", "New password (at least ") }}{{ minimum }}{{ locale.text(" caractères minimum)", " characters)") }}</label>
+<input id="recover-password" type="password" name="password" autocomplete="new-password" minlength="{{ minimum }}" required></div>
+<div><label for="recover-confirmation">{{ locale.text("Confirmer le mot de passe", "Confirm your password") }}</label>
+<input id="recover-confirmation" type="password" name="confirmation" autocomplete="new-password" required></div>
+{% endif %}
+{% endblock %}
+{% block extra %}
+{% if signup %}<p class="card-note"><a href="/signup">{{ page.screen.locale.text("Demander un nouvel e-mail", "Request a new email") }}</a></p>{% endif %}
+{% endblock %}
+{% block script %}
+const confirmation = /^#t=([A-Za-z0-9_-]{43})$/.exec(location.hash);
+if (confirmation) {
+  const field = document.querySelector('input[name="token"]');
+  field.value = confirmation[1];
+  field.parentElement.hidden = true;
+  history.replaceState(null, "", location.pathname);
+}
+{% endblock %}

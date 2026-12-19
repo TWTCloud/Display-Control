@@ -3,6 +3,7 @@
 pub mod account_ui;
 pub mod challenge;
 pub mod cli;
+pub mod email_accounts;
 pub mod factors;
 pub mod flask_cookie;
 pub mod local;

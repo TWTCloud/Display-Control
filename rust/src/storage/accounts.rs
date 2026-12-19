@@ -392,7 +392,7 @@ fn find_origin(db: &Connection) -> Result<String, AccountError> {
 }
 
 /// Insert normalized, validated credentials in the caller's write transaction.
-fn insert_account(
+pub(crate) fn insert_account(
     db: &Transaction<'_>,
     email: &str,
     encoded: &str,

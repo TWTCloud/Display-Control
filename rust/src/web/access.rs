@@ -170,7 +170,7 @@ fn login_page(
                 notice,
                 email_mode: app.shared_password.is_none(),
                 failed: status == StatusCode::UNAUTHORIZED,
-                recovery: false,
+                recovery: app.email_accounts.is_some(),
                 signup: app.signup_enabled,
             },
         )
