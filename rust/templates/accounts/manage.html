@@ -42,8 +42,8 @@
 <p class="card-note">{{ copy.totp.enabled_note }}</p>
 {{ forms::notices("", failures.totp) }}
 <form method="post" action="/account/totp/disable">{{ forms::csrf(fields.csrf) }}
-{% call password_field("account-password") %}
-{% call factor_field("disable-code") %}
+{{ password_field("account-password") }}
+{{ factor_field("disable-code") }}
 <button class="button button-danger" type="submit">{{ copy.totp.disable }}</button></form>
 {% when TotpState::Pending { secret, qr_data_uri } %}
 <p class="card-note">{{ copy.totp.pending_note }}</p>
@@ -81,8 +81,8 @@
 <p class="card-note">{{ copy.recovery.note }}</p>
 {{ forms::notices("", failures.recovery) }}
 <form method="post" action="/account/recovery-codes">{{ forms::csrf(fields.csrf) }}
-{% call password_field("recovery-password") %}
-{% call factor_field("recovery-code") %}
+{{ password_field("recovery-password") }}
+{{ factor_field("recovery-code") }}
 <button class="button" type="submit">{{ copy.recovery.regenerate }}</button></form>
 </section>
 {% endif %}
@@ -113,8 +113,8 @@
 <p class="card-note">{{ copy.delete.note }}</p>
 {{ forms::notices("", failures.delete) }}
 <form method="post" action="/account/delete" data-confirm="{{ copy.delete.confirm }}">{{ forms::csrf(fields.csrf) }}
-{% call password_field("delete-password") %}
-{% if totp_enabled %}{% call factor_field("delete-code") %}{% endif %}
+{{ password_field("delete-password") }}
+{% if totp_enabled %}{{ factor_field("delete-code") }}{% endif %}
 <button class="button button-danger" type="submit">{{ copy.delete.title }}</button></form>
 </section>
 {% endif %}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,6 +10,7 @@ import { createClient, csrfToken, login, runCli, startController } from "./suppo
 const email = "fixture-owner@example.invalid";
 const password = "violet-kite-fixture-password";
 const workspaceId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const referenceController = ["python3", "-m", "display_control"];
 
 function parseJson(text, operation) {
   try {
@@ -132,6 +134,103 @@ test("Base64 configuration enables the shared password mode", { timeout: 25_000 
   expectRedirect(await login(browser, { password: sharedPassword }), "/", "Shared password sign in");
   assert.equal((await browser.request("/")).status, 200);
   assert.equal((await browser.request("/account")).status, 404);
+});
+
+test("Configured account sessions survive a controller swap", { timeout: 40_000 }, async (t) => {
+  const env = { DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
+  const first = await startController(t, { command: referenceController, env });
+  const browser = first.client();
+  let pythonCookie;
+  try {
+    expectRedirect(await login(browser, { email, password }), "/", "Configured account sign in");
+    pythonCookie = browser.cookieHeader();
+  } finally {
+    await first.stop();
+  }
+  const next = await startController(t, { directory: first.directory, env });
+  let otherCookie;
+  try {
+    const client = next.client();
+    const account = await client.request("/account", { headers: { cookie: pythonCookie } });
+    assert.equal(account.status, 200, "The session issued by Python is accepted");
+    assert.ok(account.body.includes("Le mot de passe est défini par la configuration"));
+    otherCookie = client.cookieHeader();
+    assert.ok(otherCookie.startsWith("__Host-session="));
+  } finally {
+    await next.stop();
+  }
+  const again = await startController(t, { directory: first.directory, command: referenceController, env });
+  try {
+    const account = await again.client().request("/account", { headers: { cookie: otherCookie } });
+    assert.equal(account.status, 200, "Python accepts the cookie issued by the other controller");
+  } finally {
+    await again.stop();
+  }
+});
+
+function currentTotp(secret) {
+  const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bytes = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const character of secret) {
+    const value = base32Alphabet.indexOf(character);
+    assert.ok(value >= 0, "Invalid synthetic TOTP secret encoding");
+    buffer = (buffer << 5) | value;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+  const truncated = mac.readUInt32BE(mac[mac.length - 1] & 15) & 0x7fff_ffff;
+  return String(truncated % 1_000_000).padStart(6, "0");
+}
+
+test("TOTP challenge and one-time recovery codes", { timeout: 40_000 }, async (t) => {
+  const env = { DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
+  const app = await startController(t, { env });
+  const browser = app.client();
+  await login(browser, { email, password });
+  let page = await browser.request("/account");
+  const start = "/account/totp/start";
+  expectRedirect(await browser.request(start, {
+    method: "POST", form: { csrf: csrfToken(page.body, start) },
+  }), "/account", "Start TOTP setup");
+  page = await browser.request("/account");
+  const secret = /<code class="totp-secret">([A-Z2-7]+)<\/code>/.exec(page.body)?.[1];
+  assert.ok(secret, "The setup displays the test secret");
+  const enable = "/account/totp/enable";
+  expectRedirect(await browser.request(enable, {
+    method: "POST", form: { csrf: csrfToken(page.body, enable), code: currentTotp(secret) },
+  }), "/account", "Enable TOTP");
+
+  page = await browser.request("/account");
+  const recovery = [...page.body.matchAll(/<code class="recovery-code">([A-Z2-9-]+)<\/code>/g)].map((match) => match[1]);
+  assert.equal(recovery.length, 10, "One batch is disclosed");
+  const refreshed = await browser.request("/account");
+  assert.ok(!refreshed.body.includes('class="recovery-code"'), "Recovery codes are disclosed once");
+
+  const verify = "/login/totp";
+  const newBrowser = app.client();
+  expectRedirect(await login(newBrowser, { email, password }), verify, "Password prompts for TOTP");
+  expectRedirect(await newBrowser.request("/"), "/login", "The challenge is not an authenticated session");
+  page = await newBrowser.request(verify);
+  expectRedirect(await newBrowser.request(verify, {
+    method: "POST", form: { csrf: csrfToken(page.body, verify), code: recovery[0] },
+  }), "/", "Recovery code completes the challenge");
+  assert.equal((await newBrowser.request("/account")).status, 200);
+
+  const another = app.client();
+  expectRedirect(await login(another, { email, password }), verify, "Another device gets a challenge");
+  page = await another.request(verify);
+  const repeated = await another.request(verify, {
+    method: "POST", form: { csrf: csrfToken(page.body, verify), code: recovery[0] },
+  });
+  assert.equal(repeated.status, 401, "A consumed recovery code is refused");
 });
 
 test("CLI account setup, create, reset and deletion", { timeout: 65_000 }, async (t) => {

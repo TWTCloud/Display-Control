@@ -17,6 +17,8 @@ case "${GITHUB_WORKFLOW_REF:-}" in
         --env "DISPLAY_CONTROL_COMMAND=[\"$controller_path\"]" --entrypoint /usr/bin/node)
       scenarios='HTTPS health, first account, session cookie, CSRF, metrics and logout'
       scenarios+='|Base64 configuration enables the shared password mode'
+      scenarios+='|Configured account sessions survive a controller swap'
+      scenarios+='|TOTP challenge and one-time recovery codes'
       scenarios+='|CLI account setup, create, reset and deletion'
       arguments=(--test --test-name-pattern "^($scenarios)$" /contract-tests/blackbox/http-cli.test.mjs)
     else
