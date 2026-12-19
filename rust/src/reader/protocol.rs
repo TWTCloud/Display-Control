@@ -297,7 +297,7 @@ pub fn welcome_connection_capabilities(message: &Value) -> Result<Vec<String>, P
     Ok(connection_capabilities(value).unwrap_or_default())
 }
 
-fn parse_frame(raw: &str) -> Result<Value, ProtocolError> {
+pub(crate) fn parse_frame(raw: &str) -> Result<Value, ProtocolError> {
     if raw.len() > MAX_FRAME_BYTES {
         return Err(TOO_LARGE);
     }
