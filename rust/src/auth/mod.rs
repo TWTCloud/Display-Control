@@ -5,6 +5,8 @@ pub mod challenge;
 pub mod cli;
 pub mod email_accounts;
 pub mod factors;
+pub mod federation;
+pub mod federation_config;
 pub mod flask_cookie;
 pub mod local;
 pub mod manage;

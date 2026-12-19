@@ -20,6 +20,8 @@ use tempfile::NamedTempFile;
 use tokio::sync::{oneshot, watch};
 
 use crate::auth::email_accounts::EmailAccounts;
+use crate::auth::federation::Federation;
+use crate::auth::federation_config::FederationConfig;
 use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
 use crate::controller::displays::DisplayService;
@@ -58,6 +60,7 @@ pub async fn serve_from_environment() -> Result<(), String> {
 pub(crate) struct ControllerReady {
     pub url: String,
     pub fingerprint: String,
+    pub public_dashboard: Option<String>,
 }
 
 pub(crate) async fn serve_for_kiosk(
@@ -133,10 +136,14 @@ async fn serve_controller(
         .flush()
         .map_err(|_| "Impossible d’écrire l’état de démarrage du contrôleur.".to_owned())?;
     if let Some(ready) = ready {
+        let public_dashboard = (!app.public_url.is_empty()
+            && (app.federation.providers().next().is_some() || app.federation.proxy_enabled()))
+        .then(|| app.public_url.clone());
         ready
             .send(ControllerReady {
                 url: local_url,
                 fingerprint,
+                public_dashboard,
             })
             .map_err(|_| "Le kiosque s’est interrompu au démarrage.".to_owned())?;
     }
@@ -195,6 +202,7 @@ struct Settings {
     port: u16,
     metrics_port: u16,
     public_url: String,
+    federation: FederationConfig,
     reader: Option<ReaderSettings>,
     relay_domain: String,
     relay_port: u16,
@@ -224,6 +232,9 @@ impl Settings {
             _ => return Err("DISPLAY_SIGNUP_ENABLED must be true or false".to_owned()),
         };
         let public_url = public_origin(&env_setting("DISPLAY_PUBLIC_URL", "")?)?;
+        let federation =
+            FederationConfig::from_environment(&public_url).map_err(|error| error.to_string())?;
+        let signup_enabled = signup_enabled && federation.local_enabled();
         let reader = ReaderSettings::from_environment(&public_url)?;
         let relay_port = relay_port()?;
         let admin_email = normalize_email(&env_setting("DISPLAY_ADMIN_EMAIL", "")?);
@@ -276,6 +287,7 @@ impl Settings {
             port: server_port,
             metrics_port: port("DISPLAY_SERVER_METRICS_PORT", "8782")?,
             public_url,
+            federation,
             reader,
             relay_domain,
             relay_port,
@@ -305,6 +317,8 @@ impl Settings {
         let relay_key = ensure_relay_secret(&self.directory)?;
         let accounts = Accounts::new(path.clone());
         let sessions = SessionStore::new(path.clone());
+        let federation = Federation::new(self.federation, sessions.clone())
+            .map_err(|error| error.to_string())?;
         let displays =
             DisplayService::new(path.clone(), local_url.clone(), local_fingerprint.clone());
         let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
@@ -340,12 +354,23 @@ impl Settings {
         } else {
             None
         };
-        let onboarding =
-            self.admin_password.is_empty() && self.admin_email.is_empty() && !self.signup_enabled;
+        let onboarding = federation.local_enabled()
+            && self.admin_password.is_empty()
+            && self.admin_email.is_empty()
+            && !self.signup_enabled;
         let shared_password = (!self.admin_password.is_empty() && self.admin_email.is_empty())
             .then_some(self.admin_password);
+        if shared_password.is_some()
+            && (federation.providers().next().is_some() || federation.proxy_enabled())
+        {
+            return Err("L’authentification fédérée exige le mode comptes du contrôleur.".into());
+        }
         let email_accounts = mailer
-            .filter(|_| shared_password.is_none() && !self.public_url.is_empty())
+            .filter(|_| {
+                federation.local_enabled()
+                    && shared_password.is_none()
+                    && !self.public_url.is_empty()
+            })
             .map(|mailer| {
                 EmailAccounts::new(
                     path.clone(),
@@ -427,6 +452,7 @@ impl Settings {
         Ok(App {
             directory: self.directory,
             accounts,
+            federation,
             sessions,
             secrets: Arc::new(secrets),
             displays: Arc::new(displays),

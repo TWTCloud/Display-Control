@@ -4,7 +4,7 @@ use askama::Template;
 
 use crate::storage::accounts::MIN_EMAIL_MODE_PASSWORD;
 
-use super::ui::{AccessCopy, Locale, Page, Screen};
+use super::ui::{AccessCopy, Locale, Page, ProviderButton, Screen};
 
 pub struct AccountFields<'a> {
     pub csrf: &'a str,
@@ -13,6 +13,16 @@ pub struct AccountFields<'a> {
     pub totp: TotpState<'a>,
     pub password_changed: bool,
     pub failure: Option<AccountFailure<'a>>,
+    pub identity: Option<IdentityFields<'a>>,
+}
+
+pub struct IdentityFields<'a> {
+    pub provider: Option<&'a str>,
+    pub can_confirm: bool,
+    pub confirmed: bool,
+    pub local_enabled: bool,
+    pub proxy_enabled: bool,
+    pub providers: &'a [ProviderButton],
 }
 
 #[derive(Clone, Copy)]
@@ -43,6 +53,7 @@ pub enum AccountFailure<'a> {
     CurrentPassword,
     InvalidPassword(&'a str),
     DeleteCredentials,
+    IdentityProof,
 }
 
 struct AccountCopy {
@@ -236,6 +247,10 @@ struct AccountTemplate<'a> {
     recovery_count: String,
     minimum_password_length: usize,
     new_password_label: String,
+    identity_failure: &'static str,
+    require_local_proof: bool,
+    can_submit_change: bool,
+    can_start_totp: bool,
 }
 
 pub fn render_account(
@@ -262,6 +277,7 @@ pub fn render_account(
             failures.password = translated_password_problem(screen.locale, failure);
         }
         Some(AccountFailure::DeleteCredentials) => failures.delete = copy.wrong_credentials,
+        Some(AccountFailure::IdentityProof) => (),
         None => (),
     }
 
@@ -283,6 +299,29 @@ pub fn render_account(
     } else {
         copy.access.intro
     };
+    let identity_failure = if matches!(fields.failure, Some(AccountFailure::IdentityProof)) {
+        screen.locale.text(
+            "Confirmez votre identité avant de continuer.",
+            "Confirm your identity to continue.",
+        )
+    } else {
+        ""
+    };
+    let external = fields
+        .identity
+        .as_ref()
+        .and_then(|identity| identity.provider);
+    let confirmed = fields
+        .identity
+        .as_ref()
+        .is_some_and(|identity| identity.confirmed);
+    let local_enabled = fields
+        .identity
+        .as_ref()
+        .is_none_or(|identity| identity.local_enabled);
+    let require_local_proof = !confirmed;
+    let can_submit_change = local_enabled || confirmed;
+    let can_start_totp = external.is_none() || confirmed;
 
     AccountTemplate {
         page,
@@ -295,6 +334,10 @@ pub fn render_account(
         recovery_count,
         minimum_password_length: MIN_EMAIL_MODE_PASSWORD,
         new_password_label,
+        identity_failure,
+        require_local_proof,
+        can_submit_change,
+        can_start_totp,
     }
     .render()
 }

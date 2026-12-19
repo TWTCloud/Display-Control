@@ -577,6 +577,16 @@ déconnexion. Il exerce aussi le refus d'une identité inconnue et les retours
 invalides, expirés ou déjà consommés. Les agents et les lecteurs continuent
 d'utiliser leurs canaux d'appairage et d'authentification dédiés.
 
+Le provisionnement s'active par fournisseur avec
+`AUTH_OIDC_<NOM>_PROVISION_DOMAINS`. Un changement sensible peut consommer une
+confirmation par la session OIDC en cours. Les preuves obtenues de cette façon
+restent valides 60 secondes et ne servent qu'à une mutation. La liaison et la
+confirmation démarrent par un formulaire CSRF sur le contrôleur. La réponse
+présente un lien vers le fournisseur et permet sa navigation avec la politique
+`form-action 'self'` conservée. Le mode à mot de passe partagé utilise les
+sessions de l'administrateur historique. La fédération exige le mode comptes.
+[Réglages et exemples](../authentification.md)
+
 ## 5. Sécurité
 
 ### 5.1 Modèle de menace

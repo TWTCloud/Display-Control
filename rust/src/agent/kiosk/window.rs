@@ -149,7 +149,14 @@ impl Browser {
                 builder = builder.with_navigation_handler(|url| url == "about:blank");
                 None
             }
-            PageMode::Ordinary => None,
+            PageMode::Ordinary => {
+                if interactive {
+                    builder = builder.with_navigation_handler(|url| {
+                        url::Url::parse(&url).is_ok_and(|url| url.scheme() == "https")
+                    });
+                }
+                None
+            }
             PageMode::Pinned(pin) => {
                 let runtime = runtime.ok_or_else(|| {
                     "Le transport TLS épinglé du kiosque est indisponible.".to_owned()
@@ -317,6 +324,12 @@ impl KioskWindow {
             PageMode::Ordinary
         };
         self.browser(mode, None, runtime)?
+            .load_url(url)
+            .map_err(|_| VIEW_ERROR.to_owned())
+    }
+
+    pub fn public_dashboard(&mut self, url: &str) -> Result<(), String> {
+        self.browser(PageMode::Ordinary, Some(url), None)?
             .load_url(url)
             .map_err(|_| VIEW_ERROR.to_owned())
     }

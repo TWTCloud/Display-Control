@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::auth::challenge::{ChallengeAuth, ChallengeOutcome};
 use crate::auth::local::{LocalAuth, LoginMode, LoginOutcome};
-use crate::auth::ui::{self, Locale, LoginFields};
+use crate::auth::ui::{self, Locale, LoginFields, ProviderButton};
 
 use super::session::{Principal, Session, principal_for_sid, secure_response};
 use super::{App, WebError, epoch_seconds, setup, token};
@@ -154,13 +154,21 @@ async fn login(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respon
     login_page(&app, view, StatusCode::OK, "", notice)
 }
 
-fn login_page(
+pub(super) fn login_page(
     app: &App,
     view: View,
     status: StatusCode,
     email: &str,
     notice: &str,
 ) -> Result<Response, WebError> {
+    let providers: Vec<_> = app
+        .federation
+        .providers()
+        .map(|provider| ProviderButton {
+            name: provider.name.to_owned(),
+            label: provider.label.to_owned(),
+        })
+        .collect();
     view.html(app, status, |screen, session| {
         ui::render_login(
             screen,
@@ -172,6 +180,9 @@ fn login_page(
                 failed: status == StatusCode::UNAUTHORIZED,
                 recovery: app.email_accounts.is_some(),
                 signup: app.signup_enabled,
+                local_enabled: app.federation.local_enabled(),
+                proxy_enabled: app.federation.proxy_enabled(),
+                providers: &providers,
             },
         )
         .map_err(WebError::internal)
@@ -193,6 +204,9 @@ async fn login_post(
     form: Result<Form<LoginForm>, FormRejection>,
 ) -> Result<Response, WebError> {
     let mut view = View::new(&app, &headers)?;
+    if !app.federation.local_enabled() {
+        return view.error(&app, StatusCode::NOT_FOUND, None);
+    }
     if setup::code(&app)?.is_some() {
         return view.redirect(&app, StatusCode::FOUND, "/setup");
     }
@@ -240,6 +254,9 @@ async fn login_post(
 
 async fn verify(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, WebError> {
     let mut view = View::new(&app, &headers)?;
+    if !app.federation.local_enabled() {
+        return view.error(&app, StatusCode::NOT_FOUND, None);
+    }
     if app.shared_password.is_some() {
         return view.error(&app, StatusCode::NOT_FOUND, None);
     }
@@ -302,6 +319,9 @@ async fn verify_post(
     form: Result<Form<CodeForm>, FormRejection>,
 ) -> Result<Response, WebError> {
     let mut view = View::new(&app, &headers)?;
+    if !app.federation.local_enabled() {
+        return view.error(&app, StatusCode::NOT_FOUND, None);
+    }
     if app.shared_password.is_some() {
         return view.error(&app, StatusCode::NOT_FOUND, None);
     }
@@ -373,7 +393,7 @@ async fn logout(
     view.redirect(&app, StatusCode::FOUND, "/login")
 }
 
-fn resume_signed_in(app: &App, view: View) -> Result<Response, WebError> {
+pub(super) fn resume_signed_in(app: &App, view: View) -> Result<Response, WebError> {
     let destination = if app.reader.is_some() && view.session.get("web_claim").is_some() {
         "/claim"
     } else {

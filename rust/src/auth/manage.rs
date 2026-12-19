@@ -18,6 +18,7 @@ use super::factors::{
     FactorError, generate_recovery_codes, generate_totp_secret, recovery_code_hash, totp_uri,
     verify_totp_step,
 };
+use super::federation::{Federation, FederationError};
 use super::password::{PasswordError, hash_password, verify_password};
 use super::secrets::Secrets;
 
@@ -36,6 +37,8 @@ pub enum ManageError {
     Factor(#[from] FactorError),
     #[error(transparent)]
     Delete(#[from] AccountCommandError),
+    #[error(transparent)]
+    Federation(#[from] FederationError),
     #[error("could not open the second-factor secret")]
     InvalidSecret,
     #[error("invalid second-factor timestamp")]
@@ -158,6 +161,46 @@ impl<'a> ManageAuth<'a> {
         })
     }
 
+    pub fn change_password_confirmed(
+        &self,
+        account_id: &str,
+        sid: &str,
+        password: &str,
+        confirmation: &str,
+        now: i64,
+    ) -> Result<PasswordChange, ManageError> {
+        if let Some(problem) = password_problem(password, confirmation) {
+            return Ok(PasswordChange::InvalidPassword(problem));
+        }
+        let replacement = hash_password(password)?;
+        self.sessions.with_write_transaction(|tx| {
+            if !Self::take_confirmation(tx, account_id, sid, now)? {
+                return Ok(PasswordChange::IncorrectPassword);
+            }
+            if tx.execute(
+                "UPDATE users SET password_hash=? WHERE id=?",
+                params![replacement, account_id],
+            )? != 1
+            {
+                return Ok(PasswordChange::Unavailable);
+            }
+            SessionStore::end_other_sessions_in(tx, account_id, sid)?;
+            Ok(PasswordChange::Changed)
+        })
+    }
+
+    fn take_confirmation(
+        tx: &Transaction<'_>,
+        account_id: &str,
+        sid: &str,
+        now: i64,
+    ) -> Result<bool, ManageError> {
+        if Federation::confirmed_account_in(tx, sid, now)?.as_deref() != Some(account_id) {
+            return Ok(false);
+        }
+        Ok(tx.execute("UPDATE auth_external_sessions SET confirmed_at=NULL WHERE id_hash=? AND confirmed_at IS NOT NULL", [token_hash(sid)])? == 1)
+    }
+
     /// Produce the sealed value for the existing `totp_setup` cookie field.
     pub fn start_totp(&self, account_id: &str) -> Result<Option<String>, ManageError> {
         if self.account_awaiting_totp(account_id)?.is_none() {
@@ -193,6 +236,29 @@ impl<'a> ManageAuth<'a> {
         code: &str,
         now: i64,
     ) -> Result<TotpEnable, ManageError> {
+        self.enable_totp_with_proof(account_id, sid, sealed, code, now, false)
+    }
+
+    pub fn enable_totp_confirmed(
+        &self,
+        account_id: &str,
+        sid: &str,
+        sealed: &str,
+        code: &str,
+        now: i64,
+    ) -> Result<TotpEnable, ManageError> {
+        self.enable_totp_with_proof(account_id, sid, sealed, code, now, true)
+    }
+
+    fn enable_totp_with_proof(
+        &self,
+        account_id: &str,
+        sid: &str,
+        sealed: &str,
+        code: &str,
+        now: i64,
+        external: bool,
+    ) -> Result<TotpEnable, ManageError> {
         if sealed.is_empty() {
             return Ok(TotpEnable::Unavailable);
         }
@@ -214,6 +280,9 @@ impl<'a> ManageAuth<'a> {
                 let Some(step) = verify_totp_step(&secret, code, 0, now) else {
                     return Ok(TotpEnable::IncorrectCode);
                 };
+                if external && !Self::take_confirmation(tx, account_id, sid, now)? {
+                    return Ok(TotpEnable::Unavailable);
+                }
                 tx.execute(
                     "UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?",
                     params![self.secrets.seal(secret.as_bytes()), step, account_id],
@@ -252,6 +321,32 @@ impl<'a> ManageAuth<'a> {
         Ok(Some(reference))
     }
 
+    pub fn regenerate_confirmed(
+        &self,
+        account_id: &str,
+        sid: &str,
+        now: i64,
+    ) -> Result<Option<String>, ManageError> {
+        let mut disclosures = self.disclosures.lock();
+        let generated = self
+            .sessions
+            .with_write_transaction(|tx| -> Result<_, ManageError> {
+                if !has_second_factor(tx, account_id)?
+                    || !Self::take_confirmation(tx, account_id, sid, now)?
+                {
+                    return Ok(None);
+                }
+                let replacement = self.replace_codes_in(tx, account_id, sid, now)?;
+                end_other_logins(tx, account_id, sid)?;
+                Ok(Some(replacement))
+            })?;
+        let Some((reference, disclosure)) = generated else {
+            return Ok(None);
+        };
+        disclosure.publish(reference.clone(), &mut disclosures, now);
+        Ok(Some(reference))
+    }
+
     pub fn disable_totp(
         &self,
         account_id: &str,
@@ -279,6 +374,35 @@ impl<'a> ManageAuth<'a> {
         Ok(disabled.is_some())
     }
 
+    pub fn disable_confirmed(
+        &self,
+        account_id: &str,
+        sid: &str,
+        now: i64,
+    ) -> Result<bool, ManageError> {
+        let mut disclosures = self.disclosures.lock();
+        let disabled = self
+            .sessions
+            .with_write_transaction(|tx| -> Result<_, ManageError> {
+                if !has_second_factor(tx, account_id)?
+                    || !Self::take_confirmation(tx, account_id, sid, now)?
+                {
+                    return Ok(false);
+                }
+                tx.execute(
+                    "UPDATE users SET totp_secret=NULL, totp_last_step=0 WHERE id=?",
+                    [account_id],
+                )?;
+                tx.execute("DELETE FROM recovery_codes WHERE user_id=?", [account_id])?;
+                end_other_logins(tx, account_id, sid)?;
+                Ok(true)
+            })?;
+        if disabled {
+            disclosures.retain(|_, disclosure| disclosure.account_id != account_id);
+        }
+        Ok(disabled)
+    }
+
     /// Delete an account after reauthentication and return snapshots for post-commit cleanup.
     pub fn delete(
         &self,
@@ -304,6 +428,28 @@ impl<'a> ManageAuth<'a> {
                 if factor.sealed.is_some()
                     && !self.consume_factor_in(tx, account_id, &factor, code, now)?
                 {
+                    return Ok(None);
+                }
+                let result = delete_account_rows(tx, account_id, now)?;
+                Ok(result.deleted.then_some(result))
+            })?;
+        if deleted.is_some() {
+            disclosures.retain(|_, disclosure| disclosure.account_id != account_id);
+        }
+        Ok(deleted)
+    }
+
+    pub fn delete_confirmed(
+        &self,
+        account_id: &str,
+        sid: &str,
+        now: i64,
+    ) -> Result<Option<DeletionResult>, ManageError> {
+        let mut disclosures = self.disclosures.lock();
+        let deleted = self
+            .sessions
+            .with_write_transaction(|tx| -> Result<_, ManageError> {
+                if !Self::take_confirmation(tx, account_id, sid, now)? {
                     return Ok(None);
                 }
                 let result = delete_account_rows(tx, account_id, now)?;
@@ -363,6 +509,27 @@ impl<'a> ManageAuth<'a> {
             .accounts
             .user(account_id)?
             .filter(|account| verify_password(&account.password_hash, password)))
+    }
+
+    pub fn verify_link_proof(
+        &self,
+        account_id: &str,
+        password: &str,
+        code: &str,
+        now: i64,
+    ) -> Result<bool, ManageError> {
+        let Some(account) = self.password_snapshot(account_id, password)? else {
+            return Ok(false);
+        };
+        self.sessions.with_write_transaction(|tx| {
+            let Some(factor) = current_factor(tx, account_id, &account.password_hash)? else {
+                return Ok(false);
+            };
+            if factor.sealed.is_none() {
+                return Ok(true);
+            }
+            self.consume_factor_in(tx, account_id, &factor, code, now)
+        })
     }
 
     fn factor_change<T>(
@@ -453,6 +620,14 @@ impl<'a> ManageAuth<'a> {
             },
         ))
     }
+}
+
+fn has_second_factor(tx: &Transaction<'_>, account_id: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND totp_secret IS NOT NULL)",
+        [account_id],
+        |row| row.get(0),
+    )
 }
 
 fn current_factor(

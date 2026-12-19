@@ -31,6 +31,7 @@ const PAIRING_INTERVAL: Duration = Duration::from_secs(30);
 pub(super) struct Dashboard {
     pub url: String,
     pub fingerprint: String,
+    pub public_dashboard: Option<String>,
 }
 
 struct Event {
@@ -157,11 +158,15 @@ impl Kiosk {
             (Some(output), Some(dashboard)) => {
                 let mut window = KioskWindow::new(output, true, low_power);
                 window.show(&display);
-                window.dashboard(
-                    &dashboard.url,
-                    &dashboard.fingerprint,
-                    pinned_runtime.as_ref(),
-                )?;
+                if let Some(public_dashboard) = dashboard.public_dashboard.as_deref() {
+                    window.public_dashboard(public_dashboard)?;
+                } else {
+                    window.dashboard(
+                        &dashboard.url,
+                        &dashboard.fingerprint,
+                        pinned_runtime.as_ref(),
+                    )?;
+                }
                 Some(window)
             }
             (None, None) => None,

@@ -42,6 +42,7 @@ pub async fn serve_from_environment() -> Result<(), String> {
                 Some(Dashboard {
                     url: ready.url,
                     fingerprint: ready.fingerprint,
+                    public_dashboard: ready.public_dashboard,
                 }),
                 Some(controller),
             ),
