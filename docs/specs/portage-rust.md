@@ -1,0 +1,147 @@
+# Portage de Display Control vers Rust
+
+La référence de développement est le dépôt public `TWTCloud/Display-Control` sur `main`. Les comparaisons partent de la révision Python `f54e45e98e44f1f244618ac9bf4c55cb340b1735` du 19 décembre 2026. La référence de migration est la source Python de `v0.8.3-beta1`, à la révision publique `f5b649e470021d58e3e82a3fc35201d091ab75fd`. Le lecteur navigateur conserve ses fichiers JavaScript sous `display_control/reader/`.
+
+Le projet Cargo commence dans `rust/`. Il suit les versions de la pile de [status-page](https://github.com/TWTCloud/status-page/blob/main/Cargo.toml) avec Axum 0.8, Askama 0.16, rusqlite 0.43 avec l'API de sauvegarde, rustls 0.23 et Rust 1.95 au minimum. Le lot d'identité verrouille `one-auth` 0.2.0 avec ses fonctionnalités par défaut désactivées. Le `Cargo.lock` est versionné dès le premier lot Rust. Le serveur, l'agent et les commandes partagent les mêmes types de configuration, de protocole et de stockage là où leurs contrats se recouvrent.
+
+## Ordre de livraison
+
+Chaque ligne correspond à une PR vers `main`. Le processus Python reste le point d'entrée de l'image et des paquets jusqu'au lot 13. Pour les lots intermédiaires, le workflow exécute explicitement le binaire Rust sur les scénarios que le lot rend utilisables, et continue d'exécuter toute la référence Python.
+
+| Lot | Périmètre | Preuve avant fusion |
+| --- | --- | --- |
+| 1 | Cette spec et la comparaison des moteurs de kiosque | Qualification Python du commit et relevé reproductible sous Xvfb. Consigner le choix du moteur avec les mesures et la compatibilité des certificats. |
+| 2 | Référence boîte noire sur le serveur et l'agent Python | Parcours HTTP, CLI, WebSocket, lecteur v2, agent, relais et MQTT sur des instances fictives. Conserver les captures et le générateur de fixture v0.8.3-beta1. |
+| 3 | Socle Cargo, configuration, migration SQLite et restauration | Ouvrir la base historique, comparer son schéma et ses données, restaurer sa sauvegarde. Vérifier la réouverture et le refus propre d'une migration inconnue ou interrompue. |
+| 4 | Comptes maison, sessions, sécurité et commandes | Rejouer création de compte, trois modes historiques de démarrage, CSRF, expiration, TOTP, codes de secours et révocation. Qualifier les premiers composants Askama. |
+| 5 | Contrôleur, métriques, écrans et opérations LAN | Appairer, afficher, rafraîchir, éteindre et révoquer un agent Python depuis Rust. Comparer les captures du contrôleur et vérifier les en-têtes et réponses d'erreur. |
+| 6 | Lecteur web | Rejouer le contrat v2, les parcours HTTP et WebSocket, l'interruption et la reprise HTTP. Charger les mêmes fichiers JavaScript dans les deux contrôleurs. |
+| 7 | Relais | Vérifier le catalogue, les politiques et affectations, le cookie par origine, la transmission de la ressource et la révocation avec un fournisseur fictif. |
+| 8 | Docker v2 et canal agent sortant | Tester négociation v1/v2, enrollement, reprise, acquittements, refus et repli avec agents Python et Rust dans les deux sens. |
+| 9 | MQTT et intégration Home Assistant | Comparer sujets, QoS, publications retenues, commande et retrait de découverte avec un broker Mosquitto jetable. |
+| 10 | E-mail | Jouer inscription, vérification, récupération, délais et modes TLS avec un SMTP de test. Vérifier les messages et liens reçus avec les mêmes scénarios. |
+| 11 | Agent kiosque, sorties et alimentation | Exécuter l'agent Rust réel sous Xvfb contre les deux contrôleurs. Rejouer les mesures, le rendu et les transitions d'appairage, de navigation et de reprise. |
+| 12 | Identité one-auth ([#40](https://github.com/TWTCloud/Display-Control/issues/40)) | Prouver la connexion Keycloak, la confirmation sensible et la déconnexion. Qualifier le mode proxy et le mode local. Consigner la décision dans la [spec des comptes](lot-5-comptes.md#4-choix-didentité-q1). |
+| 13 | Bascule de la distribution | Construire l'image Debian 13 et installer les paquets Rust en CI. Rejouer la qualification complète sur la tête exacte de la PR puis de `main`. |
+
+Le lot 13 conserve les noms des exécutables et des paquets publics, l'unité systemd, les pages de manuel et les chemins de configuration. L'image de qualification et les paquets proviennent des mêmes sources Rust et du même verrou Cargo. Adapter les recettes de construction, `scripts/public/qualify.sh`, les smoke tests et la veille Dependabot, puis retirer le produit Python, ses dépendances et ses tests. La recette historique de promotion et les contrôles qui lui sont propres restent gérés par leur workflow. Les fixtures de compatibilité utilisent les révisions Python historiques en CI.
+
+## Correspondance des modules
+
+Les chemins de la deuxième colonne sont relatifs à `rust/src/`. Le numéro indique le lot responsable de la première livraison fonctionnelle du module.
+
+| Source dans `display_control/` | Cible Rust | Lot |
+| --- | --- | --- |
+| `__init__.py` | `version.rs` | 3 |
+| `__main__.py` | `main.rs`, `config.rs`, `cli.rs` | 3–11 |
+| `common.py` | `data_dir.rs`, `tls.rs`, `error.rs`, `http_client.rs` | 3–5 |
+| `schema.py` | `storage/schema.rs` | 3 |
+| `reader_schema.py` | `storage/reader_schema.rs` | 3 |
+| `relay_schema.py` | `storage/relay_schema.rs` | 3 |
+| `entitlement_schema.py` | `storage/entitlement_schema.rs` | 3 |
+| `restore_schema.py` | `storage/restore_schema.rs` | 3 |
+| `restore.py` | `storage/restore.rs` | 3 |
+| `access_log.py` | `http/access_log.rs` | 4 |
+| `account_commands.py` | `accounts/commands.rs` | 4 |
+| `account_security.py` | `accounts/security.rs` | 4 |
+| `recovery_codes.py` | `accounts/recovery_codes.rs` | 4 |
+| `security.py` | `http/security.rs`, `http/rate_limit.rs` | 4 |
+| `totp.py` | `accounts/totp.rs` | 4 |
+| `entitlements.py` | `entitlements.rs` | 5 |
+| `server.py` | `controller/mod.rs`, `controller/displays.rs`, `http/admin.rs`, `http/metrics.rs`, `accounts/routes.rs` | 4–10 |
+| `screens.py` | `ui/mod.rs`, `ui/screens.rs`, `rust/templates/` depuis la racine du dépôt | 4–5 |
+| `discovery.py` | `discovery.rs` | 5, 11 |
+| `usage.py` | `usage.rs` | 5 |
+| `reader_hub.py` | `reader/hub.rs` | 6 |
+| `reader_protocol.py` | `reader/protocol.rs` | 6 |
+| `reader_routes.py` | `reader/routes.rs` | 6 |
+| `reader_service.py` | `reader/service.rs` | 6 |
+| `reader_socket.py` | `reader/socket.rs` | 6 |
+| `socket_outbox.py` | `socket/outbox.rs` | 6 |
+| `socket_writes.py` | `socket/writes.rs` | 6 |
+| `relay_broker.py` | `relay/broker.rs` | 7 |
+| `relay_catalogue.py` | `relay/catalogue.rs` | 7 |
+| `relay_config.py` | `relay/config.rs` | 7 |
+| `relay_cookie.py` | `relay/cookie.rs` | 7 |
+| `relay_dashboard.py` | `relay/dashboard.rs` | 7 |
+| `relay_fetch.py` | `relay/fetch.rs` | 7 |
+| `relay_front.py` | `relay/front.rs` | 7 |
+| `relay_headers.py` | `relay/headers.rs` | 7 |
+| `relay_http.py` | `relay/http.rs` | 7 |
+| `relay_policy.py` | `relay/policy.rs` | 7 |
+| `relay_protocol.py` | `relay/protocol.rs` | 7 |
+| `relay_provider.py` | `relay/provider.rs` | 7, 11 |
+| `relay_service.py` | `relay/service.rs` | 7 |
+| `docker_control.py` | `docker/control.rs` | 8 |
+| `docker_socket.py` | `docker/socket.rs` | 8 |
+| `remote.py` | `remote/protocol.rs` | 8 |
+| `remote_connector.py` | `remote/connector.rs` | 8 |
+| `remote_hub.py` | `remote/hub.rs` | 8 |
+| `remote_link.py` | `remote/link.rs` | 8 |
+| `remote_socket.py` | `remote/socket.rs` | 8 |
+| `remote_v2_link.py` | `remote/negotiation.rs` | 8 |
+| `surface_control.py` | `surfaces.rs` | 8 |
+| `mqtt_bridge.py` | `mqtt.rs` | 9 |
+| `email_accounts.py` | `accounts/email.rs` | 10 |
+| `mail.py` | `mail.rs` | 10 |
+| `agent.py` | `agent/mod.rs`, `agent/routes.rs` | 11 |
+| `outputs.py` | `agent/outputs.rs` | 11 |
+| `power.py` | `agent/power.rs` | 11 |
+| `viewer.py` | `kiosk/mod.rs`, `kiosk/browser.rs`, `kiosk/x11.rs` | 11 |
+
+Les fonctions web de `server.py` rejoignent les modules clients des features correspondantes par lots. L'audit autonome `scripts/check-workspace-integrity.py` rejoint une commande de stockage au lot 3 en gardant son interface et ses codes de sortie. L'assemblage `packaging/public-debian/build.py` change au lot 13.
+
+## Contrats de compatibilité
+
+- **Configuration et CLI.** Recenser les variables du code, de Compose, des unités systemd et de `.env.example`. Conserver les valeurs vides et par défaut, le traitement des secrets fichier ou Base64 lorsque prévu, les réseaux de confiance, les rôles `server`, `client` et `both`. Vérifier les arguments, stdout, stderr et codes de sortie de `create-account`, `reset-password`, `reset-totp`, `delete-account`, `set-plan`, `show-plan`, `usage-report` et `restore-invalidate`. Les sorties de commande qui contiennent une date ou un identifiant utilisent un oracle de test pour la partie variable.
+- **Réseau et stockage.** Conserver HTTPS 8780/8781, les métriques sur la boucle locale 8782/8783, le relais 8784 lorsqu'il est activé et la découverte mDNS optionnelle. Conserver `/var/lib/display-control`, `DISPLAY_DATA_DIR`, le montage Compose, `/etc/display-control/server.env`, les permissions des fichiers, le certificat et la clé par rôle, l'empreinte déjà appairée, la base `controller.sqlite3` et l'état de l'agent.
+- **Cookie et HTTP.** Vérifier les noms, domaines, chemins, attributs, durées et renouvellements de `__Host-session`, `__Host-reader`, `__Host-reader-pairing` et `__Host-relay`. Vérifier la continuité d'une session émise par Python lorsque sa base et ses clés sont préservées. Conserver les redirections, les types de réponse, les en-têtes de sécurité et les cas d'expiration. Réutiliser les bibliothèques éprouvées pour les primitives et comparer leur interopérabilité à partir des entrées/sorties de Python.
+- **SQLite et restauration.** Garder `PRAGMA user_version`, tables, index, triggers, contraintes, options de connexion et ordre des migrations. Comparer le schéma par introspection et les lignes métier par identifiants sur les copies historiques. Vérifier `integrity_check`, les clés étrangères, les codes et permissions de sauvegarde. Une ouverture ordinaire préserve les sessions, appairages et affectations existants. Une restauration suit le comportement de `restore-invalidate` pour la génération, les sessions et les jetons concernés. Garder séparés le contrôle des données préservées et celui des révocations attendues.
+- **Agents et lecteurs.** Exécuter la matrice contrôleur Python/Rust × client Python/Rust pour l'agent LAN, le canal sortant et Docker v2, et le lecteur JavaScript inchangé contre chacun des deux contrôleurs. Vérifier enrollement, refus, version/états, reconnexion, révisions et non-rejeu des commandes. Garder les validations des [tables du lecteur v2](../../contracts/reader-v2-tables.md) et les sous-protocoles du relais.
+
+### Référence boîte noire et fixture
+
+Le pilote Node utilise `node:test` et une commande de lancement paramétrable. Les requêtes HTTP, WebSocket et MQTT sont de vrais échanges dans un environnement de test isolé. Le pilote lit les preuves de l'instance par le système de fichiers de test, HTTP, le DOM et la ligne de commande. Les tests de compatibilité de stockage peuvent aussi interroger des copies SQLite isolées. Les cibles sont des ports éphémères, des hôtes fictifs et des certificats générés pour la CI.
+
+Pour la fixture, extraire le code public du commit v0.8.3-beta1 en CI et créer la base via les parcours de l'application Python. Peupler au moins un compte et son espace, un écran appairé, un lecteur, un plan et une ressource de relais affectée. Fermer le serveur, garder un exemplaire de la base fermée et faire produire une sauvegarde par `restore-invalidate` sur une seconde copie. Vérifier en Rust l'ouverture de l'original et une restauration séparée depuis la sauvegarde. Publier le rapport de comparaison et la provenance, et nettoyer les copies, clés et jetons temporaires.
+
+Les assertions couvrent le parcours d'installation et de connexion, la commande d'un écran, la demande puis la confirmation d'appairage, le passage par WebSocket et sa reprise, le flux d'une ressource du relais, les commandes MQTT et l'envoi d'un e-mail. Les valeurs d'horloge, ports, nonce et identifiants sont rapprochées par leur rôle dans le flux. Les réponses et traces conservées restent reproductibles et utilisent uniquement des valeurs fictives.
+
+## Interface
+
+Dès le lot comptes, `rust/templates/components/` contient le catalogue Askama partagé par la connexion, les comptes, le contrôleur, le relais et le kiosque. Les layouts, formulaires, navigation, cartes, états et retours d'action sont des composants utilisés par les pages. Un même catalogue de messages `ui/` alimente les gabarits. `screens.css` reste la feuille de référence pendant la transition.
+
+Les captures utilisent un navigateur et une police fixés, un état et une horloge déterministes, et quatre variantes par langue et par page (1440 et 390 px, clair et sombre). Les pages couvrent installation, connexion, tableau de bord vide et peuplé, compte, erreurs, lecteur et appairage. La CI garde les captures Python et Rust ainsi que les différences. Chaque différence acceptée est accompagnée de la page, du thème, de la largeur et de sa raison. Conserver aussi les libellés accessibles, l'ordre de navigation et les contrastes.
+
+Le contrôleur Python sert les pages HTML en français. Préserver les chaînes françaises et les sorties anglaises déjà présentes. Pour les écrans sans traduction anglaise dans la référence, capturer le repli français et consigner les libellés anglais comme ajout explicite. Le choix réversible garde le français par défaut. Le texte du lecteur JavaScript reste celui des fichiers existants.
+
+## Choix du moteur de kiosque
+
+Premier candidat à mesurer sous Debian 13 et Xvfb : Chromium piloté, avec rendu logiciel comme QtWebEngine. CEF permet d'évaluer une intégration Chromium avec contrôle des certificats au niveau de la navigation. Wry utilise WebKitGTK sous Linux et constitue un candidat si son rendu et ses coûts passent les mêmes contrôles. La décision et les relevés sont à consigner ici après l'essai.
+
+Réutiliser les scénarios de [kiosk-performance.md](../kiosk-performance.md) avec Xvfb en 1280 × 720 et 1920 × 1080. Comparer sur le même runner la page d'appairage avec QR et compteur, le pied de page, le responsive, l'absence de barre de défilement et l'état hors ligne. Garder les animations bornées et tester `DISPLAY_LOW_POWER=1`. Épingler le navigateur, les polices et la configuration de rendu dans le rapport. Les valeurs historiques de l'Atom donnent le contexte. Les mesures comparables sous Xvfb proviennent d'une paire QtWebEngine/candidat du même environnement.
+
+Alterner au moins cinq lancements de chaque moteur, avec profils jetables et scène identique. Pour chaque lancement, relever le délai monotone jusqu'à la première image utile, la somme des PSS du processus du kiosque et des processus du navigateur, puis cinq échantillons CPU à trois secondes d'intervalle après stabilisation. Consigner les séries, leurs médianes et leurs valeurs maximales. Un candidat est retenu lorsque ses captures et les usages du lecteur sont conformes et que les mesures de mémoire et de démarrage restent au niveau de la référence ou en dessous aux deux résolutions. En cas de dispersion, répéter sur le même runner pour établir la comparaison. Qualifier de nouveau avec l'agent Rust complet au lot 11.
+
+L'essai de l'agent couvre le plein écran par sortie, les commandes de page et d'alimentation dans un environnement X11 fictif, la perte et le retour du contrôleur, la navigation et les exceptions TLS. Le certificat d'un agent ou contrôleur déjà appairé est reconnu uniquement pour l'origine prévue et l'empreinte enregistrée. Préserver cette vérification dans le backend retenu. Les essais sous Xvfb documentent le rendu logiciel et le comportement X11 simulé.
+
+## Qualification des PR
+
+Les workflows utilisent `runs-on: ${{ vars.RUNNER || 'ci-runner' }}`. Les jobs qui exécutent les scénarios du portage ciblent le dépôt public et les branches de travail du même dépôt. Les services de test (navigateur, MQTT, SMTP, Keycloak, agent et contrôleur) utilisent des espaces de test isolés et des données fictives. Supprimer leurs conteneurs et volumes à la fin de chaque job, y compris sur échec.
+
+À partir du premier lot Rust, exécuter depuis `rust/` les commandes suivantes en CI.
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo deny check licenses
+```
+
+Conserver `node --test tests/reader_frontend_checks.mjs`, la boîte noire et `scripts/public/qualify.sh` sur le SHA à fusionner. Vérifier de nouveau le SHA de `main` après fusion. La qualification construit localement dans le runner l'image Debian 13 et les paquets à installer, avec archivage de preuves de CI. Le workflow `public-promote.yml`, `release/public-promotions.json`, les tags et les images de diffusion restent hors du portage. Les PR #39, #41 et #42 restent hors périmètre.
+
+## Choix à confirmer
+
+- Chromium piloté est le premier candidat. L'essai de rendu, mémoire, démarrage et gestion du certificat décide du moteur livré.
+- Le français demeure la langue par défaut. La traduction anglaise explicite complète les écrans qui n'en ont pas dans la référence.
+- Le mode local reste activé par défaut avec one-auth. Le provisionnement par domaine et la désactivation du mode local se règlent à l'instance comme prévu dans la spec des comptes.

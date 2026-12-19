@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-[[ "$(uname -m)" == x86_64 ]]
+bash "${BASH_SOURCE[0]%/*}/require-qualification-runner.sh"
 [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]
 python3 -B -m unittest discover -s scripts/public -p 'test_promote_admission.py' -v
 ci_env="${RUNNER_TEMP:?}/public-source-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
