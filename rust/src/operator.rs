@@ -24,7 +24,11 @@ pub fn dispatch(args: &[OsString]) -> Option<u8> {
     let (command, args) = args.split_first()?;
     let command = command.to_str()?;
     let kind = Command::from_name(command)?;
-    let Some(arguments) = args.iter().map(|arg| arg.to_str()).collect::<Option<Vec<_>>>() else {
+    let Some(arguments) = args
+        .iter()
+        .map(|arg| arg.to_str())
+        .collect::<Option<Vec<_>>>()
+    else {
         return Some(kind.invalid_usage());
     };
     Some(match kind.parse(&arguments) {
@@ -77,10 +81,17 @@ impl Command {
                 "le mode limits.\n\npositional arguments:\n",
                 "  <workspace-uuid>      UUID de l'espace de travail, sans adresse e-mail",
             ),
-            Self::Usage => "Photographie actuelle de l'usage et des plans par espace, sans données de\ncompte ni historique mensuel.",
-            Self::Restore => "Contrôleur arrêté uniquement : après restauration de la base, invalider les\nsessions avant de redémarrer le service.",
+            Self::Usage => {
+                "Photographie actuelle de l'usage et des plans par espace, sans données de\ncompte ni historique mensuel."
+            }
+            Self::Restore => {
+                "Contrôleur arrêté uniquement : après restauration de la base, invalider les\nsessions avant de redémarrer le service."
+            }
         };
-        let mut help = format!("{}\n\n{details}\n\noptions:\n  -h, --help            show this help message and exit", self.usage());
+        let mut help = format!(
+            "{}\n\n{details}\n\noptions:\n  -h, --help            show this help message and exit",
+            self.usage()
+        );
         if self == Self::SetPlan {
             help.push_str(concat!(
                 "\n  --max-screens <n|unlimited>\n",
@@ -112,7 +123,9 @@ impl Command {
                 return Arguments::Help;
             }
             if parsing_flags && argument.starts_with("--") {
-                let (name, value) = argument.split_once('=').map_or((argument, None), |(name, value)| (name, Some(value)));
+                let (name, value) = argument
+                    .split_once('=')
+                    .map_or((argument, None), |(name, value)| (name, Some(value)));
                 if self != Self::SetPlan {
                     return Arguments::Invalid;
                 }
@@ -144,7 +157,9 @@ impl Command {
 }
 
 fn looks_like_option(value: &str) -> bool {
-    let Some(negative) = value.strip_prefix('-') else { return false };
+    let Some(negative) = value.strip_prefix('-') else {
+        return false;
+    };
     !negative.is_empty() && negative.parse::<f64>().is_err()
 }
 
@@ -214,11 +229,14 @@ fn execute(command: Command, arguments: Options<'_>) -> u8 {
             }
         };
     }
-    let Some(workspace) = workspace else { return command.invalid_usage() };
+    let Some(workspace) = workspace else {
+        return command.invalid_usage();
+    };
     let now = epoch_seconds();
     let snapshot: Result<Snapshot, String> = if command == Command::SetPlan {
         parse_plan(arguments).and_then(|plan| {
-            entitlements::set_plan(&path, workspace, &plan, settings, now).map_err(|error| error.to_string())
+            entitlements::set_plan(&path, workspace, &plan, settings, now)
+                .map_err(|error| error.to_string())
         })
     } else {
         entitlements::show_plan(&path, workspace, settings, now).map_err(|error| error.to_string())
@@ -250,9 +268,10 @@ fn parse_plan(args: Options<'_>) -> Result<Plan, String> {
     let source = args.source.unwrap_or("manual").to_owned();
     let period_end = match args.period_end {
         Some("none") | None => None,
-        Some(value) => Some(parse_period_end(value).ok_or_else(|| {
-            format!("{}{PERIOD_FORMAT}", entitlements::PERIOD_ERROR)
-        })?),
+        Some(value) => Some(
+            parse_period_end(value)
+                .ok_or_else(|| format!("{}{PERIOD_FORMAT}", entitlements::PERIOD_ERROR))?,
+        ),
     };
     Plan::new(maximum, source, period_end).map_err(|error| error.to_string())
 }
@@ -262,9 +281,15 @@ fn parse_period_end(value: &str) -> Option<i64> {
         epoch
     } else {
         let shape = b"0000-00-00T00:00:00Z";
-        if value.len() != shape.len() || !value.bytes().zip(shape).all(|(byte, pattern)| {
-            if *pattern == b'0' { byte.is_ascii_digit() } else { byte == *pattern }
-        }) {
+        if value.len() != shape.len()
+            || !value.bytes().zip(shape).all(|(byte, pattern)| {
+                if *pattern == b'0' {
+                    byte.is_ascii_digit()
+                } else {
+                    byte == *pattern
+                }
+            })
+        {
             return None;
         }
         let timestamp = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%SZ").ok()?;
@@ -277,7 +302,9 @@ fn parse_period_end(value: &str) -> Option<i64> {
 }
 
 fn epoch_seconds() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).ok()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
         .and_then(|duration| i64::try_from(duration.as_secs()).ok())
         .unwrap_or_default()
 }
@@ -285,11 +312,19 @@ fn epoch_seconds() -> i64 {
 struct OperatorJson;
 
 impl Formatter for OperatorJson {
-    fn begin_array_value<W: ?Sized + Write>(&mut self, writer: &mut W, first: bool) -> io::Result<()> {
+    fn begin_array_value<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
         self.begin_object_key(writer, first)
     }
 
-    fn begin_object_key<W: ?Sized + Write>(&mut self, writer: &mut W, first: bool) -> io::Result<()> {
+    fn begin_object_key<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
         if !first {
             writer.write_all(b", ")?;
         }
@@ -303,7 +338,13 @@ impl Formatter for OperatorJson {
 
 fn print_json(value: &impl Serialize) -> u8 {
     let mut buffer = Vec::new();
-    if value.serialize(&mut serde_json::Serializer::with_formatter(&mut buffer, OperatorJson)).is_err() {
+    if value
+        .serialize(&mut serde_json::Serializer::with_formatter(
+            &mut buffer,
+            OperatorJson,
+        ))
+        .is_err()
+    {
         eprintln!("Impossible de préparer le résultat.");
         return 1;
     }

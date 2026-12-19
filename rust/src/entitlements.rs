@@ -54,7 +54,11 @@ impl Settings {
                 "DISPLAY_DEFAULT_MAX_SCREENS est requis avec limits et doit être un entier ASCII supérieur ou égal à zéro.",
             )?),
         };
-        Ok(Self { mode, default_max_screens, grace_days })
+        Ok(Self {
+            mode,
+            default_max_screens,
+            grace_days,
+        })
     }
 
     pub fn effective_limit(self, stored_limit: Option<i64>) -> Option<i64> {
@@ -82,7 +86,9 @@ pub enum PlanError {
     Limit,
     #[error("{PERIOD_ERROR}")]
     Period,
-    #[error("La source doit contenir au plus 64 caractères ASCII alphanumériques, '.', '_' ou '-'.")]
+    #[error(
+        "La source doit contenir au plus 64 caractères ASCII alphanumériques, '.', '_' ou '-'."
+    )]
     Source,
 }
 
@@ -151,12 +157,24 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub fn new(limit: Option<i64>, source: String, period_end: Option<i64>) -> Result<Self, PlanError> {
+    pub fn new(
+        limit: Option<i64>,
+        source: String,
+        period_end: Option<i64>,
+    ) -> Result<Self, PlanError> {
         validate_plan_values(limit, period_end)?;
-        if source.len() > 64 || !source.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) {
+        if source.len() > 64
+            || !source
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        {
             return Err(PlanError::Source);
         }
-        Ok(Self { limit, source, period_end })
+        Ok(Self {
+            limit,
+            source,
+            period_end,
+        })
     }
 }
 
@@ -171,11 +189,19 @@ fn validate_plan_values(limit: Option<i64>, period_end: Option<i64>) -> Result<(
 }
 
 pub(crate) fn read_plan(db: &Connection, workspace: &str) -> Result<Option<Plan>, PlanError> {
-    Ok(db.query_row(
-        "SELECT max_screens, source, period_end FROM workspace_plans WHERE workspace_id=?",
-        [workspace],
-        |row| Ok(Plan { limit: row.get(0)?, source: row.get(1)?, period_end: row.get(2)? }),
-    ).optional()?)
+    Ok(db
+        .query_row(
+            "SELECT max_screens, source, period_end FROM workspace_plans WHERE workspace_id=?",
+            [workspace],
+            |row| {
+                Ok(Plan {
+                    limit: row.get(0)?,
+                    source: row.get(1)?,
+                    period_end: row.get(2)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 pub(crate) fn snapshot_with_usage(
@@ -188,8 +214,14 @@ pub(crate) fn snapshot_with_usage(
     let period_end = plan.and_then(|plan| plan.period_end);
     validate_plan_values(limit, period_end)?;
     let mut snapshot = Snapshot {
-        limit, used, period_end,
-        state: if limit.is_some() { PlanState::Active } else { PlanState::Unlimited },
+        limit,
+        used,
+        period_end,
+        state: if limit.is_some() {
+            PlanState::Active
+        } else {
+            PlanState::Unlimited
+        },
     };
     if let Some(end) = period_end {
         let now = current_time(now)?;
@@ -236,21 +268,38 @@ pub fn decide_new_screens(
     now: i64,
 ) -> Decision {
     if matches!(settings.mode, Mode::AllowAll) || adding <= replacing {
-        return Decision { allowed: true, code: "", limit: None, used: None };
+        return Decision {
+            allowed: true,
+            code: "",
+            limit: None,
+            used: None,
+        };
     }
     let workspace = workspace.to_string();
     let Ok(snapshot) = read_snapshot(db, &workspace, settings, now) else {
         eprintln!("entitlement event=entitlements_error workspace={workspace} error=PlanError");
-        return Decision { allowed: false, code: "entitlements_unavailable", limit: None, used: None };
+        return Decision {
+            allowed: false,
+            code: "entitlements_unavailable",
+            limit: None,
+            used: None,
+        };
     };
     let used_after = snapshot.used.saturating_add(i64::from(adding - replacing));
     let allowed = snapshot.limit.is_none_or(|limit| used_after <= limit);
-    let code = if allowed { "" } else if snapshot.state == PlanState::Lapsed {
+    let code = if allowed {
+        ""
+    } else if snapshot.state == PlanState::Lapsed {
         "subscription_lapsed"
     } else {
         "screen_limit_reached"
     };
-    Decision { allowed, code, limit: snapshot.limit, used: Some(snapshot.used) }
+    Decision {
+        allowed,
+        code,
+        limit: snapshot.limit,
+        used: Some(snapshot.used),
+    }
 }
 
 pub fn set_plan(
@@ -276,8 +325,12 @@ pub fn set_plan(
     }
     let result = read_snapshot(&transaction, &workspace, settings, now)?;
     transaction.commit()?;
-    let limit = plan.limit.map_or_else(|| "unlimited".to_owned(), |value| value.to_string());
-    let period = plan.period_end.map_or_else(|| "none".to_owned(), |value| value.to_string());
+    let limit = plan
+        .limit
+        .map_or_else(|| "unlimited".to_owned(), |value| value.to_string());
+    let period = plan
+        .period_end
+        .map_or_else(|| "none".to_owned(), |value| value.to_string());
     let over = u8::from(result.limit.is_some_and(|limit| result.used > limit));
     eprintln!(
         "entitlement event=plan_set workspace={workspace} max_screens={limit} period_end={period} source={} used={} over={over}",
@@ -286,7 +339,12 @@ pub fn set_plan(
     Ok(result)
 }
 
-pub fn show_plan(path: &Path, workspace: Uuid, settings: Settings, now: i64) -> Result<Snapshot, PlanError> {
+pub fn show_plan(
+    path: &Path,
+    workspace: Uuid,
+    settings: Settings,
+    now: i64,
+) -> Result<Snapshot, PlanError> {
     let mut db = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.pragma_update(None, "query_only", true)?;
     let transaction = db.transaction()?;

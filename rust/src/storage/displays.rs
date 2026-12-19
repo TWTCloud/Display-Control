@@ -353,9 +353,11 @@ mod tests {
         let workspace_id = store
             .read()
             .unwrap()
-            .query_row("SELECT id FROM workspaces WHERE lan_access = 1", [], |row| {
-                row.get::<_, String>(0)
-            })
+            .query_row(
+                "SELECT id FROM workspaces WHERE lan_access = 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
             .unwrap();
         let pending = PendingLan {
             id: "fixture-display".to_owned(),

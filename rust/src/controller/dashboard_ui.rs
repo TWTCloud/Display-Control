@@ -157,9 +157,10 @@ impl<'a> CardView<'a> {
         };
         let render_text = match card.transport {
             Transport::Remote => card.render_status.map(|state| render_label(locale, state)),
-            Transport::Web if !restore_pending => {
-                Some(render_label(locale, card.render_status.unwrap_or("unknown")))
-            }
+            Transport::Web if !restore_pending => Some(render_label(
+                locale,
+                card.render_status.unwrap_or("unknown"),
+            )),
             _ => None,
         };
         let (power_target, power_button) = if card.power == "on" {
@@ -178,7 +179,10 @@ impl<'a> CardView<'a> {
                     card.label
                 ),
             };
-            (utf8_percent_encode(card.id, PATH_SEGMENT).to_string(), confirmation)
+            (
+                utf8_percent_encode(card.id, PATH_SEGMENT).to_string(),
+                confirmation,
+            )
         } else {
             (String::new(), String::new())
         };
@@ -207,7 +211,9 @@ fn remote_link_status(locale: Locale, offline_for: Option<i64>) -> String {
         return locale.text("Hors ligne", "Offline").to_owned();
     };
     let elapsed = if seconds < 60 {
-        locale.text("moins d’une minute", "less than a minute").to_owned()
+        locale
+            .text("moins d’une minute", "less than a minute")
+            .to_owned()
     } else if seconds < 3600 {
         format!("{} min", seconds / 60)
     } else if seconds < 86400 {
@@ -224,13 +230,18 @@ fn remote_link_status(locale: Locale, offline_for: Option<i64>) -> String {
 fn render_label(locale: Locale, state: &str) -> &'static str {
     match state {
         "loading" => locale.text("Chargement du contenu en cours", "Content is loading"),
-        "ready_cooperative" => {
-            locale.text("Contenu confirmé par la page", "Content confirmed by the page")
-        }
-        "error_observed" => {
-            locale.text("Le lecteur signale une erreur", "The player reports an error")
-        }
-        _ => locale.text("Rendu du contenu non vérifié", "Content rendering unverified"),
+        "ready_cooperative" => locale.text(
+            "Contenu confirmé par la page",
+            "Content confirmed by the page",
+        ),
+        "error_observed" => locale.text(
+            "Le lecteur signale une erreur",
+            "The player reports an error",
+        ),
+        _ => locale.text(
+            "Rendu du contenu non vérifié",
+            "Content rendering unverified",
+        ),
     }
 }
 

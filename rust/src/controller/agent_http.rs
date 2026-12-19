@@ -565,6 +565,7 @@ mod tests {
             }),
         );
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
         let url = format!("https://{}/v1/health", listener.local_addr().unwrap());
         let server = axum_server::from_tcp_rustls(listener, config).unwrap();
         let task = tokio::spawn(server.serve(app.into_make_service()));

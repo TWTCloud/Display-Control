@@ -58,7 +58,10 @@ impl DisplayError {
     }
 
     fn reply(status: u16, body: &Value, fallback: &str) -> Self {
-        let code = body.get("error").and_then(Value::as_str).unwrap_or(fallback);
+        let code = body
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or(fallback);
         Self::new(code, status)
     }
 }
@@ -122,7 +125,9 @@ impl DisplayService {
             input.agent_fingerprint.trim().to_ascii_lowercase()
         };
         if agent_fingerprint.len() != 64
-            || !agent_fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !agent_fingerprint
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(DisplayError::new("invalid_agent_fingerprint", 422));
         }
@@ -140,7 +145,12 @@ impl DisplayService {
             agent_url,
             agent_fingerprint,
             display_id: display_id.to_owned(),
-            label: input.label.trim().chars().take(MAX_DISPLAY_LENGTH).collect(),
+            label: input
+                .label
+                .trim()
+                .chars()
+                .take(MAX_DISPLAY_LENGTH)
+                .collect(),
             ticket: new_ticket()?,
         };
         let _operation = self.lan_mutations.lock().await;
@@ -335,7 +345,10 @@ impl DisplayService {
         let _operation = self.lan_mutations.lock().await;
         let control = self.control(workspace_id, id).await?;
         require_lan(&control.display.transport)?;
-        let sealed_token = control.sealed_token.as_deref().filter(|token| !token.is_empty());
+        let sealed_token = control
+            .sealed_token
+            .as_deref()
+            .filter(|token| !token.is_empty());
         if let Some(sealed_token) = sealed_token {
             let token = open_token(secrets, sealed_token)?;
             AgentTarget::from(&control)

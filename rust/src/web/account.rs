@@ -265,7 +265,10 @@ async fn submit(
         Outcome::Deleted(deleted) => {
             let worker = Arc::clone(&app);
             tokio::spawn(async move {
-                worker.displays.cleanup_deleted_account(&worker.secrets, &deleted).await;
+                worker
+                    .displays
+                    .cleanup_deleted_account(&worker.secrets, &deleted)
+                    .await;
             });
             view.session.clear();
             view.session.insert("account_deleted", Value::Bool(true));

@@ -145,7 +145,8 @@ fn metrics(app: Arc<App>) -> Router {
 }
 
 async fn controller_metrics(State(app): State<Arc<App>>) -> Result<String, WebError> {
-    let displays = access::blocking(move || app.displays.store().count().map_err(WebError::internal)).await?;
+    let displays =
+        access::blocking(move || app.displays.store().count().map_err(WebError::internal)).await?;
     Ok(format!(
         "# TYPE display_controller_up gauge\ndisplay_controller_up 1\n\
          # TYPE display_controller_displays gauge\ndisplay_controller_displays {displays}\n"
