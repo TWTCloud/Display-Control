@@ -22,6 +22,7 @@ use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
+use crate::mqtt::{MqttBridge, MqttConfig};
 use crate::relay::{
     self,
     front::{RelayFront, validate_relay_domain},
@@ -95,12 +96,26 @@ pub async fn serve_from_environment() -> Result<(), String> {
         .serve(routes(app.clone()).into_make_service_with_connect_info::<SocketAddr>());
     let http = metrics_server
         .handle(metrics_handle.clone())
-        .serve(metrics(app).into_make_service());
+        .serve(metrics(Arc::clone(&app)).into_make_service());
 
     println!("Controller: {local_url} | TLS SHA-256: {fingerprint}");
     io::stdout()
         .flush()
         .map_err(|_| "Impossible d’écrire l’état de démarrage du contrôleur.".to_owned())?;
+
+    let mqtt = MqttConfig::from_environment()
+        .map_err(|error| error.to_string())?
+        .map(|config| {
+            MqttBridge::start(
+                config,
+                &app.directory,
+                &app.accounts,
+                Arc::clone(&app.displays),
+                Arc::clone(&app.secrets),
+            )
+        })
+        .transpose()
+        .map_err(|error| error.to_string())?;
 
     let relay = async move {
         if let Some((listener, tls, front)) = relay_listener {
@@ -127,6 +142,9 @@ pub async fn serve_from_environment() -> Result<(), String> {
     };
     https_handle.shutdown();
     metrics_handle.shutdown();
+    if let Some(mqtt) = mqtt {
+        mqtt.shutdown().await;
+    }
     result.map_err(|_| "Le service du contrôleur s’est interrompu.".to_owned())
 }
 
@@ -349,8 +367,8 @@ impl Settings {
             directory: self.directory,
             accounts,
             sessions,
-            secrets,
-            displays,
+            secrets: Arc::new(secrets),
+            displays: Arc::new(displays),
             discovery,
             reader,
             relay,

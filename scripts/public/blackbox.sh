@@ -29,8 +29,10 @@ case "${GITHUB_WORKFLOW_REF:-}" in
       scenarios+='|Docker v2, enrôlement par jeton, autorisation unique et reprise en v1'
       scenarios+='|Docker v2 reports the documented errors for invalid hello messages'
       scenarios+='|Relais HTTP v2, approbation, bootstrap, GET/HEAD et révocation'
+      scenarios+='|MQTT, découverte Home Assistant, commandes LAN et dissociation'
       arguments=(--test --test-concurrency=1 --test-name-pattern "^($scenarios)$"
         /contract-tests/blackbox/http-cli.test.mjs /contract-tests/blackbox/lan.test.mjs
+        /contract-tests/blackbox/mqtt.test.mjs
         /contract-tests/blackbox/reader-agent.test.mjs /contract-tests/blackbox/reader-boundary.test.mjs
         /contract-tests/blackbox/reader-errors.test.mjs /contract-tests/blackbox/relay.test.mjs
         /contract-tests/blackbox/relay-front.test.mjs)

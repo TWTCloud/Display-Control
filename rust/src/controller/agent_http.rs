@@ -13,6 +13,7 @@ use data_encoding::HEXLOWER;
 use http_body_util::{BodyExt as _, Full};
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq as _;
@@ -35,6 +36,11 @@ use tokio_rustls::{
 
 const DEFAULT_AGENT_PORT: u16 = 8781;
 const RESPONSE_LIMIT: usize = 1024 * 1024;
+const DISPLAY_PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AgentHttpError {
@@ -213,6 +219,19 @@ pub(crate) fn normalize_http_url(value: &str) -> Result<String, AgentHttpError> 
         return Err(AgentHttpError::CredentialsForbidden);
     }
     Ok(value.to_owned())
+}
+
+/// Extract the host spelling used for LAN aliases, including any IPv6 scope.
+pub(crate) fn agent_url_host(url: &str) -> Option<String> {
+    let parts = UrlParts::parse(url)?;
+    if parts.host.is_empty() || !parts.scheme.eq_ignore_ascii_case("https") || parts.credentials {
+        return None;
+    }
+    let host = match parts.host.split_once('%') {
+        Some((host, scope)) => format!("{}%{scope}", host.to_lowercase()),
+        None => parts.host.to_lowercase(),
+    };
+    Some(host)
 }
 
 struct AgentEndpoint<'a> {
@@ -431,6 +450,25 @@ pub(crate) async fn pinned_request(
     })
     .await
     .map_err(|_| AgentHttpError::AgentUnreachable)?
+}
+
+pub(crate) async fn observe_lan_display(
+    origin: &str,
+    fingerprint: &str,
+    display_id: &str,
+    token: &str,
+    limit: Duration,
+) -> Result<(u16, Value), AgentHttpError> {
+    let display = utf8_percent_encode(display_id, DISPLAY_PATH_SEGMENT);
+    pinned_request(
+        &format!("{origin}/v1/displays/{display}"),
+        fingerprint,
+        Method::GET,
+        None,
+        Some(token),
+        limit,
+    )
+    .await
 }
 
 async fn exchange(
