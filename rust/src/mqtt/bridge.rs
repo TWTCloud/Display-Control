@@ -186,10 +186,8 @@ impl BridgeWorker {
         let mut any_online = false;
         let mut any_powered = false;
         let mut discovery_queued = true;
-        let current_screens: BTreeSet<_> = screens
-            .iter()
-            .map(|screen| screen.key.clone())
-            .collect();
+        let current_screens: BTreeSet<_> =
+            screens.iter().map(|screen| screen.key.clone()).collect();
 
         for host in &self.config.hosts {
             let rows: Vec<_> = screens
@@ -244,9 +242,7 @@ impl BridgeWorker {
                 discovery_queued = false;
             }
         }
-        if discovery_queued
-            && let Err(error) = self.known_screens.replace(current_screens)
-        {
+        if discovery_queued && let Err(error) = self.known_screens.replace(current_screens) {
             eprintln!("MQTT discovery state could not be saved: {error}");
         }
     }
@@ -296,11 +292,7 @@ fn configured_screens(
         let Some(address) = configured_lan_host(&control.display, hosts) else {
             continue;
         };
-        if control
-            .sealed_token
-            .as_deref()
-            .is_none_or(<[u8]>::is_empty)
-        {
+        if control.sealed_token.as_deref().is_none_or(<[u8]>::is_empty) {
             continue;
         }
         screens.push(Screen {
@@ -438,7 +430,14 @@ mod tests {
             ("screen-b", origin.as_str(), second, "lan", "paired", token),
             ("pending", origin.as_str(), first, "lan", "pending", token),
             ("no-token", origin.as_str(), first, "lan", "paired", None),
-            ("other-workspace", "other-fixture", first, "lan", "paired", token),
+            (
+                "other-workspace",
+                "other-fixture",
+                first,
+                "lan",
+                "paired",
+                token,
+            ),
             ("web", origin.as_str(), first, "web", "paired", token),
         ] {
             db.execute(

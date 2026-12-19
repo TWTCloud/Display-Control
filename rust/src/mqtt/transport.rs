@@ -281,7 +281,12 @@ impl BrokerWorker {
         while let Some(publication) = self.retry_publications.front() {
             if self
                 .client
-                .try_publish(publication.topic.as_str(), QOS, true, publication.payload.to_vec())
+                .try_publish(
+                    publication.topic.as_str(),
+                    QOS,
+                    true,
+                    publication.payload.to_vec(),
+                )
                 .is_err()
             {
                 break;
@@ -367,7 +372,10 @@ mod tests {
             Request::Publish(publication.clone()),
         ]);
         worker.collect_pending_publications();
-        assert_eq!(worker.retry_publications, VecDeque::from([publication, removal]));
+        assert_eq!(
+            worker.retry_publications,
+            VecDeque::from([publication, removal])
+        );
         assert!(worker.event_loop.pending.is_empty());
     }
 }
