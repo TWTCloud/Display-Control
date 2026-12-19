@@ -109,7 +109,8 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
   await login(otherWorkspace, other);
 
   const agent = await startAgent(t, controller.origin);
-  const before = await agent.client.request("/view");
+  const preview = "/view?display=" + encodeURIComponent(output);
+  const before = await agent.client.request(preview);
   assert.equal(before.status, 200, "Le code apparaît sur l’écran local.");
   const code = before.body.match(/id="pair-code-first">(\d{3})<\/span>\s*<span id="pair-code-last">(\d{3})<\/span>/);
   assert.ok(code, "L’écran fournit un code d’appairage à six chiffres.");
@@ -120,7 +121,7 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
   await submit(otherWorkspace, "/pair", csrfToken(unpairedOther, "/logout"), pairing, 403);
   assert.equal((await agent.events()).length, 0, "Le refus laisse l’agent disponible pour le compte d’origine.");
   await submit(admin, "/pair", csrfToken(await dashboard(admin), "/pair"), pairing);
-  assert.equal((await agent.client.request("/view")).status, 404, "L’agent a quitté l’appairage.");
+  assert.equal((await agent.client.request(preview)).status, 404, "L’agent a quitté l’appairage.");
 
   const events = await agent.events();
   assert.equal(events.length, 1, "L’appairage envoie une seule navigation initiale.");
@@ -169,5 +170,5 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
   ]), "L’agent applique la page, le rafraîchissement, l’alimentation et la dissociation dans l’ordre.");
   assert.ok(!(await dashboard(admin)).includes(display), "L’écran dissocié disparaît du tableau de bord.");
   assert.equal((await guest.request(ticketPath)).status, 404, "Le ticket disparaît après la dissociation.");
-  assert.equal((await agent.client.request("/view")).status, 200, "L’agent revient sur l’écran d’appairage.");
+  assert.equal((await agent.client.request(preview)).status, 200, "L’agent revient sur l’écran d’appairage.");
 });
