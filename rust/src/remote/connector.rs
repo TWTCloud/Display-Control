@@ -153,8 +153,7 @@ impl RemoteConnector {
             .max_message_size(Some(max_message_size))
             .max_frame_size(Some(max_message_size));
         let result = timeout_at(deadline, async {
-            let addresses = resolve(url.host, url.port, deadline).await?;
-            let tcp = connect_tcp(addresses).await?;
+            let tcp = bounded_tcp(url.host, url.port, deadline).await?;
             let tls = self
                 .tls
                 .connect(url.server_name, tcp)
@@ -171,6 +170,15 @@ impl RemoteConnector {
         }
         result.map_err(|_| ConnectError::HandshakeTimeout)?
     }
+}
+
+pub(crate) async fn bounded_tcp(
+    host: String,
+    port: u16,
+    deadline: Instant,
+) -> Result<TcpStream, ConnectError> {
+    let addresses = resolve(host, port, deadline).await?;
+    connect_tcp(addresses).await
 }
 
 fn upgrade_error(error: WebSocketError) -> ConnectError {

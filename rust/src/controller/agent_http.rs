@@ -431,9 +431,18 @@ pub(crate) async fn pinned_stream(
     limit: Duration,
 ) -> Result<TlsStream<TcpStream>, AgentHttpError> {
     let endpoint = AgentEndpoint::parse(origin)?;
-    timeout(limit, connect(&endpoint, checked_pin(pin)?))
-        .await
-        .map_err(|_| AgentHttpError::AgentUnreachable)?
+    let name = ServerName::try_from(endpoint.tls_host().to_owned())
+        .map_err(|_| AgentHttpError::AgentUnreachable)?;
+    let tls = tls_connector(checked_pin(pin)?)?;
+    let deadline = tokio::time::Instant::now() + limit;
+    tokio::time::timeout_at(deadline, async {
+        let socket = crate::remote::connector::bounded_tcp(endpoint.host, endpoint.port, deadline)
+            .await
+            .map_err(|_| AgentHttpError::AgentUnreachable)?;
+        tls.connect(name, socket).await.map_err(handshake_error)
+    })
+    .await
+    .map_err(|_| AgentHttpError::AgentUnreachable)?
 }
 
 /// Send a single request on the TLS connection that authenticated the configured pin.

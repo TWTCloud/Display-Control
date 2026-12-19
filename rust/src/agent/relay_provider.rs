@@ -461,7 +461,7 @@ impl Job {
     async fn run(self, request: fetch::Request, mut stop: watch::Receiver<bool>) {
         let result = tokio::select! {
             biased;
-            _ = stop.wait_for(|cancelled| *cancelled) => return,
+            _ = async { let _ = stop.wait_for(|cancelled| *cancelled).await; } => return,
             result = self.stream(request) => result,
         };
         if let Err(error) = result {
