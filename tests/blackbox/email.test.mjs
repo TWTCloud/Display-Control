@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -23,11 +23,27 @@ async function smtpFixture(t) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const cert = join(directory, "smtp.pem");
   const key = join(directory, "smtp.key");
+  const root = join(directory, "fixture-root.pem");
+  const rootKey = join(directory, "fixture-root.key");
+  const request = join(directory, "smtp.csr");
+  const extensions = join(directory, "smtp-extensions.cnf");
   await exec("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-    "-subj", `/CN=${loopback}`, "-addext", `subjectAltName=IP:${loopback}`, "-keyout", key, "-out", cert]);
+    "-subj", "/CN=Display Control SMTP Fixture", "-addext", "basicConstraints=critical,CA:TRUE",
+    "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", rootKey, "-out", root]);
+  await exec("openssl", ["req", "-new", "-newkey", "rsa:2048", "-nodes",
+    "-subj", `/CN=${loopback}`, "-keyout", key, "-out", request]);
+  await writeFile(extensions, `basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=IP:${loopback}
+`);
+  await exec("openssl", ["x509", "-req", "-in", request, "-days", "1", "-CA", root,
+    "-CAkey", rootKey, "-CAcreateserial", "-extfile", extensions, "-out", cert]);
+  const stages = new Set();
   const messages = [];
   const sockets = new Set();
   const server = createServer({ cert: await readFile(cert), key: await readFile(key) }, socket => {
+    stages.add("TLS");
     sockets.add(socket);
     socket.setEncoding("utf8");
     socket.setTimeout(5000, () => socket.destroy());
@@ -55,17 +71,22 @@ async function smtpFixture(t) {
             body.push(line.startsWith("..") ? line.slice(1) : line);
           }
         } else if (command.startsWith("EHLO ")) {
+          stages.add("EHLO");
           socket.write("250-smtp-fixture.example.test\r\n250 AUTH PLAIN\r\n");
         } else if (command.startsWith("AUTH PLAIN ")) {
           authenticated = Buffer.from(line.slice(11), "base64").toString() === `\0${smtpUser}\0${smtpPassword}`;
+          stages.add(authenticated ? "AUTH accepté" : "AUTH refusé");
           socket.write(authenticated ? "235 authenticated\r\n" : "535 rejected\r\n");
         } else if (command.startsWith("MAIL FROM:") && authenticated) {
+          stages.add("MAIL FROM");
           envelope.from = line;
           socket.write("250 sender accepted\r\n");
         } else if (command.startsWith("RCPT TO:") && envelope.from) {
+          stages.add("RCPT TO");
           envelope.to = line;
           socket.write("250 recipient accepted\r\n");
         } else if (command === "DATA" && envelope.to) {
+          stages.add("DATA");
           body = [];
           socket.write("354 finish with a dot\r\n");
         } else if (command === "QUIT") {
@@ -76,20 +97,21 @@ async function smtpFixture(t) {
       }
     });
   });
+  server.on("tlsClientError", error => stages.add(error.code ?? "TLS refusé"));
   server.listen(0, loopback);
   await once(server, "listening");
   t.after(async () => {
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => server.close(resolve));
   });
-  return { cert, port: String(server.address().port), messages };
+  return { root, port: String(server.address().port), messages, stages };
 }
 
 async function mailToken(fixture, index, path) {
   const until = performance.now() + 8_000;
   while (fixture.messages.length <= index && performance.now() < until) await delay(20);
   const message = fixture.messages[index];
-  assert.ok(message, "Le serveur SMTP TLS a reçu un e-mail.");
+  assert.ok(message, `E-mail attendu. Étapes SMTP observées : ${[...fixture.stages].join(", ") || "aucune"}.`);
   assert.ok(message.from.includes("display-control@example.test") && message.to.includes(recipient));
   const [headers, ...parts] = message.body.split("\r\n\r\n");
   const body = parts.join("\r\n\r\n");
@@ -115,7 +137,7 @@ test("E-mail TLS, activation, récupération et révocation des sessions", { tim
     DISPLAY_PUBLIC_URL: origin, DISPLAY_SIGNUP_ENABLED: "true",
     DISPLAY_SMTP_HOST: loopback, DISPLAY_SMTP_PORT: smtp.port, DISPLAY_SMTP_SECURITY: "tls",
     DISPLAY_SMTP_USER: smtpUser, DISPLAY_SMTP_PASSWORD: smtpPassword,
-    DISPLAY_SMTP_CA_FILE: smtp.cert, DISPLAY_MAIL_FROM: "display-control@example.test",
+    DISPLAY_SMTP_CA_FILE: smtp.root, DISPLAY_MAIL_FROM: "display-control@example.test",
   } });
   const authority = new URL(origin).host;
   const first = app.client(authority);
