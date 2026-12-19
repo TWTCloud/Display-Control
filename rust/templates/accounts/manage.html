@@ -29,6 +29,48 @@
 <p class="manual-access"><a class="button" href="/">{{ copy.back }}</a></p>
 </section>
 <div class="card-stack">
+{% if let Some(identity) = fields.identity %}
+{% let locale = page.screen.locale %}
+<section class="pair-card form-card" aria-labelledby="identity-title">
+<h2 class="card-title" id="identity-title">{{ locale.text("Fournisseurs d’identité", "Identity providers") }}</h2>
+{{ forms::notices("", identity_failure) }}
+{% if let Some(origin) = identity.public_origin %}
+<p class="card-note"><a href="{{ origin }}/login">{{ locale.text("Ouvrir l’adresse publique pour gérer les liaisons OIDC", "Open the public address to manage OIDC links") }}</a></p>
+{% endif %}
+{% if let Some(provider) = identity.provider %}
+<p class="card-note">{{ locale.text("Session ouverte avec", "Signed in with") }} {{ provider }}.</p>
+{% if identity.confirmed %}<p class="notice" role="status">{{ locale.text("Identité confirmée pour une modification.", "Identity confirmed for one change.") }}</p>{% endif %}
+{% if identity.can_confirm %}
+<form method="post" action="/account/identity/confirm">{{ forms::csrf(fields.csrf) }}
+<button class="button" type="submit">{{ locale.text("Confirmer mon identité", "Confirm my identity") }}</button></form>
+{% else if identity.local_enabled %}
+<p class="card-note">{{ locale.text("Saisissez vos identifiants locaux pour confirmer une modification.", "Enter your local credentials to confirm a change.") }}</p>
+{% endif %}
+{% endif %}
+{% if can_submit_change %}
+{% for provider in identity.providers %}
+<form method="post" action="/account/identity/link/{{ provider.name }}">{{ forms::csrf(fields.csrf) }}
+{% if require_local_proof %}
+<div><label for="identity-password-{{ provider.name }}">{{ copy.password }}</label>
+<input id="identity-password-{{ provider.name }}" type="password" name="password" autocomplete="current-password" required></div>
+{% if totp_enabled %}
+<div><label for="identity-code-{{ provider.name }}">{{ copy.factor_code }}</label>
+<input id="identity-code-{{ provider.name }}" name="code" maxlength="10" autocomplete="one-time-code" required></div>
+{% endif %}
+{% endif %}
+<button class="button" type="submit">{{ locale.text("Lier", "Link") }} {{ provider.label }}</button></form>
+{% endfor %}
+{% if identity.proxy_enabled %}
+<form method="post" action="/account/identity/proxy">{{ forms::csrf(fields.csrf) }}
+{% if require_local_proof %}
+{{ password_field("proxy-link-password") }}
+{% if totp_enabled %}{{ factor_field("proxy-link-code") }}{% endif %}
+{% endif %}
+<button class="button" type="submit">{{ locale.text("Lier l’identité du proxy", "Link the proxy identity") }}</button></form>
+{% endif %}
+{% endif %}
+</section>
+{% endif %}
 <section class="pair-card form-card" aria-labelledby="totp-title">
 <div class="card-head"><h2 class="card-title" id="totp-title">{{ page.text.card_title }}</h2>
 {% match fields.totp %}
@@ -41,23 +83,31 @@
 {% when TotpState::Enabled { .. } %}
 <p class="card-note">{{ copy.totp.enabled_note }}</p>
 {{ forms::notices("", failures.totp) }}
+{% if can_submit_change %}
 <form method="post" action="/account/totp/disable">{{ forms::csrf(fields.csrf) }}
+{% if require_local_proof %}
 {{ password_field("account-password") }}
 {{ factor_field("disable-code") }}
+{% endif %}
 <button class="button button-danger" type="submit">{{ copy.totp.disable }}</button></form>
+{% endif %}
 {% when TotpState::Pending { secret, qr_data_uri } %}
 <p class="card-note">{{ copy.totp.pending_note }}</p>
 <img class="totp-qr" src="{{ qr_data_uri }}" alt="{{ copy.totp.qr_alt }}">
 <p class="card-note">{{ copy.totp.key }} <code class="totp-secret">{{ secret }}</code></p>
 {{ forms::notices("", failures.totp) }}
+{% if can_start_totp %}
 <form method="post" action="/account/totp/enable">{{ forms::csrf(fields.csrf) }}
 <div><label for="totp-code">{{ copy.totp.app_code }}</label>
 <input id="totp-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required></div>
 <button class="button button-primary" type="submit">{{ copy.totp.enable }}</button></form>
+{% endif %}
 {% when TotpState::Disabled %}
 <p class="card-note">{{ copy.totp.disabled_note }}</p>
+{% if can_start_totp %}
 <form method="post" action="/account/totp/start">{{ forms::csrf(fields.csrf) }}
 <button class="button button-primary" type="submit">{{ copy.totp.start }}</button></form>
+{% endif %}
 {% endmatch %}
 </section>
 {% if let TotpState::Enabled { disclosure, .. } = fields.totp %}
@@ -80,23 +130,29 @@
 {% endif %}
 <p class="card-note">{{ copy.recovery.note }}</p>
 {{ forms::notices("", failures.recovery) }}
+{% if can_submit_change %}
 <form method="post" action="/account/recovery-codes">{{ forms::csrf(fields.csrf) }}
+{% if require_local_proof %}
 {{ password_field("recovery-password") }}
 {{ factor_field("recovery-code") }}
+{% endif %}
 <button class="button" type="submit">{{ copy.recovery.regenerate }}</button></form>
+{% endif %}
 </section>
 {% endif %}
 <section class="pair-card form-card" aria-labelledby="password-title">
 <div class="card-head"><h2 class="card-title" id="password-title">{{ copy.password }}</h2></div>
 {% if fields.password_managed %}
 <p class="card-note">{{ copy.change.managed }}</p>
-{% else %}
+{% else if can_submit_change %}
 {% if fields.password_changed %}{{ forms::notices(copy.change.changed, "") }}{% endif %}
 <p class="card-note">{{ copy.change.note }}</p>
 {{ forms::notices("", failures.password) }}
 <form method="post" action="/account/password">{{ forms::csrf(fields.csrf) }}
+{% if require_local_proof %}
 <div><label for="current-password">{{ copy.change.current }}</label>
 <input id="current-password" type="password" name="current" autocomplete="current-password" required></div>
+{% endif %}
 <div><label for="new-password">{{ new_password_label }}</label>
 <input id="new-password" type="password" name="password" autocomplete="new-password" minlength="{{ minimum_password_length }}" required></div>
 <div><label for="new-confirmation">{{ copy.change.confirm }}</label>
@@ -107,14 +163,16 @@
 {% if fields.config_managed %}
 <section class="pair-card form-card"><h2 class="card-title">{{ copy.delete.managed_title }}</h2>
 <p class="card-note">{{ copy.delete.managed }}</p></section>
-{% else %}
+{% else if can_submit_change %}
 <section class="pair-card form-card" aria-labelledby="delete-title">
 <h2 class="card-title" id="delete-title">{{ copy.delete.title }}</h2>
 <p class="card-note">{{ copy.delete.note }}</p>
 {{ forms::notices("", failures.delete) }}
 <form method="post" action="/account/delete" data-confirm="{{ copy.delete.confirm }}">{{ forms::csrf(fields.csrf) }}
+{% if require_local_proof %}
 {{ password_field("delete-password") }}
 {% if totp_enabled %}{{ factor_field("delete-code") }}{% endif %}
+{% endif %}
 <button class="button button-danger" type="submit">{{ copy.delete.title }}</button></form>
 </section>
 {% endif %}

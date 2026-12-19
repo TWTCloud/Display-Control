@@ -13,7 +13,7 @@ use super::{
     backup, connect, entitlement_schema, reader_schema, relay_schema, restore_schema, version,
 };
 
-pub const LATEST: i64 = 8;
+pub const LATEST: i64 = 9;
 
 type Step = fn(&Connection, i64) -> rusqlite::Result<()>;
 
@@ -26,6 +26,7 @@ const STEPS: [Step; LATEST as usize] = [
     entitlement_schema::migrate,
     restore_schema::migrate,
     relay_schema::migrate,
+    federation,
 ];
 
 #[derive(Debug, Error)]
@@ -231,6 +232,27 @@ CREATE INDEX email_tokens_email ON email_tokens(email, purpose);
 CREATE TABLE recovery_codes (
         user_id TEXT NOT NULL REFERENCES users(id), code_hmac TEXT NOT NULL,
         used_at INTEGER, PRIMARY KEY(user_id, code_hmac));",
+    )
+}
+
+/// Also used by offline restore so migration and credential revocation commit together.
+pub(super) fn federation(db: &Connection, _now: i64) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "CREATE TABLE user_identities (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            issuer TEXT NOT NULL, subject TEXT NOT NULL, created_at INTEGER NOT NULL,
+            PRIMARY KEY (issuer, subject)
+        );
+        CREATE INDEX user_identities_user ON user_identities(user_id);
+        CREATE TABLE auth_external_sessions (
+            id_hash TEXT PRIMARY KEY NOT NULL REFERENCES auth_sessions(id_hash) ON DELETE CASCADE,
+            provider TEXT NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL,
+            confirmed_at INTEGER
+        );
+        CREATE TRIGGER user_identities_on_delete AFTER DELETE ON users
+        BEGIN DELETE FROM user_identities WHERE user_id = OLD.id; END;
+        CREATE TRIGGER auth_external_sessions_on_delete AFTER DELETE ON auth_sessions
+        BEGIN DELETE FROM auth_external_sessions WHERE id_hash = OLD.id_hash; END;",
     )
 }
 
@@ -473,10 +495,8 @@ mod tests {
         let error = migrate(&path, NOW).unwrap_err();
         assert!(matches!(
             error,
-            SchemaError::Newer {
-                current: 9,
-                latest: 8
-            }
+            SchemaError::Newer { current, latest }
+                if current == LATEST + 1 && latest == LATEST
         ));
         assert_eq!(fs::read(&path).unwrap(), before);
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);

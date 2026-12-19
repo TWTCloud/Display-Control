@@ -147,24 +147,24 @@ test("Configured account sessions survive a controller swap", { timeout: 40_000 
   } finally {
     await first.stop();
   }
-  const next = await startController(t, { directory: first.directory, env });
-  let otherCookie;
+  const candidate = await startController(t, { directory: first.directory, env });
+  let candidateCookie;
   try {
-    const client = next.client();
+    const client = candidate.client();
     const account = await client.request("/account", { headers: { cookie: pythonCookie } });
     assert.equal(account.status, 200, "The session issued by Python is accepted");
     assert.ok(account.body.includes("Le mot de passe est défini par la configuration"));
-    otherCookie = client.cookieHeader();
-    assert.ok(otherCookie.startsWith("__Host-session="));
+    candidateCookie = client.cookieHeader();
+    assert.ok(candidateCookie.startsWith("__Host-session="));
   } finally {
-    await next.stop();
+    await candidate.stop();
   }
-  const again = await startController(t, { directory: first.directory, command: referenceController, env });
+  const restarted = await startController(t, { directory: candidate.directory, env });
   try {
-    const account = await again.client().request("/account", { headers: { cookie: otherCookie } });
-    assert.equal(account.status, 200, "Python accepts the cookie issued by the other controller");
+    const account = await restarted.client().request("/account", { headers: { cookie: candidateCookie } });
+    assert.equal(account.status, 200, "The session renewed by the candidate survives a restart");
   } finally {
-    await again.stop();
+    await restarted.stop();
   }
 });
 

@@ -70,6 +70,15 @@ pub struct LoginFields<'a> {
     pub failed: bool,
     pub recovery: bool,
     pub signup: bool,
+    pub local_enabled: bool,
+    pub proxy_enabled: bool,
+    pub providers: &'a [ProviderButton],
+}
+
+pub struct ProviderButton {
+    pub name: String,
+    pub label: String,
+    pub href: String,
 }
 
 pub struct SetupFields<'a> {
@@ -268,6 +277,7 @@ pub(crate) struct Page<'a> {
     pub(crate) show_status: bool,
     pub(crate) tone: &'static str,
     pub(crate) has_nav: bool,
+    pub(crate) show_form: bool,
     pub(crate) state: &'static str,
     pub(crate) identity: &'a str,
 }
@@ -294,6 +304,7 @@ impl<'a> Page<'a> {
             show_status: !text.status.is_empty(),
             tone: "neutral",
             has_nav: false,
+            show_form: true,
             state: "web",
             identity: "",
         }
@@ -317,17 +328,24 @@ pub fn render_login(screen: Screen<'_>, fields: LoginFields<'_>) -> Result<Strin
     } else {
         ""
     };
+    let mut page = Page::new(
+        screen,
+        &copy.login,
+        "/login",
+        fields.csrf,
+        fields.notice,
+        failure,
+    );
+    page.show_form = fields.local_enabled;
+    let note = if fields.local_enabled {
+        copy.labels.login_note[mode]
+    } else {
+        ""
+    };
     LoginTemplate {
-        page: Page::new(
-            screen,
-            &copy.login,
-            "/login",
-            fields.csrf,
-            fields.notice,
-            failure,
-        ),
+        page,
         labels: &copy.labels,
-        note: copy.labels.login_note[mode],
+        note,
         fields,
     }
     .render()

@@ -10,6 +10,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use thiserror::Error;
 
+use super::schema::LATEST;
+
 const REQUIRED_COLUMNS: &[(&str, &[&str])] = &[
     ("workspaces", &["id"]),
     ("displays", &["id", "workspace_id"]),
@@ -93,11 +95,11 @@ pub fn audit(path: &Path) -> Result<AuditReport, AuditError> {
     let transaction = db.transaction()?;
 
     let version = super::version(&transaction)?;
-    if !(2..=8).contains(&version) {
+    if !(2..=LATEST).contains(&version) {
         return Err(AuditError);
     }
     require_tables(&transaction, REQUIRED_COLUMNS)?;
-    if version == 8 {
+    if version >= 8 {
         require_tables(&transaction, RELAY_COLUMNS)?;
     }
 
@@ -113,7 +115,7 @@ pub fn audit(path: &Path) -> Result<AuditReport, AuditError> {
         tables.insert(name, counts);
     }
 
-    let relay_anomalies = version == 8 && has_relay_anomalies(&transaction)?;
+    let relay_anomalies = version >= 8 && has_relay_anomalies(&transaction)?;
     let status = if relay_anomalies || tables.values().any(|counts| counts.null_workspace_id > 0) {
         AuditStatus::Anomalies
     } else {
@@ -200,8 +202,8 @@ mod tests {
         db
     }
 
-    fn relay_fixture(path: &Path) -> Connection {
-        let db = fixture(path, 8);
+    fn relay_fixture(path: &Path, version: i64) -> Connection {
+        let db = fixture(path, version);
         db.execute_batch(
             "ALTER TABLE displays ADD COLUMN transport TEXT;
              UPDATE displays SET transport = 'remote';
@@ -267,7 +269,7 @@ mod tests {
         .enumerate()
         {
             let path = directory.path().join(format!("relay-{index}.sqlite3"));
-            let db = relay_fixture(&path);
+            let db = relay_fixture(&path, LATEST);
             db.execute_batch(mutation).unwrap();
             drop(db);
 
@@ -302,7 +304,7 @@ mod tests {
         drop(db);
         assert_eq!(audit(&path).unwrap().exit_code(), 0);
 
-        for version in [0, 1, 8, 9] {
+        for version in [0, 1, 8, LATEST, LATEST + 1] {
             let db = Connection::open(&path).unwrap();
             db.pragma_update(None, "user_version", version).unwrap();
             drop(db);
