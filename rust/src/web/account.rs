@@ -475,7 +475,7 @@ fn apply(
         },
         Action::DisableTotp => {
             let disabled = if use_confirmation {
-                auth.disable_confirmed(account, sid, now)
+                auth.disable_confirmed(account, sid)
             } else {
                 auth.disable_totp(account, sid, &form.password, &form.code, now)
             }

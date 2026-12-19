@@ -375,12 +375,7 @@ impl<'a> ManageAuth<'a> {
         Ok(disabled.is_some())
     }
 
-    pub fn disable_confirmed(
-        &self,
-        account_id: &str,
-        sid: &str,
-        now: i64,
-    ) -> Result<bool, ManageError> {
+    pub fn disable_confirmed(&self, account_id: &str, sid: &str) -> Result<bool, ManageError> {
         let mut disclosures = self.disclosures.lock();
         let disabled = self
             .sessions
