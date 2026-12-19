@@ -45,7 +45,7 @@ impl Locale {
             .map_or_else(Self::default, |(locale, _)| locale)
     }
 
-    pub fn text<'a>(self, french: &'a str, english: &'a str) -> &'a str {
+    pub fn text<T>(self, french: T, english: T) -> T {
         match self {
             Self::French => french,
             Self::English => english,
