@@ -1,0 +1,11 @@
+{
+  "name": "display-control-blackbox",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "ws": "8.23.4"
+  }
+}

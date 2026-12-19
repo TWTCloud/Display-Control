@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from "node:assert/strict";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
+import { createClient, csrfToken, login, runCli, startController } from "./support.mjs";
+
+const email = "fixture-owner@example.invalid";
+const password = "violet-kite-fixture-password";
+const workspaceId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+function parseJson(text, operation) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    assert.fail(operation + " did not return valid JSON");
+  }
+}
+
+function expectRedirect(response, location, operation) {
+  assert.equal(response.status, 302, operation + " status");
+  assert.ok(response.headers.location === location, operation + " destination");
+}
+
+function expectCli(result, operation, status, stdout, stderr = "") {
+  assert.equal(result.status, status, operation + " exit status");
+  assert.ok(result.stdout === stdout, operation + " stdout did not match");
+  assert.ok(result.stderr === stderr, operation + " stderr did not match");
+}
+
+function cliJson(result, operation) {
+  assert.equal(result.status, 0, operation + " exit status");
+  assert.ok(result.stderr === "", operation + " produced stderr");
+  return parseJson(result.stdout, operation);
+}
+
+test("HTTPS health, first account, session cookie, CSRF, metrics and logout", { timeout: 35_000 }, async (t) => {
+  const app = await startController(t);
+  const browser = app.client();
+
+  const health = await browser.request("/v1/health");
+  assert.equal(health.status, 200);
+  assert.ok(/^application\/json\b/i.test(health.headers["content-type"] ?? ""));
+  assert.ok(isDeepStrictEqual(parseJson(health.body, "Health"), { ok: true, api_version: 1 }));
+
+  const metrics = await createClient({ port: app.metricsPort }).request("/metrics");
+  assert.equal(metrics.status, 200);
+  assert.ok(metrics.body === [
+    "# TYPE display_controller_up gauge",
+    "display_controller_up 1",
+    "# TYPE display_controller_displays gauge",
+    "display_controller_displays 0",
+    "",
+  ].join("\n"), "Controller metrics did not match");
+
+  expectRedirect(await browser.request("/"), "/login", "Anonymous dashboard");
+  expectRedirect(await browser.request("/login"), "/setup", "Unconfigured login");
+  const setup = await browser.request("/setup?manual");
+  assert.equal(setup.status, 200);
+  assert.ok(setup.body.includes("Première installation"), "French first-account title");
+  assert.ok(setup.headers["cache-control"] === "no-store");
+  assert.ok(setup.headers["strict-transport-security"] === "max-age=31536000");
+  assert.ok(setup.headers["x-content-type-options"] === "nosniff");
+  assert.ok(setup.headers["x-frame-options"] === "DENY");
+  assert.ok(setup.headers["referrer-policy"] === "no-referrer");
+  assert.ok(setup.headers["content-security-policy"]?.includes("frame-ancestors 'none'"));
+  const setupCookie = setup.headers["set-cookie"]?.find((cookie) => cookie.startsWith("__Host-session="));
+  assert.ok(setupCookie, "Expected __Host-session cookie");
+  const cookieAttributes = setupCookie.split(";").slice(1).map((field) => field.trim().toLowerCase());
+  for (const required of ["secure", "httponly", "samesite=lax", "path=/"]) {
+    assert.ok(cookieAttributes.includes(required), "Missing session cookie attribute " + required);
+  }
+  assert.ok(cookieAttributes.every((field) => !field.startsWith("domain=")), "Session cookie must be host-only");
+
+  const codeFile = join(app.directory, "setup.code");
+  assert.equal((await stat(codeFile)).mode & 0o777, 0o600, "Setup code file mode");
+  const setupCode = (await readFile(codeFile, "utf8")).trim();
+  assert.ok(/^[a-f0-9]{4}(?:-[a-f0-9]{4}){3}$/.test(setupCode), "Setup code format");
+  const setupForm = { setup_code: setupCode, email, password, confirmation: password };
+  assert.equal((await browser.request("/setup", { method: "POST", form: setupForm })).status, 403);
+  const created = await browser.request("/setup", {
+    method: "POST",
+    form: { ...setupForm, csrf: csrfToken(setup.body, "/setup") },
+  });
+  expectRedirect(created, "/login", "First account");
+  await assert.rejects(stat(codeFile), { code: "ENOENT" });
+  expectRedirect(await browser.request("/"), "/login", "Setup does not sign in");
+
+  expectRedirect(await login(browser, { email, password }), "/", "Sign in");
+  const dashboard = await browser.request("/");
+  assert.equal(dashboard.status, 200);
+  assert.ok(dashboard.body.includes("Tableau de bord"), "French dashboard title");
+  const account = await browser.request("/account");
+  assert.equal(account.status, 200);
+  assert.ok(account.body.includes("Second facteur (TOTP)"), "Account security controls");
+  assert.equal((await browser.request("/logout", { method: "POST" })).status, 403);
+  assert.equal((await browser.request("/account")).status, 200);
+  expectRedirect(await browser.request("/logout", {
+    method: "POST",
+    form: { csrf: csrfToken(dashboard.body, "/logout") },
+  }), "/login", "Sign out");
+  assert.ok(!browser.cookieHeader().includes("__Host-session="), "Sign out clears the session cookie");
+  expectRedirect(await browser.request("/account"), "/login", "Signed-out account route");
+});
+
+test("Base64 configuration enables the shared password mode", { timeout: 25_000 }, async (t) => {
+  const sharedPassword = "shared-fixture-password-élan";
+  const app = await startController(t, {
+    env: { DISPLAY_ADMIN_PASSWORD_B64: Buffer.from(sharedPassword).toString("base64") },
+  });
+  const browser = app.client();
+  assert.equal((await browser.request("/setup")).status, 404);
+  const form = await browser.request("/login");
+  assert.equal(form.status, 200);
+  const wrongPassword = await browser.request("/login", {
+    method: "POST",
+    form: { csrf: csrfToken(form.body, "/login"), password: "wrong-fixture-password" },
+  });
+  assert.equal(wrongPassword.status, 401);
+  expectRedirect(await login(browser, { password: sharedPassword }), "/", "Shared password sign in");
+  assert.equal((await browser.request("/")).status, 200);
+  assert.equal((await browser.request("/account")).status, 404);
+});
+
+test("CLI arguments, output, plan, backup and account changes", { timeout: 65_000 }, async (t) => {
+  const seed = await startController(t);
+  const { directory } = seed;
+  await seed.stop();
+  const run = (args, input = "") => runCli(args, { directory, input, env: { DISPLAY_ROLE: "invalid" } });
+
+  expectCli(await run([]), "Invalid role", 1, "", "DISPLAY_ROLE must be client, server, or both\n");
+  expectCli(await run(["show-plan", "unrecognised-workspace"]), "Invalid workspace", 2, "",
+    "L'espace de travail doit être un UUID valide, sans adresse e-mail.\n");
+  expectCli(await run(["create-account", email], password + "\n"), "Create account", 0,
+    "Compte créé : il se connecte avec cette adresse et ce mot de passe.\n" +
+    "Le contrôleur attendait sa première installation : redémarrez-le pour qu’il propose la connexion.\n");
+  expectCli(await run(["create-account", email], password + "\n"), "Duplicate account", 1,
+    "Aucun compte créé : cette adresse a déjà un compte.\n");
+  expectCli(await run(["reset-totp", email]), "Reset TOTP", 0,
+    "TOTP réinitialisé : la connexion ne demande plus que le mot de passe.\n");
+
+  const usage = cliJson(await run(["usage-report"]), "Usage report");
+  assert.ok(Number.isInteger(usage.generated_at));
+  assert.ok(usage.mode === "allow_all");
+  assert.equal(usage.workspaces.length, 1);
+  const workspace = usage.workspaces[0].workspace_id;
+  assert.ok(workspaceId.test(workspace), "Usage report workspace identifier");
+  assert.ok(isDeepStrictEqual(usage.workspaces[0], {
+    workspace_id: workspace, remote_screens: 0, web_screens: 0, used: 0,
+    plan_present: false, stored_max_screens: null, effective_max_screens: null,
+    state: "unlimited", period_end: null, over_limit: false,
+  }), "Initial usage report workspace");
+  const plan = {
+    workspace_id: workspace, mode: "allow_all", max_screens: 2, effective_max_screens: null,
+    used: 0, state: "active", period_end: null, code: "",
+  };
+  assert.ok(isDeepStrictEqual(
+    cliJson(await run(["set-plan", workspace, "--max-screens", "2"]), "Set plan"), plan
+  ), "Set plan response");
+  assert.ok(isDeepStrictEqual(cliJson(await run(["show-plan", workspace]), "Show plan"), plan),
+    "Stored plan response");
+
+  let originalSession;
+  const before = await startController(t, { directory });
+  try {
+    const browser = before.client();
+    await login(browser, { email, password });
+    originalSession = browser.cookieHeader();
+  } finally {
+    await before.stop();
+  }
+
+  const restore = cliJson(await run(["restore-invalidate"]), "Restore invalidate");
+  assert.ok(Number.isInteger(restore.schema_version));
+  assert.equal(restore.invalidated.auth_sessions, 1);
+  assert.equal(restore.surfaces, 0);
+  assert.ok(/^controller\.sqlite3\.v\d+-\d{8}T\d{6}Z\.bak$/.test(restore.backup), "Backup filename format");
+  assert.equal((await stat(join(directory, restore.backup))).mode & 0o777, 0o600);
+  assert.ok(isDeepStrictEqual(cliJson(await run(["show-plan", workspace]), "Restored plan"), plan),
+    "Restore invalidation keeps the plan");
+
+  const restored = await startController(t, { directory });
+  try {
+    const browser = restored.client();
+    expectRedirect(await browser.request("/", { headers: { cookie: originalSession } }),
+      "/login", "Invalidated session after restore");
+    await login(browser, { email, password });
+  } finally {
+    await restored.stop();
+  }
+
+  const newPassword = "fixture-password-rotated";
+  expectCli(await run(["reset-password", email], newPassword + "\n"), "Reset password", 0,
+    "Mot de passe réinitialisé. Les sessions sont fermées ; le second facteur est conservé.\n");
+  const reset = await startController(t, { directory });
+  try {
+    await login(reset.client(), { email, password: newPassword });
+  } finally {
+    await reset.stop();
+  }
+  expectCli(await run(["delete-account", email]), "Delete account", 0,
+    "Compte supprimé. Un redémarrage du contrôleur ferme les liens encore ouverts dans son autre processus.\n");
+  expectCli(await run(["delete-account", email]), "Missing account", 1, "",
+    "Compte introuvable : aucun compte supprimé.\n");
+});
