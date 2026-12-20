@@ -1184,7 +1184,10 @@ mod tests {
 
     #[test]
     fn normal_apply_requires_an_admission_matching_the_selected_channel() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let state_directory = directory.path().join("state");
         let uid = geteuid().as_raw();
         let state = State::lock(&state_directory, uid).unwrap();
@@ -1207,17 +1210,11 @@ mod tests {
         };
         fs::write(&file, serde_json::to_vec(&admission("test")).unwrap()).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(
-            execute(&state, &backend, &options)
-                .unwrap_err()
-                .contains("does not match")
-        );
+        let error = execute(&state, &backend, &options).unwrap_err();
+        assert!(error.contains("does not match"), "{error}");
         options.qualified_receipt_sha256 = Some(&candidate.receipt_sha256);
-        assert!(
-            execute(&state, &backend, &options)
-                .unwrap_err()
-                .contains("does not match")
-        );
+        let error = execute(&state, &backend, &options).unwrap_err();
+        assert!(error.contains("does not match"), "{error}");
         options.qualified_receipt_sha256 = None;
         fs::write(&file, serde_json::to_vec(&admission("stable")).unwrap()).unwrap();
         execute(&state, &backend, &options).unwrap();

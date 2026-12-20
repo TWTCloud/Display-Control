@@ -69,7 +69,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 legacy_sha=f5b649e470021d58e3e82a3fc35201d091ab75fd
-legacy_agent_fixture_sha=0dfade0d3d666db9d04eafc5f1585d20a62e36e7
+legacy_agent_fixture_sha=84e94a9228449fd7056a2640908623a804d376f0
 mkdir -p "$context/fixtures/legacy"
 cp "$root"/tests/blackbox/*.mjs "$root"/tests/blackbox/package*.json "$context/"
 cp -R "$root/tests/fixtures/reader" "$context/fixtures/reader"
