@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-set -euo pipefail
+set -Eeuo pipefail
 
-[[ "$(uname -m)" == x86_64 ]]
 role="${1:?server, client or client-launcher}"
 version="${2:?application version}"
+trap 'printf "Debian smoke %s failed at line %s (status %s)\n" "$role" "$LINENO" "$?" >&2' ERR
+[[ "$(uname -m)" == x86_64 ]]
 scratch="$(mktemp -d /tmp/display-control-qualification.XXXXXXXX)"
 pid=''
 stop_server() {
@@ -22,12 +23,19 @@ trap cleanup EXIT
 
 version_stdout() {
   "$@" > "$scratch/version"
-  cmp -s "$scratch/version" <(printf '%s\n' "$version")
+  printf '%s\n' "$version" > "$scratch/expected-version"
+  if ! cmp -s "$scratch/version" "$scratch/expected-version"; then
+    printf 'Packaged version output differs from %s\n' "$version" >&2
+    return 1
+  fi
 }
 native_elf() {
   local binary="$1" description
   description="$(file -Lb -- "$binary")"
-  [[ "$description" == "ELF 64-bit"*x86-64* ]]
+  if [[ "$description" != "ELF 64-bit"*x86-64* ]]; then
+    printf 'Unexpected executable %s: %s\n' "$binary" "$description" >&2
+    return 1
+  fi
   dependencies="$(ldd "$binary")"
   [[ "$dependencies" != *"not found"* ]]
 }
@@ -118,7 +126,10 @@ start_server() {
   fi
   jq -e '.ok == true and .api_version == 1' "$scratch/health.json" > /dev/null
   curl --noproxy '*' -fsS --max-time 2 "$endpoint" > /dev/null 2>&1 || status="$?"
-  [[ "$status" == 60 ]]
+  if [[ "$status" != 60 ]]; then
+    printf 'Expected the default trust store to reject the synthetic certificate, curl returned %s\n' "$status" >&2
+    return 1
+  fi
   [[ -s "$state/setup.code" && "$(stat -c '%a' "$state/setup.code")" == 600 ]]
   [[ -f "$state/controller.sqlite3" && "$(stat -c '%a' "$state")" == 700 ]]
 }
