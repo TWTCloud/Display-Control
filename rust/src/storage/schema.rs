@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -13,7 +13,7 @@ use super::{
     backup, connect, entitlement_schema, reader_schema, relay_schema, restore_schema, version,
 };
 
-pub const LATEST: i64 = 9;
+pub const LATEST: i64 = 10;
 
 type Step = fn(&Connection, i64) -> rusqlite::Result<()>;
 
@@ -27,6 +27,7 @@ const STEPS: [Step; LATEST as usize] = [
     restore_schema::migrate,
     relay_schema::migrate,
     federation,
+    display_update_channels,
 ];
 
 #[derive(Debug, Error)]
@@ -102,6 +103,19 @@ fn apply_steps(
     Ok(())
 }
 
+/// Run pending steps under the writer lock held by offline restore.
+pub(super) fn apply_restore_steps(
+    tx: &Transaction<'_>,
+    current: i64,
+    now: i64,
+) -> rusqlite::Result<()> {
+    for (index, step) in STEPS.iter().enumerate().skip(current as usize) {
+        step(tx, now)?;
+        tx.pragma_update(None, "user_version", index as i64 + 1)?;
+    }
+    Ok(())
+}
+
 pub(super) fn add_display_columns(
     db: &Connection,
     columns_to_add: &[(&str, &str)],
@@ -128,6 +142,33 @@ pub(super) fn guard_workspace_update(db: &Connection, table: &str) -> rusqlite::
             WHEN NEW.workspace_id IS NOT OLD.workspace_id
             BEGIN SELECT RAISE(ABORT, 'workspace_id never changes'); END;"
     ))
+}
+
+fn display_update_channels(db: &Connection, _now: i64) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "ALTER TABLE displays ADD COLUMN update_channel TEXT NOT NULL DEFAULT 'stable'
+            CHECK(update_channel IN ('stable', 'test'));
+         ALTER TABLE displays ADD COLUMN update_channel_revision INTEGER NOT NULL DEFAULT 0
+            CHECK(typeof(update_channel_revision) = 'integer'
+                AND update_channel_revision BETWEEN 0 AND 9007199254740991);
+         CREATE TABLE update_preference_epoch (
+            singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+            epoch TEXT NOT NULL CHECK(length(epoch) = 36)
+         );",
+    )?;
+    db.execute(
+        "INSERT INTO update_preference_epoch (singleton, epoch) VALUES (1, ?)",
+        [uuid::Uuid::new_v4().to_string()],
+    )?;
+    Ok(())
+}
+
+pub(super) fn renew_update_preference_epoch(db: &Connection) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE update_preference_epoch SET epoch = ? WHERE singleton = 1",
+        [uuid::Uuid::new_v4().to_string()],
+    )?;
+    Ok(())
 }
 
 fn base(db: &Connection, _now: i64) -> rusqlite::Result<()> {
@@ -235,8 +276,7 @@ CREATE TABLE recovery_codes (
     )
 }
 
-/// Also used by offline restore so migration and credential revocation commit together.
-pub(super) fn federation(db: &Connection, _now: i64) -> rusqlite::Result<()> {
+fn federation(db: &Connection, _now: i64) -> rusqlite::Result<()> {
     db.execute_batch(
         "CREATE TABLE user_identities (
             user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -442,6 +482,51 @@ mod tests {
             0
         );
         assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM auth_sessions"), 1);
+    }
+
+    #[test]
+    fn existing_display_defaults_to_stable_without_changing_its_revision() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("controller.sqlite3");
+        let mut db = open(&path);
+        apply_steps(&mut db, 0, &STEPS[..STEPS.len() - 1], NOW).unwrap();
+        db.execute_batch(
+            "INSERT INTO displays
+                (id,agent_url,agent_fingerprint,display_id,label,ticket,state,revision,workspace_id)
+             SELECT 'fixture','','','HDMI-1','Display','fixture-ticket','paired',7,id
+             FROM workspaces WHERE lan_access=1;",
+        )
+        .unwrap();
+        drop(db);
+
+        assert!(migrate(&path, NOW).unwrap().is_some());
+        let db = open(&path);
+        assert_eq!(version(&db).unwrap(), LATEST);
+        assert_eq!(
+            scalar::<String>(
+                &db,
+                "SELECT update_channel FROM displays WHERE id='fixture'"
+            ),
+            "stable",
+        );
+        assert_eq!(
+            scalar::<i64>(
+                &db,
+                "SELECT update_channel_revision FROM displays WHERE id='fixture'"
+            ),
+            0,
+        );
+        assert_eq!(
+            scalar::<i64>(&db, "SELECT revision FROM displays WHERE id='fixture'"),
+            7,
+        );
+        assert!(
+            db.execute(
+                "UPDATE displays SET update_channel='unknown' WHERE id='fixture'",
+                []
+            )
+            .is_err(),
+        );
     }
 
     #[test]

@@ -181,8 +181,8 @@ impl NativeAgent {
                 origin: state.addresses().remote_url.clone(),
                 agent_id: state.agent_id().to_owned(),
                 hostname: host_name.clone(),
-                application_version: env!("CARGO_PKG_VERSION").into(),
-                build_id: env!("CARGO_PKG_VERSION").into(),
+                application_version: crate::APPLICATION_VERSION.into(),
+                build_id: crate::APPLICATION_BUILD_ID.into(),
                 enrolment_token: settings.enrolment_token,
             };
             let connector = RemoteConnector::system().map_err(|error| error.to_string())?;

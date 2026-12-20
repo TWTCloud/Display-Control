@@ -140,6 +140,42 @@ fn received_welcome_with_malformed_connection_capabilities_uses_empty_fallback()
 }
 
 #[test]
+fn update_preferences_are_strict_and_bound_to_a_surface_identity() {
+    let epoch = "83463c68-cadb-4ac7-a739-f12c77666b62";
+    let mut fields = json!({
+        "output": "HDMI-1",
+        "generation": 1,
+        "surface_id": "8454f7bd-6a45-4f4f-b37a-7fd0975d3d4d",
+        "revision": 0,
+        "content": null,
+        "update_preference": {"epoch":epoch,"channel":"stable","revision":0}
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    assert!(encode("state", fields.clone()).is_ok());
+    fields.shift_remove("surface_id");
+    assert_eq!(encode("state", fields.clone()), Err(INVALID));
+    fields.insert(
+        "surface_id".into(),
+        json!("8454f7bd-6a45-4f4f-b37a-7fd0975d3d4d"),
+    );
+    for invalid in [
+        json!({"epoch":epoch,"channel":"nightly","revision":0}),
+        json!({"epoch":epoch,"channel":"stable","revision":-1}),
+        json!({"epoch":epoch,"channel":"test","revision":MAX_SAFE_INTEGER + 1}),
+        json!({"epoch":epoch,"channel":"test","revision":1,"authorized":true}),
+        json!({"epoch":epoch,"channel":"stable"}),
+        json!({"channel":"test","revision":1}),
+        json!({"epoch":"invalid","channel":"test","revision":1}),
+        Value::Null,
+    ] {
+        fields.insert("update_preference".into(), invalid);
+        assert_eq!(encode("state", fields.clone()), Err(INVALID));
+    }
+}
+
+#[test]
 fn only_requested_extension_names_use_the_generic_envelope() {
     let future = r#"{"protocol_version":2,"type":"future.cancel","surfaces":[{}]}"#;
     assert_eq!(decode(future, CLIENT_MESSAGES), Err(INVALID));

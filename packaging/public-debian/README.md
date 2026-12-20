@@ -6,16 +6,19 @@ Cette recette prépare des fichiers `.deb` locaux. Elle n'installe rien, ne dém
 aucun service, ne signe rien et ne publie aucun dépôt. Un fichier `.deb` et ses
 sommes de contrôle ne prouvent pas qu'un canal APT existe ou est authentifié.
 
-Les paquets contiennent le code du commit présent dans le checkout. Les sources
-Python et les ressources web sont prises par `git show HEAD`, jamais parmi des
-fichiers non commités. Aucun `.env`, donnée, clé, workflow ou historique Git n'est
-copié. Le manifeste enregistre le commit, l'arbre applicatif et les empreintes.
+Les exécutables sont construits avec `cargo build --release --locked` à partir
+des sources Rust et des ressources web de `git archive HEAD`. Le manifeste
+enregistre le commit, l'arbre Rust, le compilateur et les empreintes des sources,
+des exécutables et des archives.
 
-Un paquet de développement porte la date et le commit de ses sources :
-`0.8.3~beta1+git20261217.g1a2b3c4-1` pour Debian, `0.8.3-beta1.git20261217.g1a2b3c4`
+Un assemblage local porte la date et le commit de ses sources, par exemple
+`0.8.3~beta1+git20261217.g1a2b3c4-1` pour Debian et `0.8.3-beta1.git20261217.g1a2b3c4`
 pour l'application. Cette version se classe après la dernière édition publiée
 (`0.8.3~beta1-1`) et avant la suivante. Une nouvelle édition demandera de fixer sa
-version exacte dans `build.py`.
+version exacte dans `build.sh`.
+Un candidat de qualification utilise le numéro de run avant le commit, par
+exemple `0.8.3~beta1+r724.g1a2b3c4-1`. Ce numéro ordonne les candidats
+successifs sur `main`. Voir les [canaux et le mode d’essai](../../docs/update-channels.md).
 
 Les paquets joints à la release `v0.8.3-beta1` viennent de la recette du commit
 `6cf442baf9a0bc7ca07fdbd54dbbda443bf3182a`, indiqué dans leur manifeste. Pour les
@@ -28,13 +31,13 @@ n'est supposée.
 
 | Paquet | Contenu | Dépendances particulières |
 |---|---|---|
-| `display-control` | Python, ressources web, notices, commande `display-control` | Python 3.13 et modules Debian, sans installation par pip |
-| `display-control-server` | Unité systemd du contrôleur HTTPS | Aucun Qt ni environnement graphique |
-| `display-control-client` | Lanceur et entrée de menu de l'agent | Qt6 WebEngine, polices, session X11 existante et `xrandr` |
+| `display-control` | Exécutable Rust sans interface graphique, ressources intégrées, notices et commande `display-control` | OpenSSL et autorités de certification système |
+| `display-control-server` | Unité systemd du contrôleur HTTPS | systemd |
+| `display-control-client` | Exécutable Rust qui pilote Chromium, lanceur et entrée de menu de l'agent | GTK3, Chromium et son paquet de sandbox Debian, outils NSS, polices, session X11 existante et `xrandr` |
 
-Les archives portent `Architecture: all` parce que leur contenu est Python et
-données. Cela ne prouve pas une compatibilité testée sur toutes les machines.
-La première cible de recette est **Debian 13, Linux amd64 natif**, Python 3.13.
+Les archives contenant un exécutable portent `Architecture: amd64`. Le paquet
+qui fournit l'unité systemd porte `Architecture: all`.
+La plateforme de qualification est **Debian 13, Linux amd64 natif**.
 La qualification existante de l'application porte sur le contexte public décrit
 par ses preuves ; la qualification des `.deb` est liée séparément au run exact
 et au manifeste de la recette Debian.
@@ -43,25 +46,26 @@ hors des plateformes qualifiées par cette recette. Aucun QEMU n'est prévu.
 
 ## Assemblage reproductible
 
-Prérequis de construction : Git, Python 3 et `dpkg-deb` prenant en charge
-`--root-owner-group` et XZ. Aucune dépendance applicative n'est exécutée pendant
-l'assemblage. Le répertoire de sortie doit être nouveau.
+La compilation utilise Rust 1.95 ou ultérieur, GCC, CMake, `pkg-config` et le
+paquet Debian `libgtk-3-dev`. L'assemblage utilise Git,
+`jq`, gzip et `dpkg-deb` avec `--root-owner-group` et XZ. Le répertoire de sortie
+doit être nouveau.
 
 ```bash
-python3 packaging/public-debian/build.py /chemin/nouveau-sortie
+bash packaging/public-debian/build.sh /chemin/nouveau-sortie
 cd /chemin/nouveau-sortie
 sha256sum --check SHA256SUMS
-dpkg-deb --info display-control_*_all.deb
-dpkg-deb --contents display-control_*_all.deb
+dpkg-deb --info display-control_*_amd64.deb
+dpkg-deb --contents display-control_*_amd64.deb
 ```
 
-Construire une seconde fois dans un autre répertoire et comparer les trois
-SHA-256 vérifie la reproductibilité de l'assemblage, pour un même commit et la même
-version de `dpkg-deb`/XZ. Le manifeste lie les empreintes des fichiers source, le commit,
-la version et les archives. `SOURCE_DATE_EPOCH` (date du commit), les dates des fichiers et des
-changelogs, les propriétaires root et la compression sont fixés. Une autre
-version du compresseur doit être qualifiée avant d'affirmer une identité binaire
-entre deux environnements.
+Un second répertoire passé à `build.sh` déclenche un deuxième assemblage à
+partir des mêmes exécutables. La comparaison des trois SHA-256 vérifie la
+reproductibilité de l'assemblage pour ce commit et ces versions de `dpkg-deb`
+et XZ. Une comparaison entre deux compilations utilise deux invocations
+indépendantes dans la même image de construction. `SOURCE_DATE_EPOCH`, les dates
+de fichiers et de changelogs, les propriétaires root et la compression sont
+fixés. Le manifeste contient les empreintes de ces exécutables et des archives.
 
 ## Qualification à réaliser hors du Mac
 
@@ -71,8 +75,9 @@ de packaging ni droit de publication n'est activé par ce lot.
 
 Le script `packaging/public-debian/qualify.sh` est prêt pour ce runner public.
 Il refuse un lancement hors GitHub Actions et toute architecture autre qu'amd64.
-Il assemble deux fois, utilise des conteneurs Debian 13 natifs sans port publié,
-puis teste le serveur non privilégié sans réseau et les dépendances du client.
+Il compile les deux exécutables dans un conteneur Debian 13, assemble deux fois,
+puis installe les archives dans des conteneurs Debian 13 natifs. Les smokes du
+serveur non privilégié et du lanceur client tournent sans réseau ni port publié.
 Les images de qualification sont locales au job et supprimées ; rien ne part
 dans un registre. Le manifeste et les empreintes exactes figurent dans les logs.
 Le script est raccordé à l'appel déjà présent dans `scripts/public/qualify.sh`,
@@ -84,8 +89,8 @@ après réception du lot Docker distinct, sans changement du YAML ni permission.
 2. Dans un premier environnement neuf, simuler puis installer les seuls paquets
    commun et serveur avec `apt install ./display-control_…deb
    ./display-control-server_…deb`. Vérifier la résolution signée des dépendances
-   Debian, l'absence de Qt, les versions exactes, l'origine du module importé
-   (`/usr/share/display-control`) et `display-control --version`.
+   Debian, le binaire headless et l'absence de paquets Chromium, l'installation sous
+   `/usr/lib/display-control` et la sortie exacte de `display-control --version`.
 3. Vérifier l'unité avec `systemd-analyze verify`. Dans un banc systemd adapté,
    prouver que l'installation ne l'active ni ne la démarre, puis l'activer
    explicitement sur données synthétiques. Vérifier utilisateur dynamique,
@@ -93,16 +98,18 @@ après réception du lot Docker distinct, sans changement du YAML ni permission.
    protégé par le code local, arrêt/reprise et conservation des données. Relever
    les écoutes : cette version applicative écoute son HTTPS sur toutes les
    interfaces ; `DISPLAY_PUBLIC_HOST` règle l'identité, pas l'adresse d'écoute.
-4. Sur une copie neuve, installer le client et vérifier imports PyQt6/WebEngine,
-   refus du lanceur sous root, utilisateur graphique non privilégié, état privé
-   sous `${XDG_STATE_HOME:-$HOME/.local/state}/display-control`, X11, écran
-   d'appairage et fermeture. Aucun `--no-sandbox` n'est ajouté par le paquet.
-   Un test de simple import Qt ne vaut pas recette réelle du kiosque.
+4. Sur une copie neuve, installer le client et vérifier le lien GTK3, les
+   exécutables Chromium et NSS, la présence du programme de sandbox, le refus
+   du lanceur sous root, le choix du rôle client, les réglages XDG et le
+   masque de création `077`. La recette locale sous Xvfb vérifie le démarrage
+   de Chromium avec sa sandbox active, l'état privé de l'utilisateur sous
+   `${XDG_STATE_HOME:-$HOME/.local/state}/display-control`, l'écran d'appairage
+   et la fermeture.
 5. Vérifier désinstallation/réinstallation et mise à niveau sur données
    synthétiques. La base et les réglages créés par l'opérateur doivent rester
    conservés. Une purge de données est une action explicite séparée.
 
-La suite Python et les contrôles frontend habituels du projet restent requis
+La suite Rust et les contrôles frontend habituels du projet restent requis
 sur la tête exacte de toute PR introduisant ce packaging. Ne pas transférer leur
 vert depuis le commit source vers un nouveau candidat. Les essais ci-dessus
 sont des contrôles supplémentaires du paquet et des deux rôles.

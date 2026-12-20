@@ -4,7 +4,7 @@ Contrôleur web et agent Linux pour des écrans d’affichage dynamique.
 
 **[Télécharger v0.8.3-beta1](https://github.com/TWTCloud/Display-Control/releases/tag/v0.8.3-beta1)** · **[Installer avec Docker](docs/installation.fr.md)** · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/display-control)
 
-## Installation Docker
+## Installation Docker de la bêta publiée
 
 La bêta publique est disponible pour **Linux x86-64 (`linux/amd64`)** :
 
@@ -39,26 +39,37 @@ Display Control est sous [GNU AGPLv3](LICENSE). Voir les [notices et licences ti
 
 ## Développer
 
-Ce dépôt est la ligne de développement de Display Control : contrôleur et agent
-Python, fichiers web embarqués, tests et recettes Docker et Debian. Son historique
-Git commence à la bêta publique `0.8.3-beta.1`. Les exemples Compose utilisent le
-digest de la dernière image publiée, pas le code de `main`.
+La branche `main` contient le contrôleur Rust et l’agent Linux qui pilote Chromium.
+Le lecteur web reste en JavaScript dans `display_control/reader` et ses fichiers
+sont embarqués avec les autres ressources web. L’historique Git commence à la
+bêta publique `0.8.3-beta.1`. Les exemples Compose sélectionnent par défaut le
+digest de cette bêta.
 
 Voir le [guide public](docs/installation.fr.md), la [mise à jour de l’image et des dépendances](docs/mise-a-jour-image.md), l’exemple [.env.example](.env.example)
 et le [contrat lecteur](contracts/reader-v2-tables.md).
 Ne pas enregistrer les fichiers `.env`, les données ni les identifiants réels.
 Avant de proposer un changement, lire [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Dans un environnement Python 3.13 jetable :
+La CI publique utilise des runners GitHub hébergés `ubuntu-24.04` et Rust 1.95.
+Elle exécute ces vérifications sur le commit qualifié.
 
 ```bash
-python -m pip install --require-hashes -r requirements.lock
-python -W default -m unittest discover -s tests -v
+cd rust
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo deny --locked check licenses
+cd ..
 node --test tests/reader_frontend_checks.mjs
 ```
 
-Chaque PR passe par le workflow `Public source qualification`, sur un runner Linux
-x86-64 : tests Python et frontend, essai du contrôleur avec l’image publiée puis avec
-l’image construite depuis le commit, tests du relais dans cette image, assemblage et
-installation des paquets Debian. Le rendu graphique de l’agent, un écran physique et
-les scans d’image restent des vérifications séparées.
+Le workflow `Public source qualification` lance `scripts/public/qualify.sh`.
+Il construit l’image Debian 13 depuis les sources Rust, vérifie le démarrage HTTPS,
+exécute les scénarios boîte noire et Keycloak, puis assemble et teste les paquets
+Debian 13 amd64. La qualification vérifie aussi l’ouverture et la restauration
+d’une base créée par la bêta Python. Les mesures graphiques du kiosque sous Xvfb
+sont consignées dans les PR concernées. [Script de qualification](scripts/public/qualify.sh) · [Plan du portage](docs/specs/portage-rust.md)
+
+Pour démarrer avec une image Rust locale, suivre le [guide d’exploitation](docs/exploitation.md#utiliser-les-artefacts-rust).
+L’assemblage et l’installation des archives `.deb` sont décrits dans la [recette Debian](packaging/public-debian/README.md).
+Le lot de bascule documente les [canaux test et stable](docs/update-channels.md) en français et en anglais.

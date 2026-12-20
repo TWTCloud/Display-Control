@@ -14,6 +14,7 @@ use crate::remote::agent_link::{
 };
 use crate::remote::connector::websocket_url;
 use crate::remote::protocol::{CODE_ALPHABET, CODE_LENGTH, PENDING_SECONDS};
+use crate::updates::{ScopedUpdatePreference, UPDATE_PREFERENCE_CAPABILITY};
 
 use super::remote_journal::{CommandTarget, JournalError, RemoteJournal};
 use super::state::{
@@ -141,6 +142,8 @@ impl AgentBackend for RemoteAgentBackend {
         record.status.revision = 0;
         record.status.server_online = true;
         record.remote = true;
+        record.update_preference = None;
+        record.update_preference_verified_at = None;
         record.screen_token = Some(screen_token.to_owned());
         record.success_url = Some(success_url.to_owned());
         self.state
@@ -241,6 +244,65 @@ impl AgentBackend for RemoteAgentBackend {
             None => Ok(RemoteStateResult::Applied),
             Some(error) => Ok(RemoteStateResult::Failed(error)),
         }
+    }
+
+    fn apply_update_preferences(
+        &self,
+        updates: &[(&BoundOutput, ScopedUpdatePreference)],
+        authenticated_welcome: bool,
+    ) -> Result<(), BackendError> {
+        let mut inner = self.state()?;
+        let mut displays = inner.displays.clone();
+        let mut changed = false;
+        if authenticated_welcome {
+            for record in displays.values_mut().filter(|record| record.remote) {
+                changed |= record.update_preference_verified_at.take().is_some();
+            }
+        }
+        for (binding, preference) in updates {
+            if !binding.capabilities.contains(UPDATE_PREFERENCE_CAPABILITY) {
+                return Err(BackendError);
+            }
+            if let Some(record) = displays.get_mut(&binding.output).filter(|record| {
+                record.status.paired && record.remote && record.screen_token.is_some()
+            }) {
+                changed |= record
+                    .apply_update_preference(*preference, authenticated_welcome)
+                    .map_err(|_| BackendError)?;
+            }
+        }
+        if changed {
+            self.state.replace_displays(&mut inner, displays)
+        } else {
+            self.state.refresh_update_channel(&mut inner)
+        }
+        .map_err(|_| BackendError)
+    }
+
+    fn refresh_update_channel(&self) -> Result<(), BackendError> {
+        let mut inner = self.state()?;
+        for record in inner.displays.values_mut().filter(|record| record.remote) {
+            if record.update_preference_is_fresh() {
+                record.update_preference_verified_at = Some(Instant::now());
+            }
+        }
+        self.state
+            .refresh_update_channel(&mut inner)
+            .map_err(|_| BackendError)
+    }
+
+    fn invalidate_update_channel(&self) -> Result<(), BackendError> {
+        let mut inner = self.state()?;
+        let mut changed = false;
+        for record in inner.displays.values_mut().filter(|record| record.remote) {
+            changed |= record.update_preference_verified_at.take().is_some();
+        }
+        if changed {
+            self.state
+                .refresh_update_channel(&mut inner)
+                .map_err(|_| BackendError)?;
+        }
+        Ok(())
     }
 
     fn clear_pending_commands(&self) {
@@ -427,6 +489,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use crate::remote::agent_link::RemoteCommandAction;
+    use crate::storage::displays::UpdateChannel;
 
     use super::super::state::{AgentAddresses, DisplayEffects, EffectError};
 
@@ -497,7 +560,11 @@ mod tests {
             output: OUTPUT.into(),
             surface_id: "5ac009fd-8a50-41e6-9df5-c15775a8fc49".into(),
             generation: 1,
-            capabilities: BTreeSet::from(["content.navigate".into(), "content.reload".into()]),
+            capabilities: BTreeSet::from([
+                "content.navigate".into(),
+                "content.reload".into(),
+                UPDATE_PREFERENCE_CAPABILITY.into(),
+            ]),
         };
         let request = RemoteCommand {
             identity: CommandIdentity {
@@ -543,9 +610,66 @@ mod tests {
             ["pairing", "navigate", "navigate"]
         );
 
+        let epoch = uuid::Uuid::new_v4();
+        let preference = ScopedUpdatePreference {
+            epoch,
+            channel: UpdateChannel::Test,
+            revision: 1,
+        };
+        backend
+            .apply_update_preferences(&[(&binding, preference)], true)
+            .unwrap();
+        backend
+            .apply_update_preferences(
+                &[(
+                    &binding,
+                    ScopedUpdatePreference {
+                        epoch,
+                        channel: UpdateChannel::Stable,
+                        revision: 0,
+                    },
+                )],
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            state.inner().unwrap().displays[OUTPUT].update_preference,
+            Some(preference)
+        );
+        assert_eq!(state.statuses().unwrap()[OUTPUT].revision, 1);
+        assert_eq!(
+            *effects.0.lock().unwrap(),
+            ["pairing", "navigate", "navigate"]
+        );
+
+        let restored = ScopedUpdatePreference {
+            epoch: uuid::Uuid::new_v4(),
+            channel: UpdateChannel::Stable,
+            revision: 0,
+        };
+        assert!(
+            backend
+                .apply_update_preferences(&[(&binding, restored)], false)
+                .is_err()
+        );
+        backend
+            .apply_update_preferences(&[(&binding, restored)], true)
+            .unwrap();
+        assert_eq!(
+            state.inner().unwrap().displays[OUTPUT].update_preference,
+            Some(restored)
+        );
+        assert!(state.inner().unwrap().displays[OUTPUT].update_preference_is_fresh());
+        backend.invalidate_update_channel().unwrap();
+        assert!(!state.inner().unwrap().displays[OUTPUT].update_preference_is_fresh());
+
         backend.revoke(OUTPUT).unwrap();
         assert!(backend.snapshot().screen_tokens.is_empty());
         assert!(!state.statuses().unwrap()[OUTPUT].paired);
+        assert_eq!(
+            state.inner().unwrap().displays[OUTPUT].update_preference,
+            None
+        );
         assert_eq!(effects.0.lock().unwrap().last(), Some(&"pairing"));
     }
 }

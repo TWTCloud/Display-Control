@@ -39,6 +39,7 @@ mod remote_socket;
 mod runtime;
 mod session;
 mod setup;
+mod update_preference;
 
 pub use runtime::serve_from_environment;
 #[cfg(all(target_os = "linux", feature = "kiosk"))]
@@ -132,6 +133,7 @@ fn routes(app: Arc<App>) -> Router {
         .merge(reader_claim::router())
         .merge(relay_admin::router())
         .merge(remote_admin::router())
+        .merge(update_preference::router())
         .route(
             "/v1/health",
             get(|| async { Json(json!({"ok": true, "api_version": 1})) }),

@@ -1,12 +1,31 @@
-#!/usr/bin/python3
-"""Start the kiosk in the existing user's graphical session, never as root."""
-import os
-from pathlib import Path
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+set -eu
 
-if os.geteuid() == 0:
-    raise SystemExit("Launch display-control-client as the graphical session user, not root")
-os.umask(0o077)
-os.environ["DISPLAY_ROLE"] = "client"
-state = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
-os.environ.setdefault("DISPLAY_DATA_DIR", str(state / "display-control"))
-os.execv("/usr/bin/display-control", ["display-control"])
+uid="$(/usr/bin/id -u)"
+if [ "$uid" -eq 0 ]; then
+  printf '%s\n' 'Launch display-control-client as the graphical session user, not root' >&2
+  exit 1
+fi
+
+umask 077
+export DISPLAY_ROLE=client
+if [ "${DISPLAY_DATA_DIR+x}" != x ]; then
+  if [ "${XDG_STATE_HOME+x}" = x ]; then
+    if [ -n "$XDG_STATE_HOME" ]; then
+      DISPLAY_DATA_DIR="${XDG_STATE_HOME%/}/display-control"
+    else
+      DISPLAY_DATA_DIR=display-control
+    fi
+  else
+    if [ "${HOME+x}" = x ]; then
+      state_home="$HOME"
+    else
+      passwd_entry="$(/usr/bin/getent passwd "$uid")"
+      state_home="$(printf '%s\n' "$passwd_entry" | /usr/bin/cut -d : -f 6)"
+    fi
+    DISPLAY_DATA_DIR="${state_home%/}/.local/state/display-control"
+  fi
+  export DISPLAY_DATA_DIR
+fi
+exec /usr/bin/display-control

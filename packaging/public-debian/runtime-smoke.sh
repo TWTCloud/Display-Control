@@ -1,82 +1,153 @@
 #!/usr/bin/env bash
-# Run only inside the disposable native Debian qualification image.
-set -euo pipefail
-[[ "$(uname -m)" == x86_64 ]]
-role="${1:?server or client}"
+# SPDX-License-Identifier: AGPL-3.0-only
+set -Eeuo pipefail
+
+role="${1:?server, client or client-launcher}"
 version="${2:?application version}"
-dpkg --verify display-control display-control-server
-[[ "$(display-control --version)" == "$version" ]]
-python3 - "$version" <<'PY'
-import sys
-sys.path.insert(0, '/usr/share/display-control')
-import display_control
-assert display_control.__file__.startswith('/usr/share/display-control/')
-assert display_control.__version__ == sys.argv[1]
-PY
+trap 'printf "Debian smoke %s failed at line %s (status %s)\n" "$role" "$LINENO" "$?" >&2' ERR
+[[ "$(uname -m)" == x86_64 ]]
+scratch="$(mktemp -d /tmp/display-control-qualification.XXXXXXXX)"
+pid=''
+stop_server() {
+  if [[ -n "$pid" ]]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=''
+  fi
+}
+cleanup() {
+  stop_server
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+
+version_stdout() {
+  "$@" > "$scratch/version"
+  printf '%s\n' "$version" > "$scratch/expected-version"
+  if ! cmp -s "$scratch/version" "$scratch/expected-version"; then
+    printf 'Packaged version output differs from %s\n' "$version" >&2
+    return 1
+  fi
+}
+native_elf() {
+  local binary="$1" description
+  description="$(file -Lb -- "$binary")"
+  if [[ "$description" != "ELF 64-bit"*x86-64* ]]; then
+    printf 'Unexpected executable %s: %s\n' "$binary" "$description" >&2
+    return 1
+  fi
+  dependencies="$(ldd "$binary")"
+  [[ "$dependencies" != *"not found"* ]]
+}
+
+verify_packages() {
+  local report
+  if report="$(dpkg --verify "$@")" && [[ -z "$report" ]]; then
+    return 0
+  fi
+  printf '%s\n' "$report" >&2
+  return 1
+}
+
+verify_packages display-control display-control-server
+[[ "$(command -v display-control)" == /usr/bin/display-control ]]
+native_elf /usr/lib/display-control/display-control
+[[ "$dependencies" != *libgtk* && "$dependencies" != *libwebkit* ]]
+version_stdout env DISPLAY_ROLE=server display-control --version
+[[ ! -e /usr/share/display-control/display_control ]]
+
 if [[ "$role" == client ]]; then
   [[ "$EUID" == 0 ]]
-  dpkg --verify display-control-client
-  python3 - <<'PY'
-from PyQt6.QtWebEngineCore import QWebEnginePage
-from PyQt6.QtWebEngineWidgets import QWebEngineView
-from PyQt6.QtWidgets import QApplication
-PY
-  if display-control-client > /tmp/client-refusal.txt 2>&1; then
-    echo 'Client unexpectedly accepted root' >&2
+  verify_packages display-control-client
+  native_elf /usr/lib/display-control/display-control-kiosk
+  [[ "$dependencies" == *libgtk-3.so* && "$dependencies" != *libwebkit* ]]
+  [[ -x /usr/bin/chromium && -x /usr/bin/certutil ]]
+  [[ -x /usr/lib/chromium/chrome-sandbox ]]
+  version_stdout env DISPLAY_ROLE=client display-control --version
+  if display-control-client > "$scratch/root-refusal" 2>&1; then
+    printf '%s\n' 'Client unexpectedly accepted root' >&2
     exit 1
   fi
-  grep -F 'not root' /tmp/client-refusal.txt
-  echo 'Client archive/dependencies/import/root-refusal checked; graphical runtime not claimed.'
+  grep -Fx 'Launch display-control-client as the graphical session user, not root' "$scratch/root-refusal"
+  echo 'Native client archive, linked dependencies, Chromium package and root refusal checked.'
   exit 0
 fi
+
+if [[ "$role" == client-launcher ]]; then
+  [[ "$EUID" != 0 ]]
+  umask 022
+  trace_launcher() {
+    local status=0
+    timeout --kill-after=2s 10s env "$@" DISPLAY= WAYLAND_DISPLAY= GDK_BACKEND=x11 \
+      DISPLAY_ROLE=server /bin/sh -x /usr/bin/display-control-client \
+      > "$scratch/launcher-trace" 2>&1 || status="$?"
+    [[ "$status" == 1 ]]
+    grep -Fqx 'Impossible d’initialiser GTK pour le kiosque.' "$scratch/launcher-trace"
+    grep -Fqx '+ umask 077' "$scratch/launcher-trace"
+    grep -Fqx '+ export DISPLAY_ROLE=client' "$scratch/launcher-trace"
+    grep -Fqx '+ exec /usr/bin/display-control' "$scratch/launcher-trace"
+  }
+  trace_launcher -u DISPLAY_DATA_DIR XDG_STATE_HOME="$scratch/xdg"
+  grep -Fqx "+ DISPLAY_DATA_DIR=$scratch/xdg/display-control" "$scratch/launcher-trace"
+
+  state_home="${HOME-}"
+  if [[ "${HOME+x}" != x ]]; then
+    state_home="$(getent passwd "$(id -u)" | cut -d : -f 6)"
+  fi
+  trace_launcher -u DISPLAY_DATA_DIR -u XDG_STATE_HOME
+  grep -Fqx "+ DISPLAY_DATA_DIR=${state_home%/}/.local/state/display-control" "$scratch/launcher-trace"
+
+  trace_launcher DISPLAY_DATA_DIR="$scratch/explicit" XDG_STATE_HOME="$scratch/xdg"
+  ! grep -Fq '+ DISPLAY_DATA_DIR=' "$scratch/launcher-trace"
+  echo 'Non-root launcher role, XDG defaults, explicit data directory and private umask checked.'
+  exit 0
+fi
+
 [[ "$role" == server ]]
 [[ "$EUID" != 0 ]]
 [[ ! -e /etc/systemd/system/multi-user.target.wants/display-control-server.service ]]
-state="$(mktemp -d /tmp/display-control-state.XXXXXXXX)"
-chmod 0700 "$state"
-pid=''
-cleanup() {
-  if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
-}
-trap cleanup EXIT
-start() {
-  env DISPLAY_ROLE=server DISPLAY_DATA_DIR="$state" \
+state="$scratch/state"
+mkdir -m 0700 "$state"
+endpoint=https://127.0.0.1:8780/v1/health
+
+start_server() {
+  env DISPLAY_ROLE=server DISPLAY_DATA_DIR="$state" DISPLAY_SERVER_PORT=8780 \
     DISPLAY_PUBLIC_HOST=127.0.0.1 DISPLAY_SIGNUP_ENABLED=false DISPLAY_MQTT_ENABLED=false \
-    display-control > /tmp/display-control-synthetic.log 2>&1 &
+    display-control > "$scratch/controller.log" 2>&1 &
   pid="$!"
-  python3 - "$state" <<'PY'
-import json, pathlib, ssl, sys, time, urllib.request
-state = pathlib.Path(sys.argv[1])
-for _ in range(100):
-    try:
-        context = ssl.create_default_context(cafile=str(state / 'server.pem'))
-        with urllib.request.urlopen('https://127.0.0.1:8780/v1/health', context=context, timeout=1) as r:
-            assert r.status == 200
-            json.loads(r.read())
-        break
-    except (OSError, ValueError):
-        time.sleep(0.1)
-else:
-    raise SystemExit('Packaged server did not become healthy with verified TLS')
-try:
-    urllib.request.urlopen('https://127.0.0.1:8780/v1/health', timeout=2)
-except urllib.error.URLError:
-    pass
-else:
-    raise SystemExit('Unexpected trust in the synthetic self-signed certificate')
-assert (state / 'setup.code').is_file()
-assert ((state / 'setup.code').stat().st_mode & 0o777) == 0o600
-assert (state / 'controller.sqlite3').is_file()
-assert (state.stat().st_mode & 0o777) == 0o700
-PY
+  local healthy=false status=0
+  for _ in {1..100}; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      printf '%s\n' 'Packaged server exited before becoming healthy' >&2
+      return 1
+    fi
+    if [[ -s "$state/server.pem" ]] &&
+      curl --noproxy '*' -fsS --max-time 1 --cacert "$state/server.pem" \
+        --output "$scratch/health.json" "$endpoint" 2>/dev/null; then
+      healthy=true
+      break
+    fi
+    sleep 0.1
+  done
+  if [[ "$healthy" != true ]]; then
+    printf '%s\n' 'Packaged server did not become healthy with verified TLS' >&2
+    return 1
+  fi
+  jq -e '.ok == true and .api_version == 1' "$scratch/health.json" > /dev/null
+  curl --noproxy '*' -fsS --max-time 2 "$endpoint" > /dev/null 2>&1 || status="$?"
+  if [[ "$status" != 60 ]]; then
+    printf 'Expected the default trust store to reject the synthetic certificate, curl returned %s\n' "$status" >&2
+    return 1
+  fi
+  [[ -s "$state/setup.code" && "$(stat -c '%a' "$state/setup.code")" == 600 ]]
+  [[ -f "$state/controller.sqlite3" && "$(stat -c '%a' "$state")" == 700 ]]
 }
-start
+
+start_server
 certificate_before="$(sha256sum "$state/server.pem")"
-cleanup
-pid=''
-start
+stop_server
+start_server
 [[ "$(sha256sum "$state/server.pem")" == "$certificate_before" ]]
-cleanup
-pid=''
+stop_server
 dpkg-query -W -f='${Package} ${Version} ${Architecture} ${Status}\n' display-control display-control-server
 echo 'Packaged server non-root HTTPS health and restart preserve TLS identity and the state directory.'

@@ -18,6 +18,7 @@ use crate::remote::connector::{
     ConnectError, HANDSHAKE_TIMEOUT, RemoteConnector, RemoteSocket, websocket_url,
 };
 use crate::remote::protocol as v1;
+use crate::updates::{ScopedUpdatePreference, UPDATE_PREFERENCE_CAPABILITY};
 
 mod socket;
 
@@ -32,6 +33,7 @@ pub const DISPLAY_CAPABILITIES: &[&str] = &[
     "content.reload",
     "display.power.on",
     "display.power.off",
+    UPDATE_PREFERENCE_CAPABILITY,
 ];
 
 pub struct AgentLinkConfig {
@@ -183,6 +185,16 @@ pub trait AgentBackend: Send + Sync + 'static {
         binding: &BoundOutput,
         update: &RemoteStateUpdate,
     ) -> Result<RemoteStateResult, BackendError>;
+
+    /// Save a batch of preferences for authenticated, negotiated surfaces.
+    fn apply_update_preferences(
+        &self,
+        updates: &[(&BoundOutput, ScopedUpdatePreference)],
+        authenticated_welcome: bool,
+    ) -> Result<(), BackendError>;
+
+    fn refresh_update_channel(&self) -> Result<(), BackendError>;
+    fn invalidate_update_channel(&self) -> Result<(), BackendError>;
 
     /// Drop socket-local grants while preserving the durable command journal.
     fn clear_pending_commands(&self);
@@ -472,6 +484,7 @@ impl AgentLink {
             .await;
         drop(handler);
         drop(pending);
+        let invalidated = backend.invalidate_update_channel();
         let reason = if matches!(result, Err(LinkError::Protocol)) {
             CloseReason::Protocol
         } else {
@@ -483,6 +496,7 @@ impl AgentLink {
                 (stopping(stop) && result.is_ok()).then_some(release),
             )
             .await;
+        invalidated?;
         let Outcome {
             useful,
             downgrade_at,
@@ -810,6 +824,32 @@ fn timestamp(message: &Value, name: &str) -> Option<f64> {
         .filter(|timestamp| (0.0..=v2::MAX_SAFE_INTEGER as f64).contains(timestamp))
 }
 
+fn message_preference(message: &Value) -> Result<Option<ScopedUpdatePreference>, LinkError> {
+    let fields = message.as_object().ok_or(LinkError::Protocol)?;
+    Ok(v2::update_preference(fields)?)
+}
+
+fn state_binding<'a>(
+    bindings: &'a BTreeMap<String, BoundOutput>,
+    message: &Value,
+) -> Result<Option<&'a BoundOutput>, LinkError> {
+    let output = text(message, "output")?;
+    let generation = integer(message, "generation")?;
+    let Some(binding) = bindings
+        .get(output)
+        .filter(|binding| binding.generation == generation)
+    else {
+        return Ok(None);
+    };
+    if binding.capabilities.contains(UPDATE_PREFERENCE_CAPABILITY)
+        && message.get("update_preference").is_some()
+        && text(message, "surface_id")? != binding.surface_id
+    {
+        return Ok(None);
+    }
+    Ok(Some(binding))
+}
+
 struct CurrentSession<'a> {
     backend: &'a dyn AgentBackend,
     origin: &'a str,
@@ -838,6 +878,13 @@ impl CurrentSession<'_> {
             }
             "heartbeat_ack" => {
                 self.update_anchor(&message, seen)?;
+                if self
+                    .bindings
+                    .values()
+                    .any(|binding| binding.capabilities.contains(UPDATE_PREFERENCE_CAPABILITY))
+                {
+                    self.backend.refresh_update_channel()?;
+                }
                 check_health(self.backend)?;
                 return Ok(Step::HeartbeatAck);
             }
@@ -859,11 +906,16 @@ impl CurrentSession<'_> {
                 return Ok(Step::Restart);
             }
             "snapshot" => {
-                for state in records(&message, "surfaces")? {
+                let states = records(&message, "surfaces")?;
+                self.apply_update_preferences(states)?;
+                for state in states {
                     self.apply_state(outbox, state)?;
                 }
             }
-            "state" => self.apply_state(outbox, &message)?,
+            "state" => {
+                self.apply_update_preferences(std::slice::from_ref(&message))?;
+                self.apply_state(outbox, &message)?;
+            }
             "command" => self.record_command(outbox, &message)?,
             "execute_grant" => self.execute_grant(outbox, &message)?,
             "error" => {
@@ -889,6 +941,7 @@ impl CurrentSession<'_> {
             .set_admin_origin(Some(admin_origin(text(message, "admin_origin")?)?))?;
         let tokens = self.backend.snapshot().screen_tokens;
         let mut bindings = BTreeMap::new();
+        let mut preferences = Vec::new();
         for surface in records(message, "surfaces")? {
             let output = text(surface, "output")?;
             if !tokens.contains_key(output) || !self.advertised.contains(output) {
@@ -902,16 +955,31 @@ impl CurrentSession<'_> {
                 }
                 capabilities.insert(name.to_owned());
             }
+            let surface_id = text(surface, "surface_id")?;
+            let generation = integer(surface, "generation")?;
+            if let Some(preference) = message_preference(surface)? {
+                if self.bindings.get(output).is_some_and(|previous| {
+                    previous.surface_id != surface_id || previous.generation > generation
+                }) {
+                    return Err(LinkError::Protocol);
+                }
+                preferences.push((output, preference));
+            }
             bindings.insert(
                 output.to_owned(),
                 BoundOutput {
                     output: output.to_owned(),
-                    surface_id: text(surface, "surface_id")?.to_owned(),
-                    generation: integer(surface, "generation")?,
+                    surface_id: surface_id.to_owned(),
+                    generation,
                     capabilities,
                 },
             );
         }
+        let updates: Vec<_> = preferences
+            .into_iter()
+            .filter_map(|(output, preference)| bindings.get(output).map(|row| (row, preference)))
+            .collect();
+        self.backend.apply_update_preferences(&updates, true)?;
         self.bindings = bindings;
         self.synced.clear();
         self.backend.clear_pending_commands();
@@ -963,14 +1031,10 @@ impl CurrentSession<'_> {
 
     fn apply_state(&mut self, outbox: &Outbound, message: &Value) -> Result<(), LinkError> {
         let output = text(message, "output")?;
-        let generation = integer(message, "generation")?;
-        let Some(binding) = self
-            .bindings
-            .get(output)
-            .filter(|binding| binding.generation == generation)
-        else {
+        let Some(binding) = state_binding(&self.bindings, message)? else {
             return Ok(());
         };
+        let generation = binding.generation;
         self.synced.remove(output);
         let content = message.get("content").ok_or(LinkError::Protocol)?;
         let update = RemoteStateUpdate {
@@ -1008,6 +1072,22 @@ impl CurrentSession<'_> {
         outbox.send(v2::encode("state_ack", fields)?)?;
         if error.is_none() {
             self.synced.insert(output.to_owned());
+        }
+        Ok(())
+    }
+
+    fn apply_update_preferences(&self, states: &[Value]) -> Result<(), LinkError> {
+        let mut updates = Vec::new();
+        for state in states {
+            if let Some(binding) = state_binding(&self.bindings, state)?
+                && binding.capabilities.contains(UPDATE_PREFERENCE_CAPABILITY)
+                && let Some(preference) = message_preference(state)?
+            {
+                updates.push((binding, preference));
+            }
+        }
+        if !updates.is_empty() {
+            self.backend.apply_update_preferences(&updates, false)?;
         }
         Ok(())
     }
@@ -1163,6 +1243,7 @@ fn command_fields(identity: &v2::CommandIdentity) -> Result<v2::Fields, LinkErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::displays::UpdateChannel;
 
     const OUTPUT: &str = "HDMI-1";
     const SURFACE: &str = "a39fa495-7eca-413e-9329-a04a84be60f8";
@@ -1172,6 +1253,7 @@ mod tests {
     struct FakeBackend {
         recorded: Mutex<BTreeSet<String>>,
         executed: Mutex<Vec<String>>,
+        preferences: Mutex<Vec<ScopedUpdatePreference>>,
     }
 
     impl AgentBackend for FakeBackend {
@@ -1238,6 +1320,26 @@ mod tests {
             })
         }
 
+        fn apply_update_preferences(
+            &self,
+            updates: &[(&BoundOutput, ScopedUpdatePreference)],
+            _: bool,
+        ) -> Result<(), BackendError> {
+            self.preferences
+                .lock()
+                .unwrap()
+                .extend(updates.iter().map(|(_, preference)| *preference));
+            Ok(())
+        }
+
+        fn refresh_update_channel(&self) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn invalidate_update_channel(&self) -> Result<(), BackendError> {
+            Ok(())
+        }
+
         fn clear_pending_commands(&self) {
             self.recorded.lock().unwrap().clear();
         }
@@ -1276,6 +1378,116 @@ mod tests {
 
     fn frame(kind: &str, payload: Value) -> String {
         v2::encode(kind, fields(payload).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn update_preferences_require_a_negotiated_current_surface_even_at_equal_content_revision() {
+        let backend = FakeBackend::default();
+        let (_stop_signal, stop) = watch::channel(false);
+        let mut token_refused = false;
+        let mut session = CurrentSession {
+            backend: &backend,
+            origin: "https://controller.example.test",
+            provider: None,
+            stop,
+            token_refused: &mut token_refused,
+            relay: None,
+            advertised: BTreeSet::from([OUTPUT.into()]),
+            bindings: BTreeMap::new(),
+            synced: BTreeSet::new(),
+            server_anchor: None,
+        };
+        let (outbound, mut frames) = socket::test_outbound();
+        let now = Instant::now();
+        let epoch = Uuid::new_v4();
+        let welcome = |surface| {
+            frame(
+                "welcome",
+                json!({
+                    "protocol_minor": 0,
+                    "server_time": 1000,
+                    "heartbeat_seconds": 20,
+                    "silence_seconds": 45,
+                    "admin_origin": "https://controller.example.test",
+                    "surfaces": [surface],
+                }),
+            )
+        };
+        let mut surface = json!({
+            "output": OUTPUT,
+            "generation": 3,
+            "surface_id": SURFACE,
+            "capabilities": ["content.navigate"],
+        });
+        session
+            .handle(&welcome(surface.clone()), now, &outbound)
+            .unwrap();
+        let state = |surface_id, generation| {
+            json!({
+                "output": OUTPUT,
+                "generation": generation,
+                "surface_id": surface_id,
+                "revision": 0,
+                "content": null,
+                "update_preference": {"epoch":epoch,"channel":"test","revision":1},
+            })
+        };
+        session
+            .handle(&frame("state", state(SURFACE, 3)), now, &outbound)
+            .unwrap();
+        assert!(backend.preferences.lock().unwrap().is_empty());
+        assert!(frames.try_recv().is_ok());
+
+        surface["capabilities"] = json!(["content.navigate", UPDATE_PREFERENCE_CAPABILITY]);
+        surface["update_preference"] = json!({"epoch":epoch,"channel":"stable","revision":0});
+        session.handle(&welcome(surface), now, &outbound).unwrap();
+        session
+            .handle(&frame("state", state(SURFACE, 2)), now, &outbound)
+            .unwrap();
+        session
+            .handle(
+                &frame("state", state("8454f7bd-6a45-4f4f-b37a-7fd0975d3d4d", 3)),
+                now,
+                &outbound,
+            )
+            .unwrap();
+        assert!(frames.try_recv().is_err());
+        assert_eq!(
+            *backend.preferences.lock().unwrap(),
+            [ScopedUpdatePreference {
+                epoch,
+                channel: UpdateChannel::Stable,
+                revision: 0
+            }],
+        );
+
+        session
+            .handle(
+                &frame("snapshot", json!({"surfaces":[state(SURFACE,3)]})),
+                now,
+                &outbound,
+            )
+            .unwrap();
+        assert_eq!(
+            *backend.preferences.lock().unwrap(),
+            [
+                ScopedUpdatePreference {
+                    epoch,
+                    channel: UpdateChannel::Stable,
+                    revision: 0
+                },
+                ScopedUpdatePreference {
+                    epoch,
+                    channel: UpdateChannel::Test,
+                    revision: 1
+                },
+            ],
+        );
+        assert!(matches!(
+            v2::decode_client(&frames.try_recv().unwrap()).unwrap(),
+            v2::ClientMessage::StateAck(ack)
+                if ack.status == v2::AckStatus::Applied && ack.revision == 0
+        ));
     }
 
     #[test]

@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Without argument: the published image pinned in compose/controller.yaml.
-# With an image name: the image just built from this commit, never pulled.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Exercise the local image built from this checkout.
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
 [[ "$(uname -m)" == x86_64 ]]
+[[ $# == 1 || $# == 2 ]]
 project="display-release-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
-candidate="${1:-}"
+candidate="$1"
+tested_image_id="${2:-$(docker image inspect "$candidate" --format '{{.Id}}')}"
+[[ "$tested_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+[[ "$(docker image inspect "$candidate" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
 receipt_dir="$(mktemp -d "${RUNNER_TEMP:?}/display-controller.XXXXXX")"
 dc=(docker compose --env-file /dev/null --project-name "$project"
     -f compose/controller.yaml -f "$receipt_dir/qualification.yaml")
@@ -14,27 +18,42 @@ cleanup() {
   rm -rf -- "$receipt_dir"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 {
   printf 'services:\n  display-control:\n    ports: !override\n      - "127.0.0.1::8780"\n'
-  if [[ -n "$candidate" ]]; then
-    printf '    image: %s\n    pull_policy: never\n' "$candidate"
-  fi
+  printf '    image: "%s"\n    pull_policy: never\n' "$candidate"
 } > "$receipt_dir/qualification.yaml"
 "${dc[@]}" config --quiet
-if [[ -z "$candidate" ]]; then "${dc[@]}" pull; fi
-"${dc[@]}" up -d
+"${dc[@]}" up -d --pull never
 cid="$("${dc[@]}" ps -q display-control)"
 test -n "$cid"
 endpoint="$("${dc[@]}" port display-control 8780)"
 [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-image="${candidate:-ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917}"
-[[ "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
-[[ "$(docker inspect "$cid" --format '{{.Image}}')" == "$(docker image inspect "$image" --format '{{.Id}}')" ]]
-if [[ -z "$candidate" ]]; then
-  [[ "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" == 3481a9e7540c719580bd4fde0f2e7684e5911e64 ]]
-  [[ "$(docker exec "$cid" cat /app/display_control/build_version.txt)" == 0.8.3-beta.1 ]]
-fi
+[[ "$(docker inspect "$cid" --format '{{.Image}}')" == "$tested_image_id" ]]
 [[ "$(docker exec "$cid" id -u)" == 1000 ]]
+docker exec "$cid" /bin/sh -eu -c '
+  executable=$(command -v display-control)
+  test -x "$executable"
+  test "$(od -An -N4 -tx1 "$executable" | tr -d "[:space:]")" = 7f454c46
+  # Verify installed browser dependencies for the graphical role during
+  # headless HTTPS qualification of the shared image.
+  test -x /usr/bin/chromium
+  test -x /usr/bin/certutil
+  test -x /usr/lib/chromium/chrome-sandbox
+  if command -v python >/dev/null || command -v python3 >/dev/null; then
+    printf "%s\n" "Python was found in the candidate image" >&2
+    exit 1
+  fi
+  if test -d /app; then
+    test -z "$(find /app -type f \( -name "*.py" -o -name "*.pyc" \) -print -quit)"
+  fi
+'
+packages="$(docker exec "$cid" dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n')"
+if grep -Eq '^installed (python|libpython)[0-9.]*([:-]|$)' <<< "$packages"; then
+  printf '%s\n' 'A Python package was found in the candidate image' >&2
+  exit 1
+fi
 # Read only the public certificate through the local Docker channel. Never export
 # the private key or setup code; no real account is created by this smoke.
 for attempt in {1..30}; do
@@ -47,21 +66,25 @@ for attempt in {1..30}; do
   fi
   sleep 1
 done
-python3 - "$receipt_dir/server.pem" "$endpoint" <<'PY'
-import ssl, sys, time, urllib.request
-context = ssl.create_default_context(cafile=sys.argv[1])
-for attempt in range(30):
-    try:
-        with urllib.request.urlopen(f'https://{sys.argv[2]}/setup', context=context, timeout=2) as response:
-            assert response.status == 200
-            assert 'text/html' in response.headers['Content-Type']
-            assert b'<html' in response.read().lower()
-        print('Controller: HTTPS /setup 200, certificate and hostname verified')
-        break
-    except OSError:
-        if attempt == 29:
-            raise
-        time.sleep(1)
-PY
-docker exec "$cid" python3 -c 'from pathlib import Path; import stat; p=Path("/var/lib/display-control/setup.code"); assert p.is_file() and p.stat().st_size>0 and stat.S_IMODE(p.stat().st_mode)==0o600; print("Private setup file present; no value read")'
-printf 'Controller Compose: %s, amd64 and UID 1000 verified\n' "$image"
+for attempt in {1..30}; do
+  if response="$(curl --noproxy '*' --silent --show-error --fail --max-time 2 \
+      --cacert "$receipt_dir/server.pem" --output "$receipt_dir/setup.html" \
+      --write-out '%{http_code} %{content_type}' "https://$endpoint/setup")" \
+      && [[ "$response" == '200 text/html'* ]] && grep -iq '<html' "$receipt_dir/setup.html"; then
+    printf '%s\n' 'Controller: HTTPS /setup 200, certificate and hostname verified'
+    break
+  fi
+  if [[ "$attempt" == 30 ]]; then
+    printf '%s\n' 'Controller setup page did not become ready over verified TLS' >&2
+    exit 1
+  fi
+  sleep 1
+done
+docker exec "$cid" /bin/sh -eu -c '
+  setup=/var/lib/display-control/setup.code
+  test -f "$setup"
+  test -s "$setup"
+  test "$(stat -c "%a" "$setup")" = 600
+  printf "%s\n" "Private setup file present"
+'
+printf 'Controller Compose: %s, amd64 and UID 1000 verified\n' "$candidate"

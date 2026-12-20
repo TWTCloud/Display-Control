@@ -15,6 +15,8 @@ use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
 use crate::controller::agent_http::{normalize_http_url, pinned_request};
+use crate::storage::displays::UpdateChannel;
+use crate::updates::{ScopedUpdatePreference, UpdatePreference};
 
 use super::remote::refresh_remote_health;
 use super::state::{
@@ -193,6 +195,8 @@ impl AgentState {
         next.status.paired = true;
         next.status.server_online = true;
         next.status.revision = 0;
+        next.update_preference = None;
+        next.update_preference_verified_at = None;
         next.server_url = Some(server_url.to_owned());
         next.server_fingerprint = Some(fingerprint);
         next.pairing_id = Some(pairing_id.clone());
@@ -238,6 +242,35 @@ impl AgentState {
     ) -> Result<DisplayStatus, AgentError> {
         let inner = self.inner()?;
         Ok(authorize(&inner, output, auth)?.status.clone())
+    }
+
+    pub(super) fn lan_update_preference(
+        &self,
+        output: &str,
+        auth: Option<&str>,
+    ) -> Result<UpdatePreference, AgentError> {
+        let inner = self.inner()?;
+        Ok(update_preference(authorize_update_channel(
+            &inner, output, auth,
+        )?))
+    }
+
+    pub(super) fn lan_set_update_preference(
+        &self,
+        output: &str,
+        body: Value,
+        auth: Option<&str>,
+    ) -> Result<UpdatePreference, AgentError> {
+        let mut inner = self.inner()?;
+        let mut next = authorize_update_channel(&inner, output, auth)?.clone();
+        let requested = serde_json::from_value(body)
+            .map_err(|_| AgentError::new("invalid_update_preference", 422))?;
+        let changed = next.apply_update_preference(requested, false)?;
+        let applied = update_preference(&next);
+        if changed {
+            self.replace_display(&mut inner, output, next)?;
+        }
+        Ok(applied)
     }
 
     pub fn lan_revoke(&self, output: &str, auth: Option<&str>) -> Result<(), AgentError> {
@@ -341,20 +374,18 @@ impl AgentState {
             (identity, health.issued)
         };
         let (identity, sequence) = probe;
-        let healthy = match (&identity.server_url, &identity.fingerprint) {
-            (Some(origin), Some(pin)) => pinned_request(
-                &format!("{origin}/v1/health"),
-                pin,
-                Method::GET,
-                None,
-                None,
-                PROBE_TIMEOUT,
-            )
-            .await
-            .is_ok_and(|(status, _)| status == 200),
-            _ => false,
-        };
+        let (healthy, preference) = identity.probe().await;
+        self.complete_lan_probe(output, &identity, sequence, healthy, preference)
+    }
 
+    fn complete_lan_probe(
+        &self,
+        output: &str,
+        identity: &ProbeIdentity,
+        sequence: u64,
+        healthy: bool,
+        preference: Option<ScopedUpdatePreference>,
+    ) -> Result<bool, AgentError> {
         let mut inner = self.inner()?;
         let Some(record) = inner.displays.get(output) else {
             return Ok(false);
@@ -376,13 +407,28 @@ impl AgentState {
             health.successes = 0;
         }
         let online = health.successes >= 2 || (health.failures < 3 && next.status.server_online);
-        if next.status.server_online != online {
-            next.status.server_online = online;
-            let effect = (next.status.power == Power::On).then(|| visible_effect(&next));
+        let preference_changed = match preference.filter(|_| healthy && sequence == health.issued) {
+            Some(preference) => match next.apply_update_preference(preference, true) {
+                Ok(changed) => changed,
+                Err(_) => next.update_preference_verified_at.take().is_some(),
+            },
+            None => next.update_preference_verified_at.take().is_some(),
+        };
+        let online_changed = next.status.server_online != online;
+        next.status.server_online = online;
+        let effect =
+            (online_changed && next.status.power == Power::On).then(|| visible_effect(&next));
+        let verified = next.update_preference_is_fresh();
+        if online_changed || preference_changed {
             self.replace_display(&mut inner, output, next)?;
-            if let Some(effect) = effect {
-                self.apply_effect(output, effect)?;
-            }
+        } else if let Some(record) = inner.displays.get_mut(output) {
+            record.update_preference_verified_at = next.update_preference_verified_at;
+        }
+        if verified {
+            self.refresh_update_channel(&mut inner)?;
+        }
+        if let Some(effect) = effect {
+            self.apply_effect(output, effect)?;
         }
         Ok(online)
     }
@@ -444,6 +490,8 @@ struct ProbeIdentity {
     pairing_id: Option<String>,
     server_url: Option<String>,
     fingerprint: Option<String>,
+    success_url: Option<String>,
+    token: Option<String>,
 }
 
 impl ProbeIdentity {
@@ -452,6 +500,8 @@ impl ProbeIdentity {
             pairing_id: record.pairing_id.clone(),
             server_url: record.server_url.clone(),
             fingerprint: record.server_fingerprint.clone(),
+            success_url: record.success_url.clone(),
+            token: record.token.clone(),
         }
     }
 
@@ -459,7 +509,51 @@ impl ProbeIdentity {
         self.pairing_id == record.pairing_id
             && self.server_url == record.server_url
             && self.fingerprint == record.server_fingerprint
+            && self.success_url == record.success_url
+            && self.token == record.token
     }
+
+    async fn probe(&self) -> (bool, Option<ScopedUpdatePreference>) {
+        let (Some(origin), Some(pin)) = (&self.server_url, &self.fingerprint) else {
+            return (false, None);
+        };
+        if let (Some(token), Some(ticket)) = (
+            self.token.as_deref(),
+            self.success_url.as_deref().and_then(pairing_ticket),
+        ) {
+            let url = format!(
+                "{}/v1/pairings/{ticket}/update-channel",
+                origin.trim_end_matches('/')
+            );
+            match pinned_request(&url, pin, Method::GET, None, Some(token), PROBE_TIMEOUT).await {
+                Ok((200, body)) => return (true, serde_json::from_value(body).ok()),
+                Ok(_) => {} // Older controllers still support the original probe.
+                Err(_) => return (false, None),
+            }
+        }
+        let healthy = pinned_request(
+            &format!("{origin}/v1/health"),
+            pin,
+            Method::GET,
+            None,
+            None,
+            PROBE_TIMEOUT,
+        )
+        .await
+        .is_ok_and(|(status, _)| status == 200);
+        (healthy, None)
+    }
+}
+
+fn pairing_ticket(success_url: &str) -> Option<&str> {
+    let (_, path) = https_authority_and_path(success_url)?;
+    let ticket = path.strip_prefix("/pairing/success/")?;
+    (!ticket.is_empty()
+        && ticket.len() <= 128
+        && ticket
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+    .then_some(ticket)
 }
 
 fn field<'a>(body: &'a Value, key: &str) -> Cow<'a, str> {
@@ -485,6 +579,30 @@ fn authorize<'a>(
     } else {
         Err(UNAUTHORIZED)
     }
+}
+
+fn authorize_update_channel<'a>(
+    inner: &'a AgentInner,
+    output: &str,
+    auth: Option<&str>,
+) -> Result<&'a DisplayRecord, AgentError> {
+    let display = inner.displays.get(output).ok_or(UNKNOWN_DISPLAY)?;
+    let supplied = auth.and_then(|header| header.strip_prefix("Bearer "));
+    if display.status.paired && !display.remote && token_matches(display, supplied) {
+        Ok(display)
+    } else {
+        Err(UNAUTHORIZED)
+    }
+}
+
+fn update_preference(display: &DisplayRecord) -> UpdatePreference {
+    display
+        .update_preference
+        .map(ScopedUpdatePreference::preference)
+        .unwrap_or(UpdatePreference {
+            channel: UpdateChannel::Stable,
+            revision: 0,
+        })
 }
 
 fn token_matches(display: &DisplayRecord, supplied: Option<&str>) -> bool {

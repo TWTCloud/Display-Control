@@ -3,14 +3,14 @@
 Date de référence : 23 septembre 2026
 Matériel de référence : Atom N570, Intel GMA 3150, sortie VGA.
 
-## Réglage retenu
+## Référence historique Qt WebEngine
 
 Ce matériel est exploité en **1920 × 1080 à 60 Hz**.
 
-Le conteneur utilise Qt WebEngine en rendu logiciel : le `Dockerfile` conserve
-`--disable-gpu`. Le pilote Intel GMA 3150 n'a pas fourni une accélération
-OpenGL suffisamment stable lors de l'essai ; ne pas monter `/dev/dri` ni retirer
-ce drapeau sans un essai visuel et une série de mesures sur l'écran physique.
+Le conteneur Python utilisait Qt WebEngine en rendu logiciel avec
+`--disable-gpu`. Le pilote Intel GMA 3150 a donné une accélération OpenGL
+instable lors de l'essai. Le conteneur Rust pilote Chromium depuis le paquet
+Debian et conserve le rendu logiciel avec `LIBGL_ALWAYS_SOFTWARE=true`.
 
 ## Mesures de référence
 
@@ -47,7 +47,7 @@ Les règles suivantes sont donc à respecter :
   dépendre la mise en page compacte de la hauteur de la fenêtre : cette
   combinaison avait elle aussi provoqué des repeints continus sous Qt
   WebEngine.
-- Préserver le test `tests/test_pairing_kiosk.py`, qui interdit explicitement
+- Préserver le test `tests/reader_frontend_checks.mjs`, qui interdit explicitement
   `animation: breathe` et le breakpoint `max-height: 800px` à l'origine de la
   régression.
 
@@ -59,24 +59,21 @@ de barre de défilement et la visibilité du pied de page à 1920 × 1080 comme 
 
 ## Procédure de vérification après une modification visuelle
 
-1. Lancer le test ciblé :
+1. Vérifier les règles de rendu dans la qualification publique.
 
    ```sh
-   python3 -m unittest tests.test_pairing_kiosk -v
+   node --test tests/reader_frontend_checks.mjs
    ```
 
-2. Installer la version à tester sur une machine lente, puis vérifier visuellement la page
-   d'appairage à 1920 × 1080 : contenu centré, pied de page visible, aucune
-   barre de défilement.
-3. Relever cinq échantillons espacés de quelques secondes :
-
-   ```sh
-   for n in 1 2 3 4 5; do docker compose --env-file .env -f compose/compose.yaml stats --no-stream; sleep 3; done
-   ```
-
-4. Si une modification peut affecter le rendu, effectuer le même relevé à
-   1280 × 720 pour disposer d'un point de comparaison, puis revenir
-   à 1920 × 1080.
+2. Créer une session locale Xvfb et D-Bus jetable, avec un gestionnaire de
+   fenêtres dont le démarrage est terminé. Employer la même architecture et
+   les mêmes polices pour la référence et le candidat.
+3. Alterner cinq lancements de chaque version à 1280 × 720 et 1920 × 1080.
+   Relever le premier rendu utile, puis la mémoire PSS totale et cinq
+   échantillons CPU à trois secondes d'intervalle après stabilisation.
+4. Vérifier le cadrage, le pied de page, l'absence de barre de défilement et
+   le décodage du QR. Rejouer l'état hors ligne et le mode
+   `DISPLAY_LOW_POWER=1`. Déposer les captures et les mesures dans la PR.
 
 Toute valeur durablement nettement supérieure à la référence, ou toute charge
 qui augmente continuellement, doit être investiguée avant publication :

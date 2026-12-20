@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::auth::ui::{Locale, Screen};
+use crate::updates::UpdatePreference;
 
 use super::lan::LanAction;
 use super::state::{AgentError, AgentState, Power};
@@ -50,6 +51,10 @@ pub(super) fn lan(state: Arc<AgentState>, timezone: String, low_power: bool) -> 
         .route("/v1/health", get(health))
         .route("/v1/displays", get(displays))
         .route("/v1/displays/{output}", get(display))
+        .route(
+            "/v1/displays/{output}/update-channel",
+            get(update_channel).put(set_update_channel),
+        )
         .route("/v1/displays/{output}/{action}", put(durable).post(refresh))
         .route("/v1/pairings", post(pair))
         .route("/v1/pairings/{output}", delete(revoke))
@@ -88,6 +93,13 @@ fn authorization(headers: &HeaderMap) -> Option<String> {
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
+}
+
+fn update_channel_authorization(headers: &HeaderMap) -> Option<String> {
+    let values = headers.get_all(header::AUTHORIZATION);
+    let mut values = values.iter();
+    let authorization = values.next()?.to_str().ok()?;
+    values.next().is_none().then(|| authorization.to_owned())
 }
 
 fn payload(headers: &HeaderMap, body: &Bytes) -> Value {
@@ -135,6 +147,33 @@ async fn display(
     let auth = authorization(&headers);
     let status = blocking(move || app.state.lan_display(&output, auth.as_deref())).await?;
     Ok(Json(status).into_response())
+}
+
+async fn update_channel(
+    State(app): State<AgentHttp>,
+    Path(output): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<UpdatePreference>, AgentError> {
+    let auth = update_channel_authorization(&headers);
+    blocking(move || app.state.lan_update_preference(&output, auth.as_deref()))
+        .await
+        .map(Json)
+}
+
+async fn set_update_channel(
+    State(app): State<AgentHttp>,
+    Path(output): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<UpdatePreference>, AgentError> {
+    let auth = update_channel_authorization(&headers);
+    let body = payload(&headers, &body);
+    blocking(move || {
+        app.state
+            .lan_set_update_preference(&output, body, auth.as_deref())
+    })
+    .await
+    .map(Json)
 }
 
 async fn pair(
