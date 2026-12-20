@@ -362,7 +362,7 @@ impl Chromium {
             }
         })?;
         process.pipe = Some(pipe.clone());
-        let target = initial_page(&pipe)?;
+        let target = create_page(&pipe, options.bounds)?;
         state.lock().map_err(|_| BROWSER_ERROR.to_owned())?.target = target.clone();
         let session = pipe.call(
             None,
@@ -598,26 +598,26 @@ impl Chromium {
     }
 }
 
-fn initial_page(pipe: &Pipe) -> Result<String, String> {
-    let deadline = Instant::now() + WINDOW_TIMEOUT;
-    loop {
-        let targets = pipe.call(None, "Target.getTargets", json!({}))?;
-        if let Some(target) = blank_target(&targets) {
-            return Ok(target.to_owned());
-        }
-        if Instant::now() >= deadline {
-            return Err("Chromium n’a pas annoncé sa fenêtre de démarrage.".to_owned());
-        }
-        thread::sleep(POLL_DELAY);
+fn create_page(pipe: &Pipe, bounds: Bounds) -> Result<String, String> {
+    let targets = pipe.call(None, "Target.getTargets", json!({}))?;
+    if targets["targetInfos"]
+        .as_array()
+        .is_none_or(|targets| targets.iter().any(|target| target["type"] == "page"))
+    {
+        return Err(
+            "Chromium a déjà ouvert une page avant l’initialisation du kiosque.".to_owned(),
+        );
     }
-}
-
-fn blank_target(targets: &Value) -> Option<&str> {
-    let mut pages = targets["targetInfos"].as_array()?.iter().filter(|target| {
-        target["type"] == "page" && target["url"].as_str().is_some_and(blank_document)
-    });
-    let target = pages.next()?["targetId"].as_str()?;
-    pages.next().is_none().then_some(target)
+    let (left, top, width, height) = bounds;
+    pipe.call(
+        None,
+        "Target.createTarget",
+        json!({"url": "about:blank", "newWindow": true,
+               "left": left, "top": top, "width": width, "height": height}),
+    )?["targetId"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| BROWSER_ERROR.to_owned())
 }
 
 struct Process {
@@ -688,7 +688,6 @@ fn launch_process(
         trust_tunnel(home, certificate)?;
     }
 
-    let (x, y, width, height) = options.bounds;
     let mut profile_arg = OsString::from("--user-data-dir=");
     profile_arg.push(user_data);
     // Chromium reads and writes its JSON protocol on inherited descriptors 3 and 4.
@@ -703,14 +702,13 @@ fn launch_process(
         .args([
             "--remote-debugging-pipe",
             "--ozone-platform=x11",
-            "--app=about:blank",
+            "--no-startup-window",
+            "--kiosk",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-background-networking",
             "--disable-sync",
         ])
-        .arg(format!("--window-position={x},{y}"))
-        .arg(format!("--window-size={width},{height}"))
         .arg(profile_arg)
         .process_group(0)
         .stdin(Stdio::piped())
@@ -855,22 +853,6 @@ mod tests {
         assert!(!policy.permits_commit("", false));
         assert!(Navigation::Local.permits_document("about:blank"));
         assert!(!Navigation::Local.permits_document("https://example.test/"));
-    }
-
-    #[test]
-    fn recognizes_the_empty_url_reported_by_chromium_app_windows() {
-        let chrome = json!({"targetInfos": [
-            {"type": "browser_ui", "url": "chrome://omnibox-popup.top-chrome/", "targetId": "ui"},
-            {"type": "page", "url": "", "targetId": "kiosk"}
-        ]});
-        assert_eq!(blank_target(&chrome), Some("kiosk"));
-        assert!(
-            blank_target(&json!({"targetInfos": [
-                {"type": "page", "url": "", "targetId": "first"},
-                {"type": "page", "url": "about:blank", "targetId": "second"}
-            ]}))
-            .is_none()
-        );
     }
 
     #[test]
