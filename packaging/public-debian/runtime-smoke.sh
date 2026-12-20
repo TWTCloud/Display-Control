@@ -40,7 +40,16 @@ native_elf() {
   [[ "$dependencies" != *"not found"* ]]
 }
 
-[[ -z "$(dpkg --verify display-control display-control-server)" ]]
+verify_packages() {
+  local report
+  if report="$(dpkg --verify "$@")" && [[ -z "$report" ]]; then
+    return 0
+  fi
+  printf '%s\n' "$report" >&2
+  return 1
+}
+
+verify_packages display-control display-control-server
 [[ "$(command -v display-control)" == /usr/bin/display-control ]]
 native_elf /usr/lib/display-control/display-control
 [[ "$dependencies" != *libgtk* && "$dependencies" != *libwebkit* ]]
@@ -49,7 +58,7 @@ version_stdout env DISPLAY_ROLE=server display-control --version
 
 if [[ "$role" == client ]]; then
   [[ "$EUID" == 0 ]]
-  [[ -z "$(dpkg --verify display-control-client)" ]]
+  verify_packages display-control-client
   native_elf /usr/lib/display-control/display-control-kiosk
   [[ "$dependencies" == *libgtk-3.so* && "$dependencies" != *libwebkit* ]]
   [[ -x /usr/bin/chromium && -x /usr/bin/certutil ]]

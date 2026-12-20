@@ -53,6 +53,13 @@ cat > "$work/a/Qualification.Dockerfile" <<'DOCKERFILE'
 FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
 COPY *.deb /debs/
 COPY runtime-smoke.sh /qualification/runtime-smoke.sh
+# debian:slim excludes documentation while unpacking. Install the full
+# Display Control payload in this disposable image so dpkg can verify it.
+RUN printf '%s\n' \
+      'path-include /usr/share/doc/display-control*' \
+      'path-include /usr/share/man/man1' \
+      'path-include /usr/share/man/man1/display-control*.1.gz' \
+      > /etc/dpkg/dpkg.cfg.d/zz-display-control-qualification
 RUN apt-get update && apt-get install -y --no-install-recommends \
       /debs/display-control_*_amd64.deb \
       /debs/display-control-server_*_all.deb \
