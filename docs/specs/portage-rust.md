@@ -20,7 +20,7 @@ Chaque ligne correspond à une PR vers `main`. Le processus Python reste le poin
 | 8 | Docker v2 et canal agent sortant | Tester négociation v1/v2, enrollement, reprise, acquittements, refus et repli avec agents Python et Rust dans les deux sens. |
 | 9 | MQTT et intégration Home Assistant | Comparer sujets, QoS, publications retenues, commande et retrait de découverte avec un broker Mosquitto jetable. |
 | 10 | E-mail | Jouer inscription, vérification, récupération, délais et modes TLS avec un SMTP de test. Vérifier les messages et liens reçus avec les mêmes scénarios. |
-| 11 | Agent kiosque, sorties et alimentation | Qualifier les deux contrôleurs, les transitions et le lecteur complet sous Xvfb. Soumettre les résultats du panel de contenus et de la rotation de deux heures à William avant de fusionner le moteur. |
+| 11 | Agent kiosque, sorties et alimentation | Intégrer Chromium piloté via le paquet Debian, retenu par William après le panel et les deux rotations. Qualifier les deux contrôleurs, les transitions et le lecteur complet sous Xvfb avant la fusion. |
 | 12 | Identité one-auth ([#40](https://github.com/TWTCloud/Display-Control/issues/40)) | Prouver la connexion Keycloak, la confirmation sensible et la déconnexion. Qualifier le mode proxy et le mode local. Consigner la décision dans la [spec des comptes](lot-5-comptes.md#4-choix-didentité-q1). |
 | 13 | Bascule de la distribution | Après décision sur le moteur, qualifier l'image Debian 13 et les paquets Rust. Depuis `main`, alimenter le canal test. Promouvoir les fichiers testés et le même digest vers stable sur décision de William. Choisir le canal par écran, stable par défaut, avec accord explicite pour tout retour à une version antérieure. Prévoir un mode d'essai sans publication et la documentation fr/en. |
 
@@ -87,7 +87,7 @@ Les chemins de la deuxième colonne sont relatifs à `rust/src/`. Le numéro ind
 | `agent.py` | `agent/mod.rs`, `agent/routes.rs` | 11 |
 | `outputs.py` | `agent/outputs.rs` | 11 |
 | `power.py` | `agent/power.rs` | 11 |
-| `viewer.py` | `kiosk/mod.rs`, `kiosk/browser.rs`, `kiosk/x11.rs` | 11 |
+| `viewer.py` | `agent/kiosk.rs`, `agent/kiosk/window.rs`, `agent/kiosk/chromium.rs`, `agent/kiosk/monitors.rs` | 11 |
 
 Les fonctions web de `server.py` rejoignent les modules clients des features correspondantes par lots. L'audit autonome `scripts/check-workspace-integrity.py` rejoint une commande de stockage au lot 3 en gardant son interface et ses codes de sortie. L'assemblage `packaging/public-debian/build.py` change au lot 13.
 
@@ -117,7 +117,7 @@ Le contrôleur Python sert les pages HTML en français. Préserver les chaînes 
 
 ## Choix du moteur de kiosque
 
-Lors de l'essai de la page d'appairage, Chromium piloté utilise 19,2 Mio de PSS de plus en médiane que sa référence QtWebEngine à 720p. WebKitGTK réduit la mémoire et le délai médian d'affichage aux deux résolutions de sa série. La décision sur le moteur reste ouverte jusqu'au test du lecteur complet sur le panel de contenus. [Moteur Linux de Wry](https://docs.rs/wry/latest/wry/#linux)
+Lors de l'essai de la page d'appairage, Chromium piloté utilise 19,2 Mio de PSS de plus en médiane que sa référence QtWebEngine à 720p. WebKitGTK réduit la mémoire et le délai médian d'affichage aux deux résolutions de sa série. William a retenu Chromium piloté via le paquet Debian après l'essai du lecteur complet et les deux rotations. [Moteur Linux de Wry](https://docs.rs/wry/latest/wry/#linux)
 
 Réutiliser les scénarios de [kiosk-performance.md](../kiosk-performance.md) avec Xvfb en 1280 × 720 et 1920 × 1080. Comparer dans le même environnement local la page d'appairage avec QR et compteur, le pied de page, le responsive, l'absence de barre de défilement et l'état hors ligne. Garder les animations bornées et tester `DISPLAY_LOW_POWER=1`. Épingler le navigateur, les polices et la configuration de rendu dans le rapport. Les valeurs historiques de l'Atom donnent le contexte. Les mesures comparables sous Xvfb proviennent d'une paire QtWebEngine/candidat du même environnement.
 
@@ -125,7 +125,7 @@ Alterner au moins cinq lancements de chaque moteur, avec profils jetables et sc�
 
 L'essai de l'agent couvre le plein écran par sortie, les commandes de page et d'alimentation dans un environnement X11 fictif, la perte et le retour du contrôleur, la navigation et les exceptions TLS. Le certificat d'un agent ou contrôleur déjà appairé est reconnu uniquement pour l'origine prévue et l'empreinte enregistrée. Préserver cette vérification dans le backend retenu. Les essais sous Xvfb documentent le rendu logiciel et le comportement X11 simulé.
 
-WebKitGTK fournit l'URI et le certificat lors d'une erreur TLS. Son API d'exception prend un hôte. Le lot 11 vérifie le confinement à l'origine complète, port compris, pour la navigation et les ressources chargées par la page. Il vérifie aussi le refus d'un certificat remplacé. La vérification s'applique au prototype Wry et à l'agent complet. [Signal TLS WebKitGTK](https://webkitgtk.org/reference/webkit2gtk/stable/class.WebView.html#load-failed-with-tls-errors)
+Le prototype WebKitGTK fournit l'URI et le certificat lors d'une erreur TLS et son API d'exception prend un hôte. Le pilote Chromium utilise le tunnel de boucle locale pour vérifier le certificat amont de l'origine complète, port compris. Le certificat éphémère du tunnel est le seul pair ajouté à la base de confiance du profil Chromium dédié. Le lot 11 vérifie le confinement des navigations et des ressources et le refus d'un certificat remplacé. [Gestion des certificats Chromium sous Linux](https://chromium.googlesource.com/chromium/src.git/+/refs/heads/main/docs/linux/cert_management.md)
 
 ### Relevés locaux du 19 décembre 2026
 
@@ -240,6 +240,5 @@ Conserver `node --test tests/reader_frontend_checks.mjs`, la boîte noire et `sc
 
 ## Choix à confirmer
 
-- Moteur du kiosque non validé : décision après l'essai de compatibilité.
 - Le français demeure la langue par défaut. La traduction anglaise explicite complète les écrans qui n'en ont pas dans la référence.
 - Le mode local reste activé par défaut avec one-auth. Le provisionnement par domaine et la désactivation du mode local se règlent à l'instance comme prévu dans la spec des comptes.

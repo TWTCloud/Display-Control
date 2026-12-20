@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Linux kiosk windows. GTK and WebKit stay on the main thread.
+//! Linux kiosk windows and Chromium process supervision.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -16,6 +16,7 @@ use crate::auth::ui::{Locale, Screen};
 use super::outputs::{PowerBackend, select};
 use super::state::{AgentState, DisplayEffect, DisplayEffects, EffectError, Power};
 
+mod chromium;
 mod monitors;
 mod pin;
 mod window;
@@ -31,6 +32,7 @@ const PAIRING_INTERVAL: Duration = Duration::from_secs(30);
 pub(super) struct Dashboard {
     pub url: String,
     pub fingerprint: String,
+    pub public_url: Option<String>,
 }
 
 struct Event {
@@ -127,7 +129,7 @@ impl Kiosk {
         self.effects.clone()
     }
 
-    /// The launcher enables the exact-origin transport after qualifying it with its WebKit build.
+    /// The launcher enables the per-view TLS transport on the agent runtime.
     pub fn with_pinned_transport(mut self, runtime: Handle) -> Self {
         self.pinned_runtime = Some(runtime);
         self
@@ -153,13 +155,14 @@ impl Kiosk {
             ..
         } = self;
 
-        let dashboard = match (dashboard_output, dashboard) {
+        let mut dashboard = match (dashboard_output, dashboard) {
             (Some(output), Some(dashboard)) => {
-                let mut window = KioskWindow::new(output, true, low_power);
-                window.show(&display);
+                let mut window = KioskWindow::new(output, &display, true, low_power);
+                window.show()?;
                 window.dashboard(
                     &dashboard.url,
                     &dashboard.fingerprint,
+                    dashboard.public_url.as_deref(),
                     pinned_runtime.as_ref(),
                 )?;
                 Some(window)
@@ -180,11 +183,11 @@ impl Kiosk {
             let status = statuses
                 .get(&name)
                 .ok_or_else(|| "L’état d’une sortie du kiosque est indisponible.".to_owned())?;
-            let mut view = KioskWindow::new(output, false, low_power);
+            let mut view = KioskWindow::new(output, &display, false, low_power);
             if status.power == Power::Off {
-                view.power(Power::Off);
+                view.power(Power::Off)?;
             } else {
-                view.show(&display);
+                view.show()?;
                 if status.paired {
                     view.offline(initial_screen)?;
                 } else {
@@ -217,10 +220,7 @@ impl Kiosk {
                             result
                         }
                         DisplayEffect::Refresh => window.refresh(),
-                        DisplayEffect::Power(power) => {
-                            window.power(power);
-                            Ok(())
-                        }
+                        DisplayEffect::Power(power) => window.power(power),
                     };
                     if let Err(error) = result {
                         eprintln!("{error}");
@@ -228,8 +228,20 @@ impl Kiosk {
                 }
             }
             let now = Instant::now();
+            let mut restore_dashboard_focus = false;
             for window in windows.values_mut() {
-                window.restore_if_ready(now, &display);
+                if let Err(error) = window.tick(now) {
+                    eprintln!("{error}");
+                }
+                restore_dashboard_focus |= window.take_browser_opened();
+            }
+            if let Some(window) = &mut dashboard {
+                if let Err(error) = window.tick(now) {
+                    eprintln!("{error}");
+                }
+                if restore_dashboard_focus && let Err(error) = window.focus() {
+                    eprintln!("{error}");
+                }
             }
             if now >= next_pairing {
                 next_pairing = now + PAIRING_INTERVAL;
@@ -246,7 +258,6 @@ impl Kiosk {
             glib::ControlFlow::Continue
         });
         gtk::main();
-        drop(dashboard);
         Ok(())
     }
 }

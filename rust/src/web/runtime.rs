@@ -60,6 +60,7 @@ pub async fn serve_from_environment() -> Result<(), String> {
 pub(crate) struct ControllerReady {
     pub url: String,
     pub fingerprint: String,
+    pub dashboard_url: Option<String>,
 }
 
 pub(crate) async fn serve_for_kiosk(
@@ -135,10 +136,13 @@ async fn serve_controller(
         .flush()
         .map_err(|_| "Impossible d’écrire l’état de démarrage du contrôleur.".to_owned())?;
     if let Some(ready) = ready {
+        let dashboard_url =
+            external_dashboard_url(&local_url, &app.public_url, app.federation.local_enabled());
         ready
             .send(ControllerReady {
                 url: local_url,
                 fingerprint,
+                dashboard_url,
             })
             .map_err(|_| "Le kiosque s’est interrompu au démarrage.".to_owned())?;
     }
@@ -189,6 +193,16 @@ async fn serve_controller(
         mailer.close().await;
     }
     result.map_err(|_| "Le service du contrôleur s’est interrompu.".to_owned())
+}
+
+fn external_dashboard_url(local: &str, public: &str, local_enabled: bool) -> Option<String> {
+    if local_enabled {
+        return None;
+    }
+    let local = url::Url::parse(local).ok()?;
+    let public = url::Url::parse(public).ok()?;
+    (public.scheme() == "https" && public.origin() != local.origin())
+        .then(|| public.origin().ascii_serialization())
 }
 
 struct Settings {
@@ -800,4 +814,25 @@ fn private_file(directory: &Path, contents: &[u8]) -> io::Result<NamedTempFile> 
     file.write_all(contents)?;
     file.as_file().sync_all()?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::external_dashboard_url;
+
+    #[test]
+    fn external_only_auth_opens_a_distinct_public_https_origin() {
+        let local = "https://controller.test:18780";
+        let public = "https://dashboard.test";
+        assert_eq!(external_dashboard_url(local, public, true), None);
+        assert_eq!(
+            external_dashboard_url(local, public, false).as_deref(),
+            Some(public)
+        );
+        assert_eq!(external_dashboard_url(local, local, false), None);
+        assert_eq!(
+            external_dashboard_url(local, "http://dashboard.test", false),
+            None
+        );
+    }
 }

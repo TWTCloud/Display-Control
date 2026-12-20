@@ -54,6 +54,10 @@ impl Pin {
         https_origin(url).as_ref() == Some(&self.origin)
     }
 
+    pub fn origin_url(&self) -> String {
+        self.origin.ascii_serialization()
+    }
+
     fn permits_connect(&self, raw: &str) -> bool {
         let Ok(authority) = raw.parse::<Authority>() else {
             return false;
@@ -240,7 +244,7 @@ async fn handle(mut socket: TcpStream, pin: Arc<Pin>, acceptor: TlsAcceptor) -> 
         return reply(&mut socket, denial).await;
     }
 
-    let origin = pin.origin.ascii_serialization();
+    let origin = pin.origin_url();
     let Ok(upstream) = pinned_stream(&origin, &pin.fingerprint, CONNECT_TIMEOUT).await else {
         return reply(&mut socket, "502 Bad Gateway").await;
     };

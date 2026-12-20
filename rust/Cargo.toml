@@ -9,7 +9,7 @@ publish = false
 
 [features]
 default = ["kiosk"]
-kiosk = ["dep:gtk", "dep:rcgen", "dep:webkit2gtk", "dep:wry"]
+kiosk = ["dep:gtk", "dep:rcgen"]
 
 [dependencies]
 askama = { version = "0.16", default-features = false, features = ["derive", "std"] }
@@ -40,7 +40,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 rpassword = "7"
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
 rusqlite = { version = "0.43", features = ["backup", "bundled"] }
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 rustls-pemfile = "2"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-native-certs = "0.8"
@@ -65,5 +65,3 @@ x509-parser = "0.18"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", optional = true }
 rcgen = { version = "0.14.9", default-features = false, features = ["aws_lc_rs", "pem"], optional = true }
-webkit2gtk = { version = "2.0.2", features = ["v2_40"], optional = true }
-wry = { version = "0.57.0", default-features = false, features = ["os-webview"], optional = true }

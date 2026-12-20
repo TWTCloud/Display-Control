@@ -46,9 +46,20 @@ pub(super) struct Output {
     pub name: String,
     pub power_position: (i32, i32),
     geometry: Geometry,
+    physical_geometry: Geometry,
 }
 
 impl Output {
+    pub fn logical_bounds(&self) -> (i32, i32, i32, i32) {
+        let geometry = self.geometry;
+        (geometry.x, geometry.y, geometry.width, geometry.height)
+    }
+
+    pub fn chromium_bounds(&self) -> (i32, i32, i32, i32) {
+        let geometry = self.physical_geometry;
+        (geometry.x, geometry.y, geometry.width, geometry.height)
+    }
+
     pub fn fullscreen(&self, window: &gtk::Window, display: &gdk::Display) {
         // XRandR restores the connector to its saved position. Resolve the current GTK
         // index from that position, since powering a monitor down changes those indices.
@@ -114,6 +125,7 @@ pub(super) fn available(display: &gdk::Display) -> Vec<Output> {
                 name,
                 power_position,
                 geometry,
+                physical_geometry: connector.map_or(physical, |(_, actual)| *actual),
             })
         })
         .collect()
