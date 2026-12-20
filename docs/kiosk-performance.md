@@ -9,8 +9,8 @@ Ce matériel est exploité en **1920 × 1080 à 60 Hz**.
 
 Le conteneur Python utilisait Qt WebEngine en rendu logiciel avec
 `--disable-gpu`. Le pilote Intel GMA 3150 a donné une accélération OpenGL
-instable lors de l'essai. Le conteneur Rust utilise Wry avec WebKitGTK et
-conserve le rendu logiciel avec `LIBGL_ALWAYS_SOFTWARE=true`.
+instable lors de l'essai. Le conteneur Rust pilote Chromium depuis le paquet
+Debian et conserve le rendu logiciel avec `LIBGL_ALWAYS_SOFTWARE=true`.
 
 ## Mesures de référence
 

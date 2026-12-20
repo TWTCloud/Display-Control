@@ -117,7 +117,7 @@ Le contrôleur Python sert les pages HTML en français. Préserver les chaînes 
 
 ## Choix du moteur de kiosque
 
-Lors de l'essai de la page d'appairage, Chromium piloté utilise 19,2 Mio de PSS de plus en médiane que sa référence QtWebEngine à 720p. WebKitGTK réduit la mémoire et le délai médian d'affichage aux deux résolutions de sa série. William a retenu Chromium piloté via le paquet Debian après l'essai du lecteur complet et les deux rotations. [Moteur Linux de Wry](https://docs.rs/wry/latest/wry/#linux)
+Lors de l'essai préliminaire de la page d'appairage, Chromium piloté utilise 19,2 Mio de PSS de plus en médiane que sa référence QtWebEngine à 720p. WebKitGTK réduit la mémoire et le délai médian d'affichage aux deux résolutions de sa série. William a retenu Chromium piloté via le paquet Debian après l'essai du lecteur complet et les deux rotations. Le pilote final utilise une fenêtre d'application légère pour les états locaux du kiosque. [Mesures de l'agent final](https://github.com/TWTCloud/Display-Control/pull/53)
 
 Réutiliser les scénarios de [kiosk-performance.md](../kiosk-performance.md) avec Xvfb en 1280 × 720 et 1920 × 1080. Comparer dans le même environnement local la page d'appairage avec QR et compteur, le pied de page, le responsive, l'absence de barre de défilement et l'état hors ligne. Garder les animations bornées et tester `DISPLAY_LOW_POWER=1`. Épingler le navigateur, les polices et la configuration de rendu dans le rapport. Les valeurs historiques de l'Atom donnent le contexte. Les mesures comparables sous Xvfb proviennent d'une paire QtWebEngine/candidat du même environnement.
 
@@ -146,7 +146,7 @@ La page fictive conserve son cadrage, ses retours à la ligne, son pied de page 
 
 Avec `DISPLAY_LOW_POWER=1`, une paire à chaque résolution a aussi affiché le code, le QR et le pied de page en plein écran. À 720p, WebKitGTK a rendu l'image utile en 244,5 ms contre 361,6 ms pour QtWebEngine. À 1080p, les délais ont été de 251,2 et 380,8 ms.
 
-Le pilote local historique prend une image Python construite depuis la source et un répertoire vide. Il produit les captures, les différences et les relevés bruts. Le pilote et ses dépendances sont disponibles dans le [commit du lot 1](https://github.com/TWTCloud/Display-Control/tree/06fd626/scripts/public), avec l'architecture native et un contexte Docker Unix local.
+Le pilote local historique prend une image Python construite depuis la source et un répertoire vide. Il produit les captures, les différences et les relevés bruts. Depuis le [commit du lot 1](https://github.com/TWTCloud/Display-Control/tree/06fd626/scripts/public), lancer la série avec l'architecture native et un contexte Docker Unix local.
 
 ```sh
 DOCKER_CONTEXT="$contexte_local" KIOSK_PILOT_ENGINE=webkitgtk \
