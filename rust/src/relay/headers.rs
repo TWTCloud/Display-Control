@@ -144,6 +144,14 @@ fn connection_fields(
     Ok(nominations)
 }
 
+pub(crate) fn request_header_name(key: &str) -> Option<&'static str> {
+    allowed_name(key, REQUEST)
+}
+
+pub(crate) fn response_header_name(key: &str) -> Option<&'static str> {
+    allowed_name(key, RESPONSE)
+}
+
 fn allowed_name(key: &str, names: &[&'static str]) -> Option<&'static str> {
     names
         .iter()

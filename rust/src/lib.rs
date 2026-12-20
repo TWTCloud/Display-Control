@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+#[cfg(all(target_os = "linux", feature = "kiosk"))]
+pub mod agent;
 pub mod auth;
 pub mod controller;
 pub mod discovery;

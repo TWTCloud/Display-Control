@@ -1,0 +1,53 @@
+{# SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends "base.html" %}
+{% block content %}
+{% let locale = page.screen.locale %}
+<div class="pair-layout"><section class="instructions">
+<p class="eyebrow">{{ locale.text("Bienvenue", "Welcome") }}</p>
+<h1>{{ locale.text("Connectons", "Let’s connect") }}<br>{{ locale.text("votre écran.", "your display.") }}</h1>
+<p class="intro">{{ locale.text("Votre contenu commence ici.", "Your content starts here.") }}</p>
+<ol class="steps">
+<li><div><strong>{{ locale.text("Ouvrez le contrôleur", "Open the controller") }}</strong>
+{% if reachable %}{{ locale.text("Depuis votre téléphone, connectez-vous au tableau de bord.", "Connect to the dashboard from your phone.") }}
+{% else %}{{ locale.text("Sur le même réseau, connectez-vous au tableau de bord.", "Connect to the dashboard from the same network.") }}{% endif %}<br>
+{% if controller.is_empty() %}{{ locale.text("Demandez son adresse à votre administrateur.", "Ask your administrator for its address.") }}
+{% else %}<span class="controller-address">{{ controller }}</span>{% endif %}</div></li>
+<li><div><strong>{{ locale.text("Entrez le code affiché ici", "Enter the code shown here") }}</strong>
+{% if remote %}{{ locale.text("Saisissez-le dans « Ajouter un écran distant », sur le tableau de bord.", "Enter it under ‘Add a remote display’ in the dashboard.") }}
+{% else %}{{ locale.text("Choisissez", "Select") }} {{ page.identity }} {{ locale.text("dans les écrans détectés, puis saisissez le code.", "in the discovered displays and enter the code.") }}{% endif %}</div></li>
+</ol>
+{% if !remote %}
+<aside class="technical" aria-label="{{ locale.text("Informations de connexion manuelle", "Manual connection details") }}">
+<div class="manual-help"><strong>{{ locale.text("L’écran n’apparaît pas ?", "Can’t see the display?") }}</strong>
+{{ locale.text("Saisissez l’adresse ci-dessous et le code dans « Adresse et code ».", "Enter the address below and the code under ‘Address and code’.") }}</div>
+<div class="agent-address"><strong>{{ locale.text("Adresse de l’agent", "Agent address") }} · {{ page.identity }}</strong><span>{{ address }}</span></div></aside>
+{% endif %}
+</section><section class="pair-card" aria-label="{{ locale.text("Informations d’appairage", "Pairing details") }}">
+<p class="card-label">{{ locale.text("Votre code d’appairage", "Your pairing code") }}</p>
+<strong class="code" id="pair-code"><span id="pair-code-first">{{ first }}</span><span id="pair-code-last">{{ last }}</span></strong>
+<p class="expiry">{{ locale.text("Expire dans", "Expires in") }} <span id="remaining" data-expires-at="{{ image.expires_at }}">—</span></p>
+<div class="qr-block"><img class="qr" id="pair-qr" src="{{ image.qr_src }}" alt="{{ locale.text("Scanner pour ouvrir l'appairage de", "Scan to pair") }} {{ page.identity }}">
+<p class="qr-label"><strong>{{ locale.text("SCANNEZ POUR APPAIRER", "SCAN TO PAIR") }}</strong>
+{{ locale.text("Avec votre téléphone, connectez-vous au contrôleur et confirmez.", "Connect to the controller on your phone and confirm.") }}</p></div>
+</section></div>
+{% endblock %}
+{% block script %}
+const remaining = document.getElementById('remaining');
+let expiresAt = Number(remaining.dataset.expiresAt);
+function updatePairingCountdown() {
+  const seconds = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+  remaining.textContent = seconds === 0
+    ? (document.documentElement.lang === 'fr' ? 'Renouvellement en cours…' : 'Renewing…')
+    : String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+  setTimeout(updatePairingCountdown, 1000 - (Date.now() % 1000));
+}
+window.updatePairing = (pairing) => {
+  const code = String(pairing.code);
+  const half = Math.floor(code.length / 2);
+  document.getElementById('pair-code-first').textContent = code.slice(0, half);
+  document.getElementById('pair-code-last').textContent = code.slice(half);
+  document.getElementById('pair-qr').src = pairing.qrSrc;
+  expiresAt = Number(pairing.expiresAt);
+};
+updatePairingCountdown();
+{% endblock %}

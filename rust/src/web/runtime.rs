@@ -17,6 +17,7 @@ use data_encoding::HEXLOWER;
 use ipnet::IpNet;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
+use tokio::sync::{oneshot, watch};
 
 use crate::auth::email_accounts::EmailAccounts;
 use crate::auth::federation::Federation;
@@ -53,11 +54,31 @@ const TRUSTED_PROXIES_ERROR: &str =
 
 /// Start the controller HTTPS interface and its loopback metrics listener.
 pub async fn serve_from_environment() -> Result<(), String> {
-    let mut settings = Settings::from_environment()?;
+    serve_controller(None, None).await
+}
+
+pub(crate) struct ControllerReady {
+    pub url: String,
+    pub fingerprint: String,
+    pub dashboard_url: Option<String>,
+}
+
+pub(crate) async fn serve_for_kiosk(
+    ready: oneshot::Sender<ControllerReady>,
+    shutdown: watch::Receiver<bool>,
+) -> Result<(), String> {
+    serve_controller(Some(ready), Some(shutdown)).await
+}
+
+async fn serve_controller(
+    ready: Option<oneshot::Sender<ControllerReady>>,
+    shutdown: Option<watch::Receiver<bool>>,
+) -> Result<(), String> {
+    let mut settings = Settings::from_environment(ready.is_some())?;
     fs::create_dir_all(&settings.directory)
         .map_err(|_| "Le dossier de données du contrôleur est inaccessible.".to_owned())?;
-    let (certificate, key) =
-        server_identity(&settings.directory, &settings.host).map_err(|_| TLS_ERROR.to_owned())?;
+    let (certificate, key) = local_identity(&settings.directory, "server", &settings.host)
+        .map_err(|_| TLS_ERROR.to_owned())?;
     let fingerprint = certificate_fingerprint(&certificate)?;
     let tls = RustlsConfig::from_pem(certificate, key)
         .await
@@ -114,6 +135,19 @@ pub async fn serve_from_environment() -> Result<(), String> {
     io::stdout()
         .flush()
         .map_err(|_| "Impossible d’écrire l’état de démarrage du contrôleur.".to_owned())?;
+    if let Some(ready) = ready {
+        let dashboard_url = external_dashboard_url(
+            &app.public_url,
+            app.federation.providers().next().is_some() || app.federation.proxy_enabled(),
+        );
+        ready
+            .send(ControllerReady {
+                url: local_url,
+                fingerprint,
+                dashboard_url,
+            })
+            .map_err(|_| "Le kiosque s’est interrompu au démarrage.".to_owned())?;
+    }
 
     let mqtt = MqttConfig::from_environment()
         .map_err(|error| error.to_string())?
@@ -141,7 +175,7 @@ pub async fn serve_from_environment() -> Result<(), String> {
         result = &mut https => result,
         result = &mut http => result,
         result = &mut relay => result,
-        signal = wait_for_shutdown() => {
+        signal = controller_shutdown(shutdown) => {
             if signal.is_ok() {
                 let grace = Some(Duration::from_secs(5));
                 https_handle.graceful_shutdown(grace);
@@ -161,6 +195,15 @@ pub async fn serve_from_environment() -> Result<(), String> {
         mailer.close().await;
     }
     result.map_err(|_| "Le service du contrôleur s’est interrompu.".to_owned())
+}
+
+fn external_dashboard_url(public: &str, federation_enabled: bool) -> Option<String> {
+    if !federation_enabled {
+        return None;
+    }
+    let public = url::Url::parse(public).ok()?;
+    (public.scheme() == "https" && public.host().is_some())
+        .then(|| public.origin().ascii_serialization())
 }
 
 struct Settings {
@@ -186,9 +229,9 @@ struct Settings {
 }
 
 impl Settings {
-    fn from_environment() -> Result<Self, String> {
+    fn from_environment(kiosk: bool) -> Result<Self, String> {
         let entitlements = crate::entitlements::Settings::from_environment()?;
-        controller_role()?;
+        controller_role(kiosk)?;
         let signup_enabled = match env_setting("DISPLAY_SIGNUP_ENABLED", "")?
             .trim()
             .to_ascii_lowercase()
@@ -457,7 +500,7 @@ fn env_setting(name: &str, default: &str) -> Result<String, String> {
     }
 }
 
-fn controller_role() -> Result<(), String> {
+fn controller_role(kiosk: bool) -> Result<(), String> {
     let role = env_setting("DISPLAY_ROLE", "client")?.to_ascii_lowercase();
     if !matches!(role.as_str(), "client" | "server" | "both") {
         return Err("DISPLAY_ROLE must be client, server, or both".to_owned());
@@ -476,7 +519,7 @@ fn controller_role() -> Result<(), String> {
     } else if !dashboard_output.trim().is_empty() {
         return Err("DISPLAY_DASHBOARD_OUTPUT is only available with DISPLAY_ROLE=both".to_owned());
     }
-    if role != "server" {
+    if !(role == "server" || kiosk && role == "both") {
         return Err(format!("DISPLAY_ROLE={role} requires the Rust kiosk agent"));
     }
     Ok(())
@@ -603,13 +646,13 @@ fn controller_url(host: &str, port: u16) -> String {
     }
 }
 
-fn listen(address: SocketAddr) -> io::Result<TcpListener> {
+pub(crate) fn listen(address: SocketAddr) -> io::Result<TcpListener> {
     let listener = TcpListener::bind(address)?;
     listener.set_nonblocking(true)?;
     Ok(listener)
 }
 
-async fn wait_for_shutdown() -> io::Result<()> {
+pub(crate) async fn wait_for_shutdown() -> io::Result<()> {
     use tokio::signal::unix::{SignalKind, signal};
 
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -617,6 +660,23 @@ async fn wait_for_shutdown() -> io::Result<()> {
     tokio::select! {
         _ = interrupt.recv() => Ok(()),
         _ = terminate.recv() => Ok(()),
+    }
+}
+
+async fn controller_shutdown(shutdown: Option<watch::Receiver<bool>>) -> io::Result<()> {
+    if let Some(shutdown) = shutdown {
+        wait_for_kiosk_shutdown(shutdown).await;
+        Ok(())
+    } else {
+        wait_for_shutdown().await
+    }
+}
+
+pub(crate) async fn wait_for_kiosk_shutdown(mut shutdown: watch::Receiver<bool>) {
+    while !*shutdown.borrow_and_update() {
+        if shutdown.changed().await.is_err() {
+            break;
+        }
     }
 }
 
@@ -631,19 +691,23 @@ fn migration_error(error: schema::SchemaError) -> String {
     }
 }
 
-fn server_identity(directory: &Path, host: &str) -> io::Result<(Vec<u8>, Vec<u8>)> {
+pub(crate) fn local_identity(
+    directory: &Path,
+    name: &str,
+    host: &str,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
     // Serialize generation and reading of the pair without adding a persistent lock file.
     let lock = File::open(directory)?;
     lock.lock()?;
-    let certificate = directory.join("server.pem");
-    let key = directory.join("server.key");
+    let certificate = directory.join(format!("{name}.pem"));
+    let key = directory.join(format!("{name}.key"));
     let has_certificate = certificate.try_exists()?;
     let has_key = key.try_exists()?;
     if !has_certificate || !has_key {
         let staged = tempfile::tempdir_in(directory)?;
         fs::set_permissions(staged.path(), Permissions::from_mode(0o700))?;
-        let staged_certificate = staged.path().join("server.pem");
-        let staged_key = staged.path().join("server.key");
+        let staged_certificate = staged.path().join(format!("{name}.pem"));
+        let staged_key = staged.path().join(format!("{name}.key"));
         let san = if host.parse::<IpAddr>().is_ok() {
             format!("subjectAltName=IP:{host}")
         } else {
@@ -683,7 +747,7 @@ fn server_identity(directory: &Path, host: &str) -> io::Result<(Vec<u8>, Vec<u8>
     Ok((fs::read(certificate)?, fs::read(key)?))
 }
 
-fn certificate_fingerprint(mut certificate: &[u8]) -> Result<String, String> {
+pub(crate) fn certificate_fingerprint(mut certificate: &[u8]) -> Result<String, String> {
     let leaf = rustls_pemfile::certs(&mut certificate)
         .next()
         .transpose()
@@ -751,4 +815,21 @@ fn private_file(directory: &Path, contents: &[u8]) -> io::Result<NamedTempFile> 
     file.write_all(contents)?;
     file.as_file().sync_all()?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::external_dashboard_url;
+
+    #[test]
+    fn federated_auth_opens_the_configured_public_https_origin() {
+        let public = "https://dashboard.test";
+        assert_eq!(external_dashboard_url(public, false), None);
+        assert_eq!(
+            external_dashboard_url(public, true).as_deref(),
+            Some(public)
+        );
+        assert_eq!(external_dashboard_url("", true), None);
+        assert_eq!(external_dashboard_url("http://dashboard.test", true), None);
+    }
 }

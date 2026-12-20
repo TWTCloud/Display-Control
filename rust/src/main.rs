@@ -11,7 +11,11 @@ async fn main() -> ExitCode {
     if let Some(status) = display_control::operator::dispatch(&arguments) {
         return ExitCode::from(status);
     }
-    if let Err(message) = display_control::web::serve_from_environment().await {
+    #[cfg(all(target_os = "linux", feature = "kiosk"))]
+    let result = display_control::agent::serve_from_environment().await;
+    #[cfg(not(all(target_os = "linux", feature = "kiosk")))]
+    let result = display_control::web::serve_from_environment().await;
+    if let Err(message) = result {
         eprintln!("{message}");
         return ExitCode::FAILURE;
     }

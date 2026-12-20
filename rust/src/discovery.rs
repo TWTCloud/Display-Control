@@ -17,7 +17,7 @@ use mdns_sd::{
 };
 use thiserror::Error;
 
-const SERVICE_TYPE: &str = "_display-control._tcp.local.";
+pub(crate) const SERVICE_TYPE: &str = "_display-control._tcp.local.";
 const DAEMON_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Error)]
@@ -129,7 +129,7 @@ impl Drop for DisplayDiscovery {
     }
 }
 
-fn stop_daemon(daemon: &ServiceDaemon) {
+pub(crate) fn stop_daemon(daemon: &ServiceDaemon) {
     let start = Instant::now();
     loop {
         match daemon.shutdown() {
@@ -176,7 +176,10 @@ fn discovery_interface(host: &str) -> Result<IpAddr, DiscoveryError> {
         .map_err(|_| DiscoveryError::UnavailableInterface)
 }
 
-fn check_interface(daemon: &ServiceDaemon, address: IpAddr) -> Result<(), DiscoveryError> {
+pub(crate) fn check_interface(
+    daemon: &ServiceDaemon,
+    address: IpAddr,
+) -> Result<(), DiscoveryError> {
     let status = daemon
         .status()?
         .recv_timeout(DAEMON_TIMEOUT)

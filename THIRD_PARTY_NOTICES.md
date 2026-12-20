@@ -85,6 +85,20 @@ aux conditions de la MPL-2.0 ainsi qu'aux conditions de la licence secondaire
 applicable à l'œuvre combinée.
 [Conditions Mozilla pour la distribution](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
 
+## Dépendances du kiosque Rust
+
+L’agent pilote le navigateur fourni par les paquets Debian `chromium`,
+`chromium-common` et `chromium-sandbox`. Il utilise `certutil`, fourni par
+`libnss3-tools`, pour préparer le profil de confiance isolé du contrôleur local.
+À la bascule, conserver les avis Debian des paquets effectivement installés
+dans l’image et identifier leurs versions dans l’inventaire de distribution.
+[Paquets Chromium Debian](https://packages.debian.org/trixie/source/chromium)
+· [Paquet libnss3-tools](https://packages.debian.org/trixie/libnss3-tools)
+
+`target-lexicon` 0.12.16 intervient dans la résolution des dépendances système
+à la compilation sous licence Apache-2.0 avec exception LLVM.
+[Licence et exception LLVM](https://llvm.org/docs/DeveloperPolicy.html#license)
+
 ## Données de certificats de la dépendance SMTP
 
 Le verrou Cargo répertorie `webpki-root-certs` 1.0.12 pour le vérificateur de
