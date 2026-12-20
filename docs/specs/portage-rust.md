@@ -166,6 +166,63 @@ DOCKER_CONTEXT="$contexte_local" KIOSK_PILOT_ENGINE=webkitgtk \
 | Vidéo YouTube dans une page synthétique | `https://contents-kiosk.test:18443/stage.html?scene=youtube-imbrique` |
 | Animations, français, menu et planning | `https://contents-kiosk.test:18443/stage.html?scene=animations`, `?scene=francais`, `?scene=menu`, `?scene=sport` |
 
+### Résultats du panel du lecteur
+
+| Conditions | Banc testé |
+| --- | --- |
+| Système et écran | Debian 13, Xvfb, 1280 × 720, lecteur JavaScript complet appairé au contrôleur de référence, contenus affichés dans son iframe |
+| Moteurs | Wry 0.57.4 avec WebKitGTK 2.54.3 et Chromium 156.0.8078.129 en rendu logiciel |
+| Architectures | ARM64 sur Lima/VZ, amd64 sur Hyper-V avec un hôte x86-64. CPU exprimé en pourcentage d’un cœur de l’invité. |
+
+| Contenu | ARM64 Wry | ARM64 Chromium | amd64 Wry | amd64 Chromium |
+| --- | --- | --- | --- | --- |
+| Grafana | Échec, route du tableau invalide | Échec, même erreur | Échec, même erreur | Échec, même erreur |
+| Home Assistant | Affiché correctement | Différences visibles, bandeau de traduction et barre de défilement | Affiché correctement | Différences visibles, bandeau de traduction et barre de défilement |
+| Google Slides | Affiché correctement, boucle observée | Différence visible, bandeau de traduction, boucle observée | Affiché correctement, boucle observée | Différence visible, bandeau de traduction, boucle observée |
+| YouTube direct | Échec, erreur 153 | Échec, erreur 153 | Échec, erreur 153 | Échec, erreur 153 |
+| YouTube dans une page synthétique | Échec, erreur 153 | Différence visible, lecture confirmée avec bandeau de traduction | Échec, erreur 153 | Différence visible, lecture confirmée avec bandeau de traduction |
+| MP4 H.264 | Affiché correctement, lecture muette en boucle | Affiché correctement, lecture muette en boucle | Affiché correctement, lecture muette en boucle | Affiché correctement, lecture muette en boucle |
+| WebM VP9 | Différence visible, timecode animé, compteur de boucles à zéro | Affiché correctement, lecture muette en boucle | Différence visible, timecode animé, compteur de boucles à zéro | Affiché correctement, lecture muette en boucle |
+| HLS | Affiché correctement via HLS.js et MSE | Affiché correctement, HLS natif | Affiché correctement via HLS.js et MSE | Affiché correctement, HLS natif |
+| Animations CSS et JavaScript | Différence visible, 15 animations, environ 29 rappels par seconde | Affiché correctement, 15 animations, environ 59 rappels par seconde | Différence visible, 15 animations, environ 19 rappels par seconde | Affiché correctement, 15 animations, environ 63 rappels par seconde |
+| WebGL | Affiché correctement, Aquarium à 19–20 i/s | Échec de création du contexte | Affiché correctement, Aquarium à 15–16 i/s | Échec de création du contexte |
+| Français, émojis et police web | Différences visibles, trois émojis manquants | Différences visibles, trois émojis manquants et léger écart de mise en page | Différences visibles, trois émojis manquants | Différences visibles, trois émojis manquants, décalage vertical et bandeau de traduction |
+| Menu de restaurant | Affiché correctement | Différence visible, bandeau de traduction | Affiché correctement | Différence visible, bandeau de traduction |
+| Planning de salle de sport | Affiché correctement | Différence visible, bandeau de traduction | Affiché correctement | Différence visible, bandeau de traduction |
+
+| PSS médiane (Mio) et CPU médian (% d’un cœur) | ARM64 Wry | ARM64 Chromium | amd64 Wry | amd64 Chromium |
+| --- | ---: | ---: | ---: | ---: |
+| Menu de restaurant | 212,8 / 0,33 | 397,5 / 0,82 | 256,9 / 0,99 | 408,4 / 1,31 |
+| MP4 H.264 | 268,4 / 20,93 | 439,1 / 14,72 | 320,0 / 48,50 | 424,6 / 32,94 |
+| WebM VP9 | 273,1 / 22,30 | 436,5 / 9,02 | 323,8 / 47,52 | 447,4 / 17,49 |
+| HLS | 293,3 / 21,09 | 438,9 / 7,27 | 343,0 / 47,12 | 449,5 / 16,16 |
+| Animations | 287,9 / 73,58 | 511,6 / 31,17 | 337,4 / 103,50 | 523,7 / 60,13 |
+| Français | 284,2 / 0,00 | 431,7 / 0,00 | 329,4 / 0,33 | 443,0 / 0,00 |
+| Planning | 284,2 / 0,33 | 435,7 / 0,49 | 329,9 / 0,99 | 446,2 / 0,98 |
+| Grafana | 473,6 / 0,33 | 503,5 / 0,33 | 494,7 / 0,65 | 516,4 / 0,66 |
+| Google Slides | 565,8 / 1,33 | 490,2 / 0,66 | 587,0 / 3,46 | 501,4 / 1,62 |
+| YouTube direct | 527,0 / 0,49 | 496,2 / 0,66 | 590,5 / 1,44 | 524,5 / 1,95 |
+| YouTube dans une page synthétique | 487,9 / 0,98 | 539,5 / 10,28 | 562,1 / 1,92 | 575,3 / 35,39 |
+| WebGL | 639,0 / 187,76 | 409,6 / 0,15 | 841,1 / 214,16 | 469,1 / 0,17 |
+| Home Assistant | 397,5 / 0,33 | 427,3 / 0,17 | 743,2 / 0,80 | 570,1 / 0,49 |
+
+Chaque médiane de PSS utilise cinq relevés. Chaque médiane CPU utilise les quatre relevés qui suivent le premier prélèvement de chargement.
+
+| Paquet GStreamer installé pour WebKitGTK | Éléments répertoriés pour le banc | amd64 (Kio) | ARM64 (Kio) |
+| --- | --- | ---: | ---: |
+| `gstreamer1.0-plugins-base` | Lecture et conversion de base | 2 610 | 3 156 |
+| `gstreamer1.0-libav` | `avdec_h264` | 293 | 281 |
+| `gstreamer1.0-plugins-good` | `vp9dec`, démultiplexeurs MP4 et WebM, `hlsdemux2`, HTTPS | 8 139 | 10 138 |
+| `gstreamer1.0-plugins-bad` | `hlsdemux`, `tsdemux`, `h264parse` | 11 984 | 15 721 |
+| Total installé hors dépendances | Quatre paquets | 23 026 | 29 296 |
+
+| PSS sur le menu pendant la rotation (Mio) | Début après le panel | 1 h | 2 h |
+| --- | ---: | ---: | ---: |
+| ARM64 Wry | 327,61 | 415,71 | 906,96 |
+| ARM64 Chromium | 345,29 | 357,28 | 361,16 |
+| amd64 Hyper-V Wry | 742,01 | 1 052,63 | 1 104,00 |
+| amd64 Hyper-V Chromium | 469,33 | 479,70 | 487,26 |
+
 ## Qualification des PR
 
 La qualification publique utilise les runners GitHub Hosted avec `runs-on: ubuntu-24.04`. Les tests complets, la construction Docker et Debian, le smoke et le scénario Keycloak passent dans ce workflow. Les mesures sous Xvfb, la comparaison des moteurs et les captures se font localement. Les services de test utilisent des espaces isolés et des données fictives. Supprimer les conteneurs et volumes de test à la fin de chaque exécution, y compris sur échec.
