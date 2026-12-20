@@ -112,7 +112,7 @@ dans l’image et identifier leurs versions dans l’inventaire de distribution.
 [Paquets Chromium Debian](https://packages.debian.org/trixie/source/chromium)
 · [Paquet libnss3-tools](https://packages.debian.org/trixie/libnss3-tools)
 
-`target-lexicon` 0.12.16 intervient dans la résolution des dépendances système
+`target-lexicon` 0.13.5 intervient dans la résolution des dépendances système
 à la compilation sous licence Apache-2.0 avec exception LLVM.
 [Licence et exception LLVM](https://llvm.org/docs/DeveloperPolicy.html#license)
 

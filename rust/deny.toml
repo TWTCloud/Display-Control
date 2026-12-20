@@ -9,7 +9,7 @@ allow = ["MPL-2.0"]
 
 # Used by system-deps to identify the build target.
 [[licenses.exceptions]]
-crate = "target-lexicon@0.12.16"
+crate = "target-lexicon@0.13.5"
 allow = ["Apache-2.0 WITH LLVM-exception"]
 
 # Certificate data from the Android verifier. It is absent from the Linux runtime graph.
