@@ -661,8 +661,13 @@ impl RemoteHub {
         let mut states = Vec::with_capacity(live.bindings.len());
         for binding in live.bindings.values() {
             let row = &binding.row;
-            announced.push(json!({"output":row.output,"surface_id":row.id,
-                "generation":row.generation,"capabilities":row.capabilities()?}));
+            let capabilities = row.capabilities()?;
+            let mut surface = json!({"output":row.output,"surface_id":row.id,
+                "generation":row.generation,"capabilities":capabilities});
+            if let Some(preference) = row.preference_for(&capabilities) {
+                surface["update_preference"] = json!(preference);
+            }
+            announced.push(surface);
             states.push(Value::Object(row.state_v2()?));
         }
         let capabilities = if self.relay.is_some() {
@@ -1028,6 +1033,33 @@ impl RemoteHub {
         Self::push(&mut registry, &row)
     }
 
+    /// Send only a committed preference for the current negotiated v2 binding.
+    pub fn update_preference_changed(&self, workspace: &str, id: &str) -> Result<(), StoreError> {
+        let mut registry = self.lock()?;
+        let Some(live) = registry
+            .by_surface
+            .get(id)
+            .and_then(|link| registry.links.get(link))
+            .filter(|live| live.version() == Version::Two && live.active(Instant::now()))
+        else {
+            return Ok(());
+        };
+        let row = self.store.row(workspace, id)?;
+        let Some(binding) = live.bindings.get(&row.output).filter(|binding| {
+            binding.row.id == id
+                && binding.row.workspace_id == workspace
+                && binding.row.generation == row.generation
+        }) else {
+            return Ok(());
+        };
+        if let Some(preference) = row.preference_for(&row.capabilities()?)
+            && preference.revision > binding.row.update_preference.revision
+        {
+            Self::push(&mut registry, &row)?;
+        }
+        Ok(())
+    }
+
     fn push(registry: &mut Registry, row: &RemoteRow) -> Result<bool, StoreError> {
         let Some(live) = registry
             .by_surface
@@ -1143,4 +1175,97 @@ fn epoch_seconds() -> i64 {
         .ok()
         .and_then(|duration| i64::try_from(duration.as_secs()).ok())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::OpenFlags;
+
+    use super::*;
+    use crate::entitlements::{Mode, Settings};
+    use crate::storage::displays::{DisplayStore, UpdateChannel};
+    use crate::storage::{DATABASE_NAME, connect, schema};
+    use crate::updates::UPDATE_PREFERENCE_CAPABILITY;
+
+    #[test]
+    fn a_channel_change_reaches_only_an_agent_with_the_negotiated_capability() {
+        for negotiated in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join(DATABASE_NAME);
+            let now = epoch_seconds();
+            schema::migrate(&path, now).unwrap();
+            let db = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let workspace: String = db
+                .query_row("SELECT id FROM workspaces WHERE lan_access=1", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            drop(db);
+            let mut settings = Settings::from_environment().unwrap();
+            settings.mode = Mode::AllowAll;
+            let origin = "https://controller.example.test";
+            let store = RemoteStore::new(path.clone(), origin.to_owned(), settings);
+            let displays = DisplayStore::new(path);
+            let fixture = serde_json::from_str(include_str!(
+                "../../../tests/fixtures/reader/valid/hello_docker_enrolment_token.json"
+            ))
+            .unwrap();
+            let mut hello = v2::parse_hello(&fixture).unwrap();
+            hello.enrolment_token = store.create_enrolment_token(&workspace, now).unwrap();
+            if negotiated {
+                hello.surfaces[0]
+                    .capabilities
+                    .push(UPDATE_PREFERENCE_CAPABILITY.into());
+            }
+
+            let hub = RemoteHub::new(store, origin.to_owned(), None);
+            let (link, mut outbox) = Link::new();
+            hub.accept_v2(link, "192.0.2.1".into(), hello, now).unwrap();
+            let mut receive = || -> Value {
+                let raw = outbox.frames.try_recv().unwrap();
+                v2::decode(&raw, v2::CONTROLLER_MESSAGES).unwrap()
+            };
+            assert_eq!(receive()["type"], "enrolled");
+            let welcome = receive();
+            assert_eq!(welcome["type"], "welcome");
+            let snapshot = receive();
+            assert_eq!(snapshot["type"], "snapshot");
+            let surface = &welcome["surfaces"][0];
+            let state = &snapshot["surfaces"][0];
+            let id = surface["surface_id"].as_str().unwrap();
+            if negotiated {
+                let stable = &surface["update_preference"];
+                assert_eq!(stable["channel"], "stable");
+                assert_eq!(stable["revision"], 0);
+                assert!(
+                    stable["epoch"]
+                        .as_str()
+                        .unwrap()
+                        .parse::<uuid::Uuid>()
+                        .is_ok()
+                );
+                assert_eq!(&state["update_preference"], stable);
+            } else {
+                assert!(surface.get("update_preference").is_none());
+                assert!(state.get("update_preference").is_none());
+            }
+
+            displays
+                .set_update_channel(&workspace, id, UpdateChannel::Test)
+                .unwrap();
+            hub.update_preference_changed(&workspace, id).unwrap();
+            if negotiated {
+                let changed = receive();
+                assert_eq!(changed["type"], "state");
+                assert_eq!(changed["surface_id"], id);
+                assert_eq!(changed["revision"], state["revision"]);
+                assert_eq!(
+                    changed["update_preference"],
+                    json!({"epoch":state["update_preference"]["epoch"],"channel":"test","revision":1})
+                );
+                hub.update_preference_changed(&workspace, id).unwrap();
+            }
+            assert!(outbox.frames.try_recv().is_err());
+        }
+    }
 }

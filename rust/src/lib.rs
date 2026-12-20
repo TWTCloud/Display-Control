@@ -14,7 +14,10 @@ pub mod relay;
 pub mod remote;
 pub mod storage;
 pub mod surfaces;
+pub mod updates;
 pub mod usage;
 pub mod web;
 
-pub const RELEASE_LABEL: &str = concat!("BETA · v", env!("CARGO_PKG_VERSION"));
+pub const APPLICATION_VERSION: &str = env!("DISPLAY_CONTROL_BUILD_VERSION");
+pub const APPLICATION_BUILD_ID: &str = env!("DISPLAY_CONTROL_BUILD_ID");
+pub const RELEASE_LABEL: &str = concat!("BETA · v", env!("DISPLAY_CONTROL_BUILD_VERSION"));

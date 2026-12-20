@@ -1,8 +1,25 @@
 # Notices des composants tiers de Display Control
 
-Cette distribution accompagne l’image `ghcr.io/twtcloud/display-control-preview@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917` (`linux/amd64`).
 Display Control est sous GNU AGPLv3. Voir [LICENSE](LICENSE).
-Les [sources de l’application](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1) accompagnent cette version.
+
+L’image Rust contient `/app/THIRD_PARTY_DEBIAN_RUNTIME.tsv` avec les versions
+binaires et sources installées. Les notices Debian sont sous `/usr/share/doc`
+et les versions exactes des sources sont accessibles dans le snapshot
+sélectionné par le Dockerfile. Le paquet client utilise le navigateur et son
+sandbox depuis Debian, ainsi que l’outil NSS `certutil`.
+[Sources de Chromium et de son sandbox](https://packages.debian.org/source/trixie/chromium) ·
+[Sources de NSS](https://packages.debian.org/source/trixie/nss)
+
+Les profils seccomp et AppArmor du rôle kiosque dérivent des profils Docker
+de Moby v26.1.5 sous Apache-2.0. Ils autorisent les espaces de noms utilisés
+par le sandbox Chromium. [Sources de Moby](https://github.com/moby/moby/tree/v26.1.5/profiles) ·
+[Licence du profil](compose/kiosk/LICENSE-APACHE-2.0)
+
+## Distribution Python historique
+
+L’image historique est `ghcr.io/twtcloud/display-control-preview@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917` (`linux/amd64`).
+Les [sources de l’application](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1)
+accompagnent cette version.
 
 L’inventaire `THIRD_PARTY_PACKAGES.tsv` associe les 300 paquets binaires
 effectivement installés aux 193 versions de paquets source Debian

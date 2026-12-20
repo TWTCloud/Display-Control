@@ -9,7 +9,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { createClient, csrfToken, login, runCli, startController } from "./support.mjs";
+import { createClient, csrfToken, legacySource, login, runCli, startController } from "./support.mjs";
 
 const output = "VGA-1";
 const contentUrl = "https://content.example.invalid/panneau";
@@ -32,7 +32,8 @@ async function startAgent(t, controllerOrigin) {
       TMPDIR: directory,
       LANG: "C.UTF-8",
       PYTHONNOUSERSITE: "1",
-      PYTHONPATH: process.cwd(),
+      PYTHONDONTWRITEBYTECODE: "1",
+      PYTHONPATH: legacySource,
     },
     stdio: "ignore",
   });
@@ -145,6 +146,7 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
     "Le second espace ne voit aucun écran de l’espace d’origine.");
   const otherCsrf = csrfToken(isolatedPage, "/logout");
   await submit(otherWorkspace, display + "/power", otherCsrf, { value: "off" }, 404);
+  await submit(otherWorkspace, display + "/update-channel", otherCsrf, { value: "test" }, 404);
   await submit(otherWorkspace, display + "/revoke", otherCsrf, {}, 404);
   assert.equal((await agent.events()).length, 1, "Les commandes d’un autre espace ne touchent pas l’agent.");
 
@@ -153,6 +155,10 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
     await submit(admin, action, csrfToken(await dashboard(admin), action), fields);
   }
 
+  await control("update-channel", { value: "test" });
+  assert.ok((await dashboard(admin)).includes('<option value="test" selected>'),
+    "Le choix reste enregistré avec l’ancien agent qui ne connaît pas la route.");
+  assert.equal((await agent.events()).length, 1, "Le changement de canal ne modifie pas le rendu.");
   await control("url", { value: contentUrl });
   assert.ok((await dashboard(admin)).includes(contentUrl), "Le tableau de bord présente la page HTTPS affectée.");
   await control("refresh");

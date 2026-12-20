@@ -9,6 +9,7 @@ use crate::auth::ui::{AccessCopy, Locale, Page, Screen};
 use crate::entitlements::{PlanState, Snapshot};
 use crate::relay::dashboard_ui::{RelaySection, present_url};
 use crate::remote::enrolment_ui::RemoteForm;
+use crate::storage::displays::UpdateChannel;
 
 const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -61,6 +62,7 @@ pub struct DisplayCard<'a> {
     pub offline_for: Option<i64>,
     pub render_status: Option<&'a str>,
     pub restore_pending: bool,
+    pub update_channel: Option<UpdateChannel>,
     pub web: Option<WebControls>,
     pub remote: Option<RemoteControls<'a>>,
 }
@@ -580,4 +582,63 @@ pub fn render_status(
         note: copy.note,
     }
     .render()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Template)]
+    #[template(
+        source = "{% import \"controller/display_card.html\" as cards %}{{ cards::display(view, csrf, locale) }}",
+        ext = "html"
+    )]
+    struct TestDisplayCard<'a> {
+        view: CardView<'a>,
+        csrf: &'a str,
+        locale: Locale,
+    }
+
+    #[test]
+    fn update_channel_form_shows_the_saved_option_in_french_and_english() {
+        let mut card = DisplayCard {
+            id: "fixture",
+            display_id: "HDMI-1",
+            label: "Display",
+            agent_url: "https://agent.example.test",
+            url: "",
+            input_url: None,
+            power: "on",
+            transport: Transport::Lan,
+            offline_for: None,
+            render_status: None,
+            restore_pending: false,
+            update_channel: Some(UpdateChannel::Stable),
+            web: None,
+            remote: None,
+        };
+        let render = |card: &DisplayCard<'_>, locale| {
+            TestDisplayCard {
+                view: CardView::new(card, locale, None, None),
+                csrf: "fixture-csrf",
+                locale,
+            }
+            .render()
+            .unwrap()
+        };
+        let french = render(&card, Locale::French);
+        assert!(french.contains(r#"action="/displays/fixture/update-channel""#));
+        assert!(french.contains("Canal de mise à jour"));
+        assert!(french.contains(r#"name="csrf" value="fixture-csrf""#));
+        assert!(french.contains(r#"value="stable" selected"#));
+
+        card.update_channel = Some(UpdateChannel::Test);
+        let english = render(&card, Locale::English);
+        assert!(english.contains("Update channel"));
+        assert!(english.contains(r#"value="test" selected"#));
+
+        card.update_channel = None;
+        card.transport = Transport::Web;
+        assert!(!render(&card, Locale::English).contains("/update-channel"));
+    }
 }

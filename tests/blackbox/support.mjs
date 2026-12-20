@@ -11,11 +11,16 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const loopback = "127.0.0.1";
+export const legacySource = process.env.DISPLAY_CONTROL_LEGACY_SOURCE ?? "/contract-tests/fixtures/legacy";
+
+export function legacyController(options = {}) {
+  return { ...options, cwd: legacySource, command: ["python3", "-B", "-m", "display_control"] };
+}
 
 function commandLine(command) {
   if (command === undefined) {
     try {
-      command = JSON.parse(process.env.DISPLAY_CONTROL_COMMAND ?? '["python3","-m","display_control"]');
+      command = JSON.parse(process.env.DISPLAY_CONTROL_COMMAND ?? '["display-control"]');
     } catch {
       throw new TypeError("DISPLAY_CONTROL_COMMAND must be a JSON array of command arguments");
     }

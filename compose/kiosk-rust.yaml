@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Additional isolation profiles for the Rust client and X11 mixed role.
+services:
+  display-control:
+    security_opt:
+      - seccomp:./kiosk/chromium-seccomp.json
+      - apparmor:display-control-kiosk

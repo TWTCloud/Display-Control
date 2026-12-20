@@ -10,6 +10,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
+use subtle::ConstantTimeEq as _;
 use thiserror::Error;
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -17,8 +18,9 @@ use uuid::Uuid;
 use crate::auth::secrets::Secrets;
 use crate::storage::account_commands::{DeletionResult, DisplaySnapshot};
 use crate::storage::displays::{
-    Display, DisplayControl, DisplayStore, LanRevision, PendingLan, StoreError,
+    Display, DisplayControl, DisplayStore, LanRevision, PendingLan, StoreError, UpdateChannel,
 };
+use crate::updates::ScopedUpdatePreference;
 
 use super::agent_http::{
     AgentHttpError, fetch_fingerprint, normalize_agent_url, normalize_http_url, pinned_request,
@@ -26,6 +28,7 @@ use super::agent_http::{
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(1);
+const PREFERENCE_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_DISPLAY_LENGTH: usize = 100;
 // Preserve the unreserved characters used by Python's quote(safe="").
 const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -225,16 +228,56 @@ impl DisplayService {
             store.finish_lan(&pending_row, &output, &default_label, &sealed_token)
         })
         .await;
+        let target = AgentTarget {
+            origin: &pending.agent_url,
+            fingerprint: &pending.agent_fingerprint,
+            display_id,
+        };
         if result.is_err() {
-            let target = AgentTarget {
-                origin: &pending.agent_url,
-                fingerprint: &pending.agent_fingerprint,
-                display_id,
-            };
             // The agent accepted the pairing before SQLite could commit it locally.
             let _ = target.revoke(token, CLEANUP_TIMEOUT).await;
         }
         result
+    }
+
+    pub(crate) async fn set_update_channel(
+        &self,
+        secrets: &Secrets,
+        workspace_id: &str,
+        id: &str,
+        channel: UpdateChannel,
+    ) -> Result<Display, DisplayError> {
+        let (workspace_id, id) = (workspace_id.to_owned(), id.to_owned());
+        let control = storage(&self.store, move |store| {
+            store.set_update_channel(&workspace_id, &id, channel)?;
+            store.control(&workspace_id, &id)
+        })
+        .await?;
+        if control.display.transport == "lan"
+            && control.display.state == "paired"
+            && let Some(sealed) = control.sealed_token.as_deref()
+            && let Ok(token) = open_token(secrets, sealed)
+        {
+            AgentTarget::from(&control)
+                .deliver_update_preference(&token, scoped_preference(&control))
+                .await;
+        }
+        Ok(control.display)
+    }
+
+    pub(crate) fn current_lan_update_preference(
+        &self,
+        secrets: &Secrets,
+        ticket: &str,
+        supplied_token: &str,
+    ) -> Result<Option<ScopedUpdatePreference>, DisplayError> {
+        let Some((sealed, preference)) = self.store.lan_update_preference(ticket)? else {
+            return Ok(None);
+        };
+        let Ok(expected) = open_token(secrets, &sealed) else {
+            return Ok(None);
+        };
+        Ok(bool::from(expected.as_bytes().ct_eq(supplied_token.as_bytes())).then_some(preference))
     }
 
     pub async fn command(
@@ -444,6 +487,14 @@ impl Drop for Reservation {
     }
 }
 
+fn scoped_preference(control: &DisplayControl) -> ScopedUpdatePreference {
+    ScopedUpdatePreference {
+        epoch: control.update_epoch,
+        channel: control.display.update_channel,
+        revision: control.display.update_channel_revision,
+    }
+}
+
 struct AgentTarget<'a> {
     origin: &'a str,
     fingerprint: &'a str,
@@ -467,6 +518,20 @@ impl AgentTarget<'_> {
             self.origin,
             utf8_percent_encode(self.display_id, PATH_SEGMENT)
         )
+    }
+
+    async fn deliver_update_preference(&self, token: &str, preference: ScopedUpdatePreference) {
+        // The controller has committed the preference before attempting delivery.
+        // An offline agent or an older agent returning 404 leaves that choice intact.
+        let _ = pinned_request(
+            &format!("{}/update-channel", self.endpoint("displays")),
+            self.fingerprint,
+            Method::PUT,
+            Some(&json!(preference)),
+            Some(token),
+            PREFERENCE_TIMEOUT,
+        )
+        .await;
     }
 
     async fn revoke(&self, token: &str, timeout: Duration) -> Result<(), DisplayError> {

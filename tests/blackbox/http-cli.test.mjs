@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { createClient, csrfToken, login, runCli, startController } from "./support.mjs";
+import { createClient, csrfToken, legacyController, login, runCli, startController } from "./support.mjs";
 
 const email = "fixture-owner@example.invalid";
 const password = "violet-kite-fixture-password";
 const workspaceId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const referenceController = ["python3", "-m", "display_control"];
 
 function parseJson(text, operation) {
   try {
@@ -138,7 +138,7 @@ test("Base64 configuration enables the shared password mode", { timeout: 25_000 
 
 test("Configured account sessions survive a controller swap", { timeout: 40_000 }, async (t) => {
   const env = { DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
-  const first = await startController(t, { command: referenceController, env });
+  const first = await startController(t, legacyController({ env }));
   const browser = first.client();
   let pythonCookie;
   try {
@@ -147,7 +147,11 @@ test("Configured account sessions survive a controller swap", { timeout: 40_000 
   } finally {
     await first.stop();
   }
-  const candidate = await startController(t, { directory: first.directory, env });
+  const migratedDirectory = await mkdtemp(join(tmpdir(), "display-control-cookie-migration-"));
+  t.after(() => rm(migratedDirectory, { recursive: true, force: true }));
+  // The archived controller reads its original schema when verifying the cookie Rust renewed.
+  await cp(first.directory, migratedDirectory, { recursive: true });
+  const candidate = await startController(t, { directory: migratedDirectory, env });
   let candidateCookie;
   try {
     const client = candidate.client();
@@ -165,6 +169,13 @@ test("Configured account sessions survive a controller swap", { timeout: 40_000 
     assert.equal(account.status, 200, "The session renewed by the candidate survives a restart");
   } finally {
     await restarted.stop();
+  }
+  const again = await startController(t, legacyController({ directory: first.directory, env }));
+  try {
+    const account = await again.client().request("/account", { headers: { cookie: candidateCookie } });
+    assert.equal(account.status, 200, "Python accepts the cookie issued by the other controller");
+  } finally {
+    await again.stop();
   }
 });
 

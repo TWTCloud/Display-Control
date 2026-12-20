@@ -14,6 +14,10 @@ use crate::entitlements::{self, Mode, Plan, PlanState, Settings, Snapshot, nonne
 use crate::storage::{DATABASE_NAME, restore};
 use crate::usage;
 
+#[cfg(target_os = "linux")]
+pub mod channel_fetch;
+mod update;
+
 const INVALID_ARGUMENTS: &str =
     "Arguments invalides : utilisez --help pour la syntaxe de la commande.";
 const INVALID_WORKSPACE: &str =
@@ -23,6 +27,12 @@ const PERIOD_FORMAT: &str = " Format ISO accepté : YYYY-MM-DDTHH:MM:SSZ.";
 pub fn dispatch(args: &[OsString]) -> Option<u8> {
     let (command, args) = args.split_first()?;
     let command = command.to_str()?;
+    if command == "check-workspace-integrity" {
+        return Some(audit_arguments(args));
+    }
+    if command == "update" {
+        return Some(update::dispatch(args));
+    }
     let kind = Command::from_name(command)?;
     let Some(arguments) = args
         .iter()
@@ -39,6 +49,18 @@ pub fn dispatch(args: &[OsString]) -> Option<u8> {
         Arguments::Invalid => kind.invalid_usage(),
         Arguments::Ready(options) => execute(kind, options),
     })
+}
+
+pub fn audit_arguments(args: &[std::ffi::OsString]) -> u8 {
+    if let [file] = args
+        && let Ok(report) = crate::storage::audit::audit(std::path::Path::new(file))
+        && let Ok(output) = serde_json::to_string(&report)
+    {
+        println!("{output}");
+        return report.exit_code();
+    }
+    println!("{{\"status\":\"audit_impossible\"}}");
+    2
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

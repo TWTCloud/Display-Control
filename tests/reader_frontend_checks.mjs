@@ -1,13 +1,25 @@
 // Manual browser-contract checks: node --test tests/reader_frontend_checks.mjs
-// No Node runtime or dependency is required by the Python CI.
 // Cooperative targets echo protocol_version, nonce, generation and revision from
 // display-control.render.challenge in a display-control.render.ready postMessage.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createReaderApi, createPlayer, readerBootstrapRoute } from "../display_control/reader/player.js";
 import { createConnection } from "../display_control/reader/connection.js";
 import { createTabLease } from "../display_control/reader/instance.js";
 import { createPairing } from "../display_control/reader/pairing.js";
+
+test("the pairing screen keeps a square quiet zone and bounded rendering", async () => {
+  const stylesheet = await readFile(new URL("../display_control/screens.css", import.meta.url), "utf8");
+  const qrRule = stylesheet.match(/\.qr\s*\{([^}]+)\}/)?.[1];
+  assert.match(qrRule ?? "", /width:\s*clamp\(280px, 25vw, 360px\)/);
+  assert.doesNotMatch(qrRule ?? "", /border-radius/);
+  assert.doesNotMatch(stylesheet, /(?:animation:\s*breathe\b|max-height:\s*800px)/);
+  for (const width of [1400, 1000, 700]) {
+    assert.ok(stylesheet.includes(`@media (max-width: ${width}px)`));
+  }
+  assert.match(stylesheet, /body\[data-low-power="true"\]\s*\*\s*\{\s*animation:\s*none\s*!important/);
+});
 
 class FakeFrame {
   constructor() {

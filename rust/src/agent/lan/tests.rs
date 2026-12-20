@@ -17,16 +17,213 @@ const COMMAND: &str = "08406730-32a4-4a56-8726-a4853a75c88a";
 
 #[derive(Default)]
 struct Effects {
+    count: AtomicUsize,
     power_changes: AtomicUsize,
 }
 
 impl DisplayEffects for Effects {
     fn apply(&self, _output: &str, effect: DisplayEffect) -> Result<(), EffectError> {
+        self.count.fetch_add(1, Ordering::Relaxed);
         if matches!(effect, DisplayEffect::Power(_)) {
             self.power_changes.fetch_add(1, Ordering::Relaxed);
         }
         Ok(())
     }
+}
+
+#[test]
+fn update_preferences_are_authenticated_per_output_and_retried_without_display_effects() {
+    let directory = tempfile::tempdir().unwrap();
+    let outputs = [DISPLAY.to_owned(), "VGA-1".to_owned()];
+    let effects = Arc::new(Effects::default());
+    let open = || {
+        AgentState::open(
+            directory.path(),
+            &outputs,
+            AgentAddresses::default(),
+            effects.clone(),
+        )
+        .unwrap()
+    };
+    let state = open();
+    let pair = |state: &AgentState, output: &str| {
+        let code = state.pairing_snapshot(output).unwrap().code;
+        state.lan_pair(
+            &json!({
+                "display_id": output,
+                "code": code,
+                "server_url": "https://controller.example.invalid:8780",
+                "server_fingerprint": "b".repeat(64),
+                "success_url": "https://controller.example.invalid:8780/pairing/success/synthetic",
+            }),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+        )
+        .unwrap()
+    };
+    let first = pair(&state, DISPLAY);
+    let auth = format!("Bearer {}", first.token);
+    let other_auth = format!("Bearer {}", pair(&state, &outputs[1]).token);
+    let epoch = Uuid::new_v4();
+    let requested = || json!({"epoch":epoch, "channel": "test", "revision": 3});
+    let stable = UpdatePreference {
+        channel: UpdateChannel::Stable,
+        revision: 0,
+    };
+    let test = UpdatePreference {
+        channel: UpdateChannel::Test,
+        revision: 3,
+    };
+    let previous_effects = effects.count.load(Ordering::Relaxed);
+
+    for rejected in [None, Some(other_auth.as_str()), Some(first.token.as_str())] {
+        assert_eq!(
+            state
+                .lan_set_update_preference(DISPLAY, requested(), rejected)
+                .unwrap_err()
+                .status(),
+            401
+        );
+        assert_eq!(
+            state
+                .lan_update_preference(DISPLAY, rejected)
+                .unwrap_err()
+                .status(),
+            401
+        );
+    }
+    assert_eq!(
+        state.lan_update_preference(DISPLAY, Some(&auth)).unwrap(),
+        stable
+    );
+    for change in [
+        json!({"epoch":epoch, "channel": "nightly", "revision": 3}),
+        json!({"epoch":epoch, "channel": "test", "revision": -1}),
+    ] {
+        assert_eq!(
+            state
+                .lan_set_update_preference(DISPLAY, change, Some(&auth))
+                .unwrap_err()
+                .status(),
+            422
+        );
+    }
+    assert_eq!(
+        state
+            .lan_set_update_preference(DISPLAY, requested(), Some(&auth))
+            .unwrap_err()
+            .status(),
+        409
+    );
+    let (identity, sequence) = {
+        let mut inner = state.inner().unwrap();
+        let identity = ProbeIdentity::from_record(&inner.displays[DISPLAY]);
+        inner.health.entry(DISPLAY.into()).or_default().issued = 1;
+        (identity, 1)
+    };
+    state
+        .complete_lan_probe(
+            DISPLAY,
+            &identity,
+            sequence,
+            true,
+            Some(ScopedUpdatePreference {
+                epoch,
+                channel: UpdateChannel::Stable,
+                revision: 0,
+            }),
+        )
+        .unwrap();
+    for change in [
+        requested(),
+        requested(),
+        json!({"epoch":epoch, "channel": "stable", "revision": 2}),
+    ] {
+        assert_eq!(
+            state
+                .lan_set_update_preference(DISPLAY, change, Some(&auth))
+                .unwrap(),
+            test
+        );
+    }
+    assert_eq!(
+        state
+            .lan_set_update_preference(
+                DISPLAY,
+                json!({"epoch":epoch, "channel": "stable", "revision": 3}),
+                Some(&auth),
+            )
+            .unwrap_err()
+            .status(),
+        409
+    );
+    let status = state.lan_display(DISPLAY, Some(&auth)).unwrap();
+    assert_eq!(status.revision, 0);
+    assert_eq!(status.power, Power::On);
+    assert!(status.url.is_empty());
+    assert_eq!(
+        state
+            .lan_update_preference(&outputs[1], Some(&other_auth))
+            .unwrap(),
+        stable
+    );
+    assert_eq!(effects.count.load(Ordering::Relaxed), previous_effects);
+    {
+        let mut inner = state.inner().unwrap();
+        inner.health.get_mut(DISPLAY).unwrap().issued = 2;
+    }
+    state
+        .complete_lan_probe(DISPLAY, &identity, 2, false, None)
+        .unwrap();
+    assert!(!state.inner().unwrap().displays[DISPLAY].update_preference_is_fresh());
+    assert_eq!(
+        state.lan_update_preference(DISPLAY, Some(&auth)).unwrap(),
+        test
+    );
+    drop(state);
+
+    let state = open();
+    assert_eq!(
+        state.lan_update_preference(DISPLAY, Some(&auth)).unwrap(),
+        test
+    );
+    let restored_epoch = Uuid::new_v4();
+    {
+        let mut inner = state.inner().unwrap();
+        inner.health.entry(DISPLAY.into()).or_default().issued = 1;
+    }
+    state
+        .complete_lan_probe(
+            DISPLAY,
+            &identity,
+            1,
+            true,
+            Some(ScopedUpdatePreference {
+                epoch: restored_epoch,
+                channel: UpdateChannel::Stable,
+                revision: 0,
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        state.lan_update_preference(DISPLAY, Some(&auth)).unwrap(),
+        stable
+    );
+    assert_eq!(
+        state
+            .lan_set_update_preference(DISPLAY, requested(), Some(&auth))
+            .unwrap_err()
+            .status(),
+        409
+    );
+
+    state.lan_revoke(DISPLAY, Some(&auth)).unwrap();
+    let new_auth = format!("Bearer {}", pair(&state, DISPLAY).token);
+    assert_eq!(
+        state
+            .lan_update_preference(DISPLAY, Some(&new_auth))
+            .unwrap(),
+        stable
+    );
 }
 
 #[test]

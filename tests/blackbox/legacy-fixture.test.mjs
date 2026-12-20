@@ -2,18 +2,17 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFile, cp, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { csrfToken, login, runCli, startController } from "./support.mjs";
+import { csrfToken, legacyController, login, runCli, startController } from "./support.mjs";
 import { connectWire } from "./wire.mjs";
 
 const run = promisify(execFile);
-const legacyCommand = ["python3", "-m", "display_control"];
-const legacySource = process.env.DISPLAY_CONTROL_LEGACY_SOURCE ?? "/contract-tests/fixtures/legacy";
 const storageExecutable = process.env.DISPLAY_CONTROL_STORAGE_COMMAND;
+const expectedSchema = process.env.DISPLAY_CONTROL_EXPECTED_SCHEMA;
 const dbName = "controller.sqlite3";
 const fixtureUrl = "https://content.example.invalid/avant-portage";
 const account = { email: "migration@example.invalid", password: "synthetic-migration-password" };
@@ -76,6 +75,18 @@ function schemaObjects(file) {
     FROM (SELECT type, name, tbl_name FROM sqlite_master ORDER BY type, name);`);
 }
 
+function verifyTargetSchema(version) {
+  if (expectedSchema !== undefined) {
+    assert.equal(String(version), expectedSchema, "La base utilise le schéma livré par la candidate Rust.");
+  }
+}
+
+async function verifyHistoricalBackup(file, expected) {
+  assert.ok(/^controller\.sqlite3\.v8-\d{8}T\d{6}Z\.bak$/.test(basename(file)));
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.deepEqual(await readDatabase(file), expected);
+}
+
 async function enrolScreen(t, app, client) {
   const helloPath = new URL("../fixtures/reader/valid/hello_docker_enrolment_token.json", import.meta.url);
   const hello = parseJson(await readFile(helloPath, "utf8"), "Fixture hello Docker");
@@ -116,7 +127,7 @@ async function createHistoricalFixture(t) {
   const original = join(directory, "original");
   const invalidated = join(directory, "invalidated-by-python");
   await mkdir(original, { mode: 0o700 });
-  const legacy = { cwd: legacySource, command: legacyCommand, directory: original };
+  const legacy = legacyController({ directory: original });
   const app = await startController(t, legacy);
   let cookie;
   let screen;
@@ -213,6 +224,20 @@ test("Base et sauvegarde réelles de v0.8.3-beta1, reprise du compte et de l’�
   } finally {
     await untouched.stop();
   }
+  const openedDatabase = join(opened, dbName);
+  const actual = await readDatabase(openedDatabase);
+  verifyTargetSchema(actual.version);
+  assert.deepEqual(actual, { ...fixture.originalState, version: actual.version });
+  if (actual.version > fixture.originalState.version) {
+    const backups = (await readdir(opened)).filter((name) => /^controller\.sqlite3\.v8-.*\.bak$/.test(name));
+    assert.equal(backups.length, 1, "L’ouverture ordinaire sauvegarde une fois la base historique.");
+    await verifyHistoricalBackup(join(opened, backups[0]), fixture.originalState);
+  }
+  if (!storageExecutable) {
+    const fresh = await startController(t);
+    await fresh.stop();
+    assert.deepEqual(await schemaObjects(openedDatabase), await schemaObjects(join(fresh.directory, dbName)));
+  }
 
   const restored = join(fixture.directory, "restored-from-backup");
   await cp(fixture.original, restored, { recursive: true, filter: (source) => {
@@ -228,14 +253,10 @@ test("Base et sauvegarde réelles de v0.8.3-beta1, reprise du compte et de l’�
   const { version, ...data } = await readDatabase(join(restored, dbName));
   assert.equal(version, report.schema_version);
   assert.ok(version >= fixture.restoredState.version);
+  verifyTargetSchema(version);
   assert.deepEqual({ ...data, version: fixture.restoredState.version }, fixture.restoredState);
-  if (storageExecutable) {
-    assert.ok(/^controller\.sqlite3\.v8-\d{8}T\d{6}Z\.bak$/.test(report.backup));
-    const verifiedBackup = join(restored, report.backup);
-    assert.equal((await stat(verifiedBackup)).mode & 0o777, 0o600);
-    assert.deepEqual(await readDatabase(verifiedBackup), fixture.originalState);
-    t.diagnostic("Le stockage Rust restaure la sauvegarde Python et produit une copie privée vérifiée.");
-  }
+  await verifyHistoricalBackup(join(restored, report.backup), fixture.originalState);
+  t.diagnostic("La candidate a restauré la sauvegarde Python et produit une copie privée vérifiée.");
   const plan = await cli(["show-plan", fixture.workspace], { directory: restored });
   assert.equal(plan.max_screens, 4);
   assert.equal(plan.used, 1);

@@ -76,7 +76,7 @@ pub fn invalidate(directory: &Path, now: i64) -> Result<RestoreReport, RestoreEr
     let mut db = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let schema_version = version(&tx)?;
-    if schema_version != 8 && schema_version != schema::LATEST {
+    if !(8..=schema::LATEST).contains(&schema_version) {
         return Err(RestoreError::IncompatibleSchema);
     }
     if tx.query_row(
@@ -109,10 +109,8 @@ pub fn invalidate(directory: &Path, now: i64) -> Result<RestoreReport, RestoreEr
         .ok_or(RestoreError::BackupFailed)?
         .to_owned();
 
-    if schema_version == 8 {
-        schema::federation(&tx, now)?;
-        tx.pragma_update(None, "user_version", schema::LATEST)?;
-    }
+    schema::apply_restore_steps(&tx, schema_version, now)?;
+    schema::renew_update_preference_epoch(&tx)?;
 
     let invalidated = CredentialCounts {
         auth_sessions: tx.execute("DELETE FROM auth_sessions", [])?,
@@ -195,7 +193,13 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_700_000_000;
-    const BACKUP: &str = "controller.sqlite3.v9-20231114T221320Z.bak";
+
+    fn backup_name() -> String {
+        format!(
+            "controller.sqlite3.v{}-20231114T221320Z.bak",
+            schema::LATEST
+        )
+    }
 
     fn fixture(wal: bool) -> (TempDir, PathBuf, Connection) {
         let temporary = tempdir().unwrap();
@@ -268,11 +272,24 @@ mod tests {
                 .len()
                 > 32
         );
+        let epoch = |db: &Connection| -> String {
+            db.query_row("SELECT epoch FROM update_preference_epoch", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        db.execute(
+            "UPDATE displays SET update_channel='test', update_channel_revision=7,
+                    screen_token_hash='synthetic-preserved' WHERE id='v2'",
+            [],
+        )
+        .unwrap();
+        let original_epoch = epoch(&db);
         let report = invalidate(&directory, NOW).unwrap();
         assert_eq!(
             serde_json::to_value(&report).unwrap(),
             json!({
-                "schema_version": schema::LATEST, "backup": BACKUP,
+                "schema_version": schema::LATEST, "backup": backup_name(),
                 "invalidated": {
                     "auth_sessions": 1, "auth_challenges": 1, "reader_sessions": 1,
                     "reader_session_secrets": 1, "reader_tickets": 1, "reader_pairings": 1,
@@ -290,6 +307,20 @@ mod tests {
         );
         let backup = connect(&backup_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_original_rows(&backup);
+        assert_eq!(epoch(&backup), original_epoch);
+        assert_ne!(epoch(&db), original_epoch);
+        let preference_in = |db: &Connection| -> (String, i64, String) {
+            db.query_row(
+                "SELECT update_channel, update_channel_revision, screen_token_hash FROM displays WHERE id='v2'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            ).unwrap()
+        };
+        assert_eq!(
+            preference_in(&db),
+            ("test".into(), 7, "synthetic-preserved".into())
+        );
+        assert_eq!(preference_in(&db), preference_in(&backup));
 
         assert_eq!(integer(&db, "SELECT count(*) FROM auth_sessions"), 0);
         assert_eq!(integer(&db, "SELECT count(*) FROM reader_sessions"), 0);
@@ -380,14 +411,18 @@ mod tests {
             RestoreError::Database
         );
         assert_original_rows(&db);
-        let backup = connect(&directory.join(BACKUP), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let backup = connect(
+            &directory.join(backup_name()),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
         assert_original_rows(&backup);
     }
 
     #[test]
     fn backup_collision_does_not_overwrite_or_invalidate() {
         let (_temporary, directory, db) = fixture(false);
-        let backup = directory.join(BACKUP);
+        let backup = directory.join(backup_name());
         fs::write(&backup, b"existing synthetic backup").unwrap();
         assert_eq!(
             invalidate(&directory, NOW).unwrap_err(),
@@ -431,7 +466,7 @@ mod tests {
             invalidate(&directory, NOW).unwrap_err(),
             RestoreError::RelayGeneration
         );
-        assert!(!directory.join(BACKUP).exists());
+        assert!(!directory.join(backup_name()).exists());
         assert_eq!(
             integer(&db, "SELECT generation FROM relay_resources"),
             MAX_SAFE_INTEGER

@@ -17,8 +17,9 @@ use uuid::Uuid;
 use crate::controller::agent_http::normalize_http_url;
 use crate::entitlements::{self, Settings};
 use crate::reader::protocol as v2;
-use crate::storage::{connect, sessions::token_hash};
+use crate::storage::{connect, displays::parse_update_epoch, sessions::token_hash};
 use crate::surfaces::{self, CommandBinding, CommandReceipt, Surface, SurfaceError};
+use crate::updates::{ScopedUpdatePreference, UPDATE_PREFERENCE_CAPABILITY};
 
 use super::protocol::{
     Ack, AckStatus, ENROLMENT_TOKEN_SECONDS, Fields, MAX_ENROLMENT_TOKENS, MAX_OUTPUTS,
@@ -28,11 +29,12 @@ use super::protocol::{
 pub const LAST_SEEN_WRITE_SECONDS: i64 = 5;
 const REFRESH_RECEIPT_SECONDS: i64 = 90;
 const MAX_ENROLMENT_TOKENS_PER_INSTANCE: i64 = 1000;
-const DOCKER_CAPABILITIES: [&str; 4] = [
+const DOCKER_CAPABILITIES: [&str; 5] = [
     "content.navigate",
     "content.reload",
     "display.power.on",
     "display.power.off",
+    UPDATE_PREFERENCE_CAPABILITY,
 ];
 
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
@@ -95,6 +97,7 @@ pub struct RemoteRow {
     pub last_error: String,
     pub last_seen: Option<i64>,
     pub restore_pending: bool,
+    pub update_preference: ScopedUpdatePreference,
 }
 
 impl RemoteRow {
@@ -119,6 +122,11 @@ impl RemoteRow {
             last_error: row.get("last_error")?,
             last_seen: row.get("last_seen")?,
             restore_pending: row.get("restore_pending")?,
+            update_preference: ScopedUpdatePreference {
+                epoch: parse_update_epoch(row)?,
+                channel: row.get("update_channel")?,
+                revision: row.get("update_channel_revision")?,
+            },
         })
     }
 
@@ -165,6 +173,14 @@ impl RemoteRow {
             .map_err(|_| StoreError::storage())
     }
 
+    pub fn preference_for(&self, capabilities: &[String]) -> Option<ScopedUpdatePreference> {
+        (self.protocol_major == Some(2)
+            && capabilities
+                .iter()
+                .any(|name| name == UPDATE_PREFERENCE_CAPABILITY))
+        .then_some(self.update_preference)
+    }
+
     pub fn state_v2(&self) -> Result<Fields, StoreError> {
         let content = if self.url.is_empty() {
             Value::Null
@@ -178,8 +194,13 @@ impl RemoteRow {
             ("content".to_owned(), content),
         ]);
         let power_capability = format!("display.power.{}", self.power);
-        if self.capabilities()?.contains(&power_capability) {
+        let capabilities = self.capabilities()?;
+        if capabilities.contains(&power_capability) {
             state.insert("power".to_owned(), json!(self.power));
+        }
+        if let Some(preference) = self.preference_for(&capabilities) {
+            state.insert("surface_id".to_owned(), json!(self.id));
+            state.insert("update_preference".to_owned(), json!(preference));
         }
         Ok(state)
     }
@@ -813,7 +834,8 @@ pub fn authenticate_in(
         return Ok(None);
     }
     Ok(db.query_row(
-        "SELECT * FROM displays WHERE transport='remote' AND screen_token_hash=? AND display_id=?",
+        "SELECT displays.*, epoch AS update_epoch FROM displays JOIN update_preference_epoch ON singleton=1
+         WHERE transport='remote' AND screen_token_hash=? AND display_id=?",
         params![token_hash(token), output], RemoteRow::from_row,
     ).optional()?)
 }
@@ -821,7 +843,8 @@ pub fn authenticate_in(
 fn maybe_row(db: &Connection, workspace: &str, id: &str) -> Result<Option<RemoteRow>, StoreError> {
     Ok(db
         .query_row(
-            "SELECT * FROM displays WHERE id=? AND workspace_id=? AND transport='remote'",
+            "SELECT displays.*, epoch AS update_epoch FROM displays JOIN update_preference_epoch ON singleton=1
+             WHERE id=? AND workspace_id=? AND transport='remote'",
             params![id, workspace],
             RemoteRow::from_row,
         )

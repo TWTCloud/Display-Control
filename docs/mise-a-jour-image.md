@@ -5,42 +5,53 @@ l’épinglage fige les paquets, donc aussi leurs vulnérabilités connues.
 
 ## Base Debian et paquets APT
 
-Deux épingles du `Dockerfile` vont ensemble : le digest de `debian:13-slim` et
-`DEBIAN_SNAPSHOT`, l’horodatage de `snapshot.debian.org`.
+Le `Dockerfile` compile l’application dans l’image de construction Rust et
+copie le binaire dans l’image d’exécution Debian 13. Le digest de
+`debian:13-slim` et l’horodatage `DEBIAN_SNAPSHOT` vont ensemble. Les deux
+étages utilisent ce même instantané pour les paquets APT.
 
-1. Lire le digest actuel de la base :
+1. Lire le digest actuel de la base.
 
    ```bash
    docker buildx imagetools inspect debian:13-slim
    ```
 
-2. Si le digest a changé, actualiser le `FROM` et `DEBIAN_SNAPSHOT` ensemble.
+2. Si le digest a changé, actualiser le `FROM` Debian et `DEBIAN_SNAPSHOT` ensemble.
    L’horodatage de la base est dans son fichier
    `/etc/apt/sources.list.d/debian.sources`.
 3. Si le digest n’a pas changé mais que Debian publie un correctif utile, avancer
    seulement `DEBIAN_SNAPSHOT`.
 4. Un paquet déjà présent dans la base n’est pas mis à jour si les dépendances de
    l’application acceptent sa version : le nommer dans la ligne `apt-get install`.
-5. Ouvrir une PR. Le contrôle `Public source qualification` construit l’image et
-   l’essaie ; son journal donne la version de chaque paquet installé.
+5. Si la chaîne Rust change, actualiser aussi le digest de l’image de construction
+   et les versions utilisées par la recette Debian et `rust/rust-toolchain.toml`.
+6. Ouvrir une PR. Sur GitHub hébergé `ubuntu-24.04`, le contrôle
+   `Public source qualification` construit l’image et exécute la qualification
+   depuis ce commit. Son journal donne les versions installées.
 
 `snapshot.debian.org` est un service tiers, parfois lent. Si un téléchargement
 échoue, relancer le contrôle plus tard.
 
-## Dépendances Python
+## Dépendances Rust
 
-Les versions suivent celles des paquets Debian que l’image installe. Quand elles
-changent, aligner `requirements.in`, puis régénérer `requirements.lock` avec la
-commande de son en-tête. La CI installe le verrou, pas `requirements.in`.
+Déclarer les dépendances dans `rust/Cargo.toml` et enregistrer avec elles
+`rust/Cargo.lock`. Dependabot suit cet écosystème. Pour une mise à jour ciblée,
+utiliser `cargo update -p` depuis `rust/` avec le nom de la dépendance.
+La construction Docker et la recette Debian utilisent le verrou avec `--locked`.
+La CI contrôle les licences des dépendances Cargo avec
+`cargo deny --locked check licenses`. Le lecteur JavaScript reste embarqué
+depuis `display_control/reader` et conserve sa suite `node --test`.
 
 ## Avant de publier une image
 
-`THIRD_PARTY_NOTICES.md` et `THIRD_PARTY_PACKAGES.tsv` décrivent la dernière image
-**publiée**, pas celle que construit `main`. Les régénérer depuis l’image finale,
-avec les sources Debian correspondantes, avant toute publication :
+`THIRD_PARTY_NOTICES.md` et `THIRD_PARTY_PACKAGES.tsv` conservent la provenance
+de la dernière image publiée. Pour préparer les notices d’un nouveau candidat,
+utiliser l’image finale et les sources Debian correspondantes, puis ajouter
+l’inventaire et les licences issus du verrou Cargo du même commit.
+Le job qui a construit l’image peut relever les paquets Debian avec cette commande.
 
 ```bash
-docker run --rm --entrypoint dpkg-query IMAGE \
+docker run --rm --network none --entrypoint dpkg-query IMAGE \
   -W -f '${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n'
 ```
 

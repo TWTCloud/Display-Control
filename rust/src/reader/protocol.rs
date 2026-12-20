@@ -9,6 +9,8 @@ use thiserror::Error;
 use unicode_general_category::{GeneralCategory, get_general_category};
 use uuid::Uuid;
 
+use crate::updates::{ScopedUpdatePreference, UPDATE_PREFERENCE_CAPABILITY};
+
 mod json;
 #[cfg(test)]
 mod tests;
@@ -505,7 +507,14 @@ fn welcome(fields: &Fields) -> Result<(), ProtocolError> {
     for surface in surface_records(fields.get("surfaces"), INVALID)? {
         uuid(surface.get("surface_id"))?;
         integer(surface.get("generation"), 1)?;
-        surface_capabilities(surface.get("capabilities"))?;
+        let capabilities = surface_capabilities(surface.get("capabilities"))?;
+        if update_preference(surface)?.is_some() {
+            require(
+                capabilities
+                    .iter()
+                    .any(|capability| capability.as_str() == Some(UPDATE_PREFERENCE_CAPABILITY)),
+            )?;
+        }
     }
     Ok(())
 }
@@ -516,6 +525,9 @@ fn state(fields: &Fields) -> Result<(), ProtocolError> {
         &["capabilities", "applied_revision", "screen_token"],
     ))?;
     surface(fields)?;
+    if update_preference(fields)?.is_some() {
+        uuid(fields.get("surface_id"))?;
+    }
     integer(fields.get("revision"), 0)?;
     let content = fields.get("content").ok_or(INVALID)?;
     if !content.is_null() {
@@ -526,6 +538,13 @@ fn state(fields: &Fields) -> Result<(), ProtocolError> {
         require(matches!(power.as_str(), Some("on" | "off")))?;
     }
     Ok(())
+}
+
+pub fn update_preference(fields: &Fields) -> Result<Option<ScopedUpdatePreference>, ProtocolError> {
+    fields
+        .get("update_preference")
+        .map(|value| serde_json::from_value(value.clone()).map_err(|_| INVALID))
+        .transpose()
 }
 
 fn state_ack(fields: &Fields) -> Result<StateAck, ProtocolError> {

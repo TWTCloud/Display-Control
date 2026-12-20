@@ -29,6 +29,15 @@
 <input type="url" name="value" value="{{ view.input_url }}" aria-label="{{ locale.text("Adresse à afficher sur", "Address to display on") }} {{ view.card.label }}" placeholder="{{ locale.text("https://exemple.local/", "https://example.local/") }}" required>
 <button class="button button-primary" type="submit" aria-label="{{ locale.text("Afficher la page sur", "Show the page on") }} {{ view.card.label }}">{{ locale.text("Afficher la page", "Show page") }}</button></form>
 {% endif %}
+{% if let Some(channel) = view.card.update_channel %}
+<form method="post" action="/displays/{{ view.action_id }}/update-channel" class="display-url-form">{{ forms::csrf(csrf) }}
+<label>{{ locale.text("Canal de mise à jour", "Update channel") }}
+<select name="value" aria-label="{{ locale.text("Canal de mise à jour pour", "Update channel for") }} {{ view.card.label }}" required>
+<option value="stable"{% if channel.as_str() == "stable" %} selected{% endif %}>Stable</option>
+<option value="test"{% if channel.as_str() == "test" %} selected{% endif %}>Test</option>
+</select></label>
+<button class="button" type="submit" aria-label="{{ locale.text("Enregistrer le canal pour", "Save channel for") }} {{ view.card.label }}">{{ locale.text("Enregistrer", "Save") }}</button></form>
+{% endif %}
 {% if view.revoke %}
 <div class="display-actions">
 {% if view.refresh %}

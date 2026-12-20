@@ -262,7 +262,13 @@ impl ReaderSite {
             .is_some();
         if self.is_reader(request.headers()) {
             let root = path == "/" && matches!(*request.method(), Method::GET | Method::HEAD);
+            let lan_preference = *request.method() == Method::GET
+                && path
+                    .strip_prefix("/v1/pairings/")
+                    .and_then(|rest| rest.strip_suffix("/update-channel"))
+                    .is_some_and(|ticket| !ticket.is_empty() && !ticket.contains('/'));
             return root
+                || lan_preference
                 || api
                 || asset
                 || matches!(path, "/v1/health" | "/v1/agent/ws" | WS_PATH)
@@ -350,7 +356,7 @@ async fn reader_session(
     let pairing = request_cookie(&headers, PAIRING_COOKIE).to_owned();
     let mut body =
         worker(move || hub.service.bootstrap(&reader, &pairing, epoch_seconds())).await?;
-    body["application_version"] = json!(env!("CARGO_PKG_VERSION"));
+    body["application_version"] = json!(crate::APPLICATION_VERSION);
     body["build_id"] = json!(site.build_id);
     Ok(Json(body).into_response())
 }

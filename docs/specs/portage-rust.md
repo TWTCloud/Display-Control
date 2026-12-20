@@ -24,7 +24,7 @@ Chaque ligne correspond à une PR vers `main`. Le processus Python reste le poin
 | 12 | Identité one-auth ([#40](https://github.com/TWTCloud/Display-Control/issues/40)) | Prouver la connexion Keycloak, la confirmation sensible et la déconnexion. Qualifier le mode proxy et le mode local. Consigner la décision dans la [spec des comptes](lot-5-comptes.md#4-choix-didentité-q1). |
 | 13 | Bascule de la distribution | Après décision sur le moteur, qualifier l'image Debian 13 et les paquets Rust. Depuis `main`, alimenter le canal test. Promouvoir les fichiers testés et le même digest vers stable sur décision de William. Choisir le canal par écran, stable par défaut, avec accord explicite pour tout retour à une version antérieure. Prévoir un mode d'essai sans publication et la documentation fr/en. |
 
-Le lot 13 conserve les noms des exécutables et des paquets publics, l'unité systemd, les pages de manuel et les chemins de configuration. L'image de qualification et les paquets proviennent des mêmes sources Rust et du même verrou Cargo. Adapter les recettes de construction, `scripts/public/qualify.sh`, les smoke tests et la veille Dependabot, puis retirer le produit Python, ses dépendances et ses tests. La recette historique de promotion et les contrôles qui lui sont propres restent gérés par leur workflow. Les fixtures de compatibilité utilisent les révisions Python historiques en CI.
+Le lot 13 conserve les noms des exécutables et des paquets publics, l'unité systemd, les pages de manuel et les chemins de configuration. L'image de qualification et les paquets proviennent des mêmes sources Rust et du même verrou Cargo. Adapter les recettes de construction, `scripts/public/qualify.sh`, les smoke tests et la veille Dependabot, puis retirer le produit Python, ses dépendances et ses tests. La recette historique de promotion et les contrôles qui lui sont propres restent gérés par leur workflow. Les fixtures de compatibilité utilisent les révisions Python historiques en CI. Le [guide fr/en des canaux](../update-channels.md) décrit le reçu, la promotion du même digest, la préférence par écran et le mode d'essai.
 
 ## Correspondance des modules
 
@@ -146,7 +146,7 @@ La page fictive conserve son cadrage, ses retours à la ligne, son pied de page 
 
 Avec `DISPLAY_LOW_POWER=1`, une paire à chaque résolution a aussi affiché le code, le QR et le pied de page en plein écran. À 720p, WebKitGTK a rendu l'image utile en 244,5 ms contre 361,6 ms pour QtWebEngine. À 1080p, les délais ont été de 251,2 et 380,8 ms.
 
-Le pilote local prend une image Python construite depuis la source et un répertoire vide. Il produit les captures, les différences et les relevés bruts. Exemple avec un contexte Docker Unix local et une architecture native.
+Le pilote local historique prend une image Python construite depuis la source et un répertoire vide. Il produit les captures, les différences et les relevés bruts. Le pilote et ses dépendances sont disponibles dans le [commit du lot 1](https://github.com/TWTCloud/Display-Control/tree/06fd626/scripts/public), avec l'architecture native et un contexte Docker Unix local.
 
 ```sh
 DOCKER_CONTEXT="$contexte_local" KIOSK_PILOT_ENGINE=webkitgtk \

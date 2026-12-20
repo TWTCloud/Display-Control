@@ -4,8 +4,13 @@
 
 use std::path::PathBuf;
 
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use uuid::Uuid;
+
+use crate::updates::{ScopedUpdatePreference, UpdatePreference};
 
 use super::connect;
 
@@ -29,6 +34,37 @@ impl From<rusqlite::Error> for StoreError {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    Stable,
+    Test,
+}
+
+impl UpdateChannel {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "stable" => Some(Self::Stable),
+            "test" => Some(Self::Test),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Test => "test",
+        }
+    }
+}
+
+impl FromSql for UpdateChannel {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        Self::parse(value.as_str()?)
+            .ok_or_else(|| FromSqlError::Other("unknown update channel".into()))
+    }
+}
+
 /// Dashboard data without the stored agent credentials or confirmation ticket.
 pub struct Display {
     pub id: String,
@@ -48,6 +84,8 @@ pub struct Display {
     pub render_status: String,
     pub applied_revision: i64,
     pub restore_pending: bool,
+    pub update_channel: UpdateChannel,
+    pub update_channel_revision: i64,
 }
 
 impl Display {
@@ -70,7 +108,16 @@ impl Display {
             render_status: row.get("render_status")?,
             applied_revision: row.get("applied_revision")?,
             restore_pending: row.get("restore_pending")?,
+            update_channel: row.get("update_channel")?,
+            update_channel_revision: row.get("update_channel_revision")?,
         })
+    }
+
+    pub fn update_preference(&self) -> UpdatePreference {
+        UpdatePreference {
+            channel: self.update_channel,
+            revision: self.update_channel_revision,
+        }
     }
 }
 
@@ -89,6 +136,7 @@ pub(crate) struct DisplayControl {
     pub(crate) display: Display,
     pub(crate) agent_fingerprint: String,
     pub(crate) sealed_token: Option<Vec<u8>>,
+    pub(crate) update_epoch: Uuid,
 }
 
 #[derive(Clone)]
@@ -124,6 +172,26 @@ impl DisplayStore {
 
     pub fn get(&self, workspace_id: &str, id: &str) -> Result<Display, StoreError> {
         self.scoped_display(workspace_id, id, Display::from_row)
+    }
+
+    pub(crate) fn set_update_channel(
+        &self,
+        workspace_id: &str,
+        id: &str,
+        channel: UpdateChannel,
+    ) -> Result<String, StoreError> {
+        self.write()?
+            .query_row(
+                "UPDATE displays SET update_channel_revision = update_channel_revision
+                    + CASE WHEN update_channel <> ?1 THEN 1 ELSE 0 END,
+                    update_channel = ?1 \
+                 WHERE workspace_id = ?2 AND id = ?3 AND state = 'paired' \
+                   AND transport IN ('lan', 'remote') RETURNING label",
+                params![channel.as_str(), workspace_id, id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(StoreError::UnknownDisplay)
     }
 
     /// The loopback metric counts every transport and workspace.
@@ -173,8 +241,34 @@ impl DisplayStore {
                 display: Display::from_row(row)?,
                 agent_fingerprint: row.get("agent_fingerprint")?,
                 sealed_token: row.get("token")?,
+                update_epoch: parse_update_epoch(row)?,
             })
         })
+    }
+
+    pub(crate) fn lan_update_preference(
+        &self,
+        ticket: &str,
+    ) -> Result<Option<(Vec<u8>, ScopedUpdatePreference)>, StoreError> {
+        Ok(self
+            .read()?
+            .query_row(
+                "SELECT token, update_channel, update_channel_revision, epoch AS update_epoch
+             FROM displays JOIN update_preference_epoch ON singleton=1
+             WHERE ticket=? AND transport='lan' AND state='paired' AND token IS NOT NULL",
+                [ticket],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        ScopedUpdatePreference {
+                            epoch: parse_update_epoch(row)?,
+                            channel: row.get("update_channel")?,
+                            revision: row.get("update_channel_revision")?,
+                        },
+                    ))
+                },
+            )
+            .optional()?)
     }
 
     pub(crate) fn reserve_lan(&self, pending: &PendingLan) -> Result<(), StoreError> {
@@ -312,7 +406,8 @@ impl DisplayStore {
     ) -> Result<T, StoreError> {
         self.read()?
             .query_row(
-                "SELECT * FROM displays WHERE workspace_id = ? AND id = ?",
+                "SELECT displays.*, epoch AS update_epoch FROM displays
+                 JOIN update_preference_epoch ON singleton=1 WHERE workspace_id = ? AND id = ?",
                 params![workspace_id, id],
                 project,
             )
@@ -329,6 +424,18 @@ impl DisplayStore {
     }
 }
 
+pub(crate) fn parse_update_epoch(row: &Row<'_>) -> rusqlite::Result<Uuid> {
+    row.get::<_, String>("update_epoch")?
+        .parse()
+        .map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })
+}
+
 fn workspace_has_lan(db: &Connection, workspace_id: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ? AND lan_access != 0)",
@@ -343,6 +450,87 @@ mod tests {
 
     use super::*;
     use crate::storage::{DATABASE_NAME, schema};
+
+    #[test]
+    fn the_controller_exposes_a_lan_preference_only_to_its_current_pair() {
+        use crate::auth::secrets::Secrets;
+        use crate::controller::displays::DisplayService;
+
+        let directory = tempdir().unwrap();
+        let database = directory.path().join(DATABASE_NAME);
+        schema::migrate(&database, 1_000).unwrap();
+        let service = DisplayService::new(
+            database,
+            "https://controller.example.invalid".into(),
+            "".into(),
+        );
+        let secrets = Secrets::load(directory.path()).unwrap();
+        let db = service.store().write().unwrap();
+        let fixture = |id, ticket, transport, token: &str| {
+            db.execute(
+                "INSERT INTO displays
+                    (id,agent_url,agent_fingerprint,display_id,label,ticket,state,workspace_id,transport,token)
+                 SELECT ?1,'','','HDMI-1','Display',?2,'paired',id,?3,?4 FROM workspaces WHERE lan_access=1",
+                params![id,ticket,transport,secrets.seal(token.as_bytes())],
+            ).unwrap();
+        };
+        fixture("lan1", "ticket-lan1", "lan", "first-token");
+        fixture("lan2", "ticket-lan2", "lan", "second-token");
+        fixture("remote", "ticket-remote", "remote", "remote-token");
+        let read = |ticket, token| {
+            service
+                .current_lan_update_preference(&secrets, ticket, token)
+                .unwrap()
+        };
+        let first = read("ticket-lan1", "first-token").unwrap();
+        assert_eq!(first.channel, UpdateChannel::Stable);
+        assert_eq!(first.revision, 0);
+        assert_eq!(read("ticket-lan1", "second-token"), None);
+        assert_eq!(read("ticket-lan2", "first-token"), None);
+        assert_eq!(read("ticket-remote", "remote-token"), None);
+        db.execute("DELETE FROM displays WHERE id='lan1'", [])
+            .unwrap();
+        assert_eq!(read("ticket-lan1", "first-token"), None);
+    }
+
+    #[test]
+    fn saving_the_same_channel_does_not_increment_the_preference_revision() {
+        let directory = tempdir().unwrap();
+        let database = directory.path().join(DATABASE_NAME);
+        schema::migrate(&database, 1_000).unwrap();
+        let store = DisplayStore::new(database);
+        let db = store.write().unwrap();
+        db.execute_batch(
+            "INSERT INTO displays
+                (id,agent_url,agent_fingerprint,display_id,label,ticket,state,revision,workspace_id)
+             SELECT 'fixture','','','HDMI-1','Display','fixture-ticket','paired',7,id
+             FROM workspaces WHERE lan_access=1;",
+        )
+        .unwrap();
+        let workspace: String = db
+            .query_row("SELECT id FROM workspaces WHERE lan_access=1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        drop(db);
+
+        for (channel, revision) in [
+            (UpdateChannel::Stable, 0),
+            (UpdateChannel::Test, 1),
+            (UpdateChannel::Test, 1),
+            (UpdateChannel::Stable, 2),
+        ] {
+            store
+                .set_update_channel(&workspace, "fixture", channel)
+                .unwrap();
+            let display = store.get(&workspace, "fixture").unwrap();
+            assert_eq!(
+                display.update_preference(),
+                UpdatePreference { channel, revision }
+            );
+            assert_eq!(display.revision, 7);
+        }
+    }
 
     #[test]
     fn late_lan_command_cannot_replace_a_newer_observation() {

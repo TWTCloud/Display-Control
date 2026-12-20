@@ -23,6 +23,7 @@ use crate::reader::hub::UserAction;
 use crate::remote::{
     enrolment_ui::RemoteForm, protocol as remote_protocol, store::StoreError as RemoteError,
 };
+use crate::storage::displays::UpdateChannel;
 use crate::surfaces::SurfaceError;
 
 use super::access::{View, blocking, form_or_default};
@@ -332,6 +333,8 @@ async fn dashboard(
                     None
                 },
                 restore_pending: row.restore_pending,
+                update_channel: (transport != Transport::Web && row.state == "paired")
+                    .then_some(row.update_channel),
                 remote,
                 web: observation.as_ref().map(|state| {
                     let supports = |capability: &str| {
@@ -663,6 +666,9 @@ async fn display_action(
     let operation = action.clone();
     let value = form.value.clone();
     let outcome = tokio::spawn(async move {
+        if operation == "update-channel" {
+            return Ok(update_channel_action(worker, scope, display_id, &value).await);
+        }
         let display = blocking({
             let worker = Arc::clone(&worker);
             let scope = scope.clone();
@@ -750,6 +756,37 @@ async fn display_action(
             feedback_page(&app, view, workspace, state, place, error).await
         }
     }
+}
+
+async fn update_channel_action(
+    app: Arc<App>,
+    workspace: String,
+    display_id: String,
+    value: &str,
+) -> Result<ActionOutcome, DisplayError> {
+    let channel = parse_update_channel(value)?;
+    let display = app
+        .displays
+        .set_update_channel(&app.secrets, &workspace, &display_id, channel)
+        .await?;
+    if display.transport == "remote" {
+        let _ = tokio::task::spawn_blocking(move || {
+            app.remote
+                .update_preference_changed(&workspace, &display_id)
+        })
+        .await;
+    }
+    Ok(ActionOutcome {
+        label: display.label,
+        queued: false,
+    })
+}
+
+fn parse_update_channel(value: &str) -> Result<UpdateChannel, DisplayError> {
+    UpdateChannel::parse(value).ok_or_else(|| DisplayError {
+        code: "invalid_update_channel".into(),
+        status: 422,
+    })
 }
 
 fn remote_display_error(error: RemoteError) -> DisplayError {
@@ -845,6 +882,10 @@ fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> Strin
             format!("« {label} » est dissocié."),
             format!("“{label}” is unpaired."),
         ),
+        "update-channel" => view.text(
+            format!("Canal de mise à jour enregistré pour « {label} »."),
+            format!("Update channel saved for “{label}”."),
+        ),
         _ => view.text(
             format!("Commande envoyée à « {label} »."),
             format!("Command sent to “{label}”."),
@@ -915,6 +956,10 @@ fn display_message(code: &str) -> (&'static str, &'static str) {
             "Écran introuvable. Cet écran n’est plus associé au contrôleur.",
             "Display not found. This display is no longer paired with the controller.",
         ),
+        "invalid_update_channel" => (
+            "Canal de mise à jour invalide. Choisissez Stable ou Test.",
+            "Invalid update channel. Choose Stable or Test.",
+        ),
         "already_paired" => (
             "Écran déjà appairé. Dissociez-le de celui-ci avant de saisir un nouveau code.",
             "Display already paired. Unpair it before entering a new code.",
@@ -975,5 +1020,116 @@ fn display_message(code: &str) -> (&'static str, &'static str) {
             "Une erreur est survenue. L’opération n’a pas pu aboutir. Veuillez réessayer.",
             "The operation could not be completed. Try again.",
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::OpenFlags;
+    use tempfile::tempdir;
+
+    use super::*;
+    use crate::auth::secrets::Secrets;
+    use crate::controller::displays::DisplayService;
+    use crate::storage::{DATABASE_NAME, connect, schema};
+
+    #[tokio::test]
+    async fn update_channel_only_saves_known_channels_for_owned_agent_screens() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join(DATABASE_NAME);
+        schema::migrate(&path, 1_000).unwrap();
+        let db = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        db.execute_batch(
+            "INSERT INTO workspaces (id, created_at) VALUES ('owner',1),('other',1);
+             INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,
+                state,workspace_id,transport,revision)
+             VALUES ('lan','','','lan','Local','ticket-lan','paired','owner','lan',7),
+                    ('remote','','','remote','Remote','ticket-remote','paired','owner','remote',5),
+                    ('other','','','other','Other','ticket-other','paired','other','remote',4),
+                    ('reader','','','reader','Reader','ticket-reader','paired','owner','web',3),
+                    ('pending','','','pending','Pending','ticket-pending','pending','owner','lan',1);",
+        )
+        .unwrap();
+        drop(db);
+        let secrets = Secrets::load(directory.path()).unwrap();
+        let service = DisplayService::new(path, String::new(), String::new());
+        let store = service.store();
+
+        assert_eq!(
+            store.get("owner", "lan").unwrap().update_channel,
+            UpdateChannel::Stable,
+        );
+        assert_eq!(
+            store
+                .get("owner", "lan")
+                .unwrap()
+                .update_preference()
+                .revision,
+            0
+        );
+        for id in ["lan", "remote"] {
+            service
+                .set_update_channel(&secrets, "owner", id, parse_update_channel("test").unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                store.get("owner", id).unwrap().update_channel,
+                UpdateChannel::Test
+            );
+            assert_eq!(
+                store.get("owner", id).unwrap().update_preference().revision,
+                1
+            );
+        }
+        assert!(matches!(
+            parse_update_channel("nightly"),
+            Err(DisplayError { code, status: 422 }) if code == "invalid_update_channel"
+        ));
+        let lan = store.get("owner", "lan").unwrap();
+        assert_eq!(lan.update_channel, UpdateChannel::Test);
+        assert_eq!(lan.revision, 7);
+        service
+            .set_update_channel(&secrets, "owner", "lan", UpdateChannel::Test)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .get("owner", "lan")
+                .unwrap()
+                .update_preference()
+                .revision,
+            1
+        );
+        service
+            .set_update_channel(
+                &secrets,
+                "owner",
+                "lan",
+                parse_update_channel("stable").unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store.get("owner", "lan").unwrap().update_channel,
+            UpdateChannel::Stable
+        );
+        let lan = store.get("owner", "lan").unwrap();
+        assert_eq!(lan.update_preference().revision, 2);
+        assert_eq!(lan.revision, 7);
+
+        for (workspace, id) in [
+            ("other", "other"),
+            ("owner", "reader"),
+            ("owner", "pending"),
+        ] {
+            assert!(matches!(
+                service.set_update_channel(&secrets, "owner", id, UpdateChannel::Test).await,
+                Err(DisplayError { code, status: 404 }) if code == "unknown_display"
+            ));
+            assert_eq!(
+                store.get(workspace, id).unwrap().update_channel,
+                UpdateChannel::Stable
+            );
+        }
     }
 }

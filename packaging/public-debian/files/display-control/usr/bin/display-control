@@ -1,12 +1,12 @@
-#!/usr/bin/python3
-"""Run the packaged public application, without a working-directory dependency."""
-import runpy
-import sys
-from pathlib import Path
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+set -eu
 
-ROOT = Path("/usr/share/display-control")
-if sys.argv[1:] == ["--version"]:
-    print((ROOT / "display_control/build_version.txt").read_text().strip())
-else:
-    sys.path.insert(0, str(ROOT))
-    runpy.run_module("display_control", run_name="__main__", alter_sys=True)
+case "${DISPLAY_ROLE-client}" in
+  [Cc][Ll][Ii][Ee][Nn][Tt]|[Bb][Oo][Tt][Hh])
+    if [ -x /usr/lib/display-control/display-control-kiosk ]; then
+      exec /usr/lib/display-control/display-control-kiosk "$@"
+    fi
+    ;;
+esac
+exec /usr/lib/display-control/display-control "$@"

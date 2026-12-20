@@ -18,12 +18,19 @@ adresses `192.0.2.x`, domaines `example.org` ou `.invalid`.
 
 ## Vérifier
 
-Les commandes sont dans la section [Développer](README.md#développer) du README. Elles
-n’essaient ni Qt WebEngine, ni un écran réel : le dire dans la PR quand le changement en
-dépend.
+La section [Développer](README.md#développer) du README donne les commandes de
+la CI. Vérifier le formatage, les lints, les tests et les licences Cargo ainsi que
+les tests JavaScript du lecteur.
 
-Chaque PR passe par le contrôle `Public source qualification`, qui construit aussi
-l’image Docker et les paquets Debian.
+Chaque PR passe par la qualification GitHub hébergée sur `ubuntu-24.04`.
+Le contrôle `Public source qualification` utilise `scripts/public/qualify.sh`
+pour construire l’image Docker et les paquets Debian depuis Rust. Il lance le
+smoke HTTPS, les scénarios boîte noire et le scénario Keycloak dans des conteneurs
+jetables sur données fictives. Les résultats s’appliquent au commit testé.
+
+Pour un changement qui affecte le kiosque, consigner dans la PR les captures et
+les mesures sous Xvfb. La spec décrit les résolutions, le rendu et la comparaison
+de la mémoire et du démarrage avec la référence. [Qualification du kiosque](docs/specs/portage-rust.md#choix-du-moteur-de-kiosque)
 
 ## Signaler une vulnérabilité
 

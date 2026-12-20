@@ -1,19 +1,16 @@
-# Base épinglée par digest d'index multi-architecture (linux/amd64 et linux/arm64) ;
-# `debian:13-slim` seul est un tag mobile. Revoir le digest ET DEBIAN_SNAPSHOT
-# à chaque mise à jour (procédure dans docs/mise-a-jour-image.md).
-FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+# SPDX-License-Identifier: AGPL-3.0-only
 
-# Snapshot Debian épinglé séparément du digest pour figer les paquets APT et
-# permettre l'intégration des correctifs de sécurité sans rendre le build mobile.
+ARG APP_VERSION=0.1.0-dev
+ARG APP_BUILD_ID
 ARG DEBIAN_SNAPSHOT=20261211T000000Z
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu --disable-dev-shm-usage"
+# Digests d’index Linux amd64 et arm64. Lors d’une mise à jour, revoir les
+# images de base et le snapshot ensemble (docs/mise-a-jour-image.md).
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS debian
+ARG DEBIAN_SNAPSHOT
 
-# Les Release de snapshot expirent (Valid-Until) : la signature reste vérifiée,
-# seule la date de validité ne l'est pas. HTTP : ca-certificates n'est pas encore
-# installé à ce stade, l'authenticité vient de la signature GPG des Release.
+# L’archive historique conserve ses signatures Debian. Seule l’expiration
+# des métadonnées Valid-Until est suspendue pour ce snapshot épinglé.
 RUN printf '%s\n' \
       'Types: deb' \
       "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}" \
@@ -27,25 +24,77 @@ RUN printf '%s\n' \
       'Components: main' \
       'Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp' \
       > /etc/apt/sources.list.d/debian.sources && \
-    echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
+    printf '%s\n' 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
 
-# Les paquets de base listés ici sont aussi mis à jour quand les dépendances
-# de l'application acceptent encore les versions déjà installées.
+FROM rust:1.95-slim-trixie@sha256:e14e87345b4d5964ddcc3491d27ee046a0f23820f340c3c1e24da6880141f7c0 AS builder
+ARG APP_VERSION
+ARG APP_BUILD_ID
+COPY --from=debian /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/debian.sources
+COPY --from=debian /etc/apt/apt.conf.d/99snapshot /etc/apt/apt.conf.d/99snapshot
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    apt libapt-pkg7.0 zlib1g libminizip1t64 libzstd1 \
-    libc-bin libc6 libdbus-1-3 libssl3t64 openssl openssl-provider-legacy \
-    python3 python3-flask python3-cryptography python3-pyqt6.qtwebengine \
-    python3-werkzeug python3-paho-mqtt python3-segno python3-simple-websocket python3-zeroconf x11-xserver-utils ca-certificates \
-    fonts-dejavu-core fonts-noto-core && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
+    build-essential ca-certificates cmake libgtk-3-dev pkg-config && \
+    rm -rf /var/lib/apt/lists/*
 
+WORKDIR /src
+COPY rust ./rust
+COPY display_control/reader ./display_control/reader
+COPY display_control/screens.css ./display_control/screens.css
+WORKDIR /src/rust
+ENV CARGO_TARGET_DIR=/build/target \
+    CARGO_INCREMENTAL=0 \
+    CARGO_PROFILE_RELEASE_STRIP=symbols
+RUN APP_VERSION="$APP_VERSION" APP_BUILD_ID="$APP_BUILD_ID" \
+    cargo build --release --locked --bin display-control
+
+FROM debian AS runtime
+ARG APP_VERSION
 ARG DISPLAY_UID=1000
-RUN useradd --uid ${DISPLAY_UID} --create-home --shell /usr/sbin/nologin display
-WORKDIR /app
-COPY display_control /app/display_control
+ARG DISPLAY_GID=1000
+LABEL org.opencontainers.image.source="https://github.com/TWTCloud/Display-Control" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="$APP_VERSION"
+
+# Les bibliothèques de base sont aussi actualisées lorsque les dépendances
+# acceptent encore les versions présentes dans l’image Debian.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    apt libapt-pkg7.0 zlib1g libzstd1 \
+    libc-bin libc6 libgcc-s1 libdbus-1-3 libssl3t64 openssl ca-certificates \
+    chromium chromium-sandbox libnss3-tools dbus-daemon \
+    libgtk-3-0t64 libegl-mesa0 libgl1-mesa-dri \
+    x11-xserver-utils fonts-dejavu-core fonts-noto-core && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    ! command -v python && ! command -v python3
+
+RUN groupadd --gid "$DISPLAY_GID" display && \
+    useradd --uid "$DISPLAY_UID" --gid display --create-home --shell /usr/sbin/nologin display && \
+    install -d -o display -g display /var/lib/display-control && \
+    mkdir -p /app/display_control && \
+    printf '%s\n' "$APP_VERSION" > /app/display_control/build_version.txt
+
+COPY --from=builder /build/target/release/display-control /usr/local/bin/display-control
 COPY LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv /app/
-ARG APP_VERSION=0.1.0-dev
-RUN printf '%s\n' "$APP_VERSION" > /app/display_control/build_version.txt
-RUN mkdir -p /var/lib/display-control && chown display:display /var/lib/display-control
+RUN { printf 'binary\tbinary_version\tsource\tsource_version\n'; \
+      dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n'; } \
+    > /app/THIRD_PARTY_DEBIAN_RUNTIME.tsv
+
+# Une session D-Bus privée couvre les rôles graphiques sous X11. Le processus
+# Display Control reçoit directement les signaux du conteneur après exec.
+RUN printf '%s\n' \
+    '#!/bin/sh' \
+    'set -eu' \
+    'case "${DISPLAY_ROLE-client}" in' \
+    '  [Cc][Ll][Ii][Ee][Nn][Tt]|[Bb][Oo][Tt][Hh])' \
+    '    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then' \
+    '      DBUS_SESSION_BUS_ADDRESS="$(dbus-daemon --session --fork --nopidfile --print-address=1)"' \
+    '      export DBUS_SESSION_BUS_ADDRESS' \
+    '    fi' \
+    '    ;;' \
+    'esac' \
+    'exec /usr/local/bin/display-control "$@"' \
+    > /usr/local/bin/display-control-container && \
+    chmod 0755 /usr/local/bin/display-control-container
+
+ENV LIBGL_ALWAYS_SOFTWARE=true
+WORKDIR /app
 USER display
-CMD ["python3", "-m", "display_control"]
+CMD ["/usr/local/bin/display-control-container"]

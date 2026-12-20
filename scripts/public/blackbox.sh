@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
+[[ "$(uname -m)" == x86_64 ]]
 
-options=(--env DISPLAY_CONTROL_COMMAND)
+options=(--env 'DISPLAY_CONTROL_COMMAND=["display-control"]')
 arguments=()
 case "${GITHUB_WORKFLOW_REF:-}" in
   "${GITHUB_REPOSITORY:?}/.github/workflows/public-ci.yml@"*)
     [[ $# == 1 ]]
+    options+=(--env DISPLAY_CONTROL_EXPECTED_SCHEMA=10)
     ;;
   "$GITHUB_REPOSITORY/.github/workflows/rust-ci.yml@"*)
     if [[ $# == 3 && "$2" == --controller ]]; then
@@ -67,13 +69,17 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 legacy_sha=f5b649e470021d58e3e82a3fc35201d091ab75fd
+legacy_agent_fixture_sha=0dfade0d3d666db9d04eafc5f1585d20a62e36e7
 mkdir -p "$context/fixtures/legacy"
 cp "$root"/tests/blackbox/*.mjs "$root"/tests/blackbox/package*.json "$context/"
-cp "$root/tests/blackbox/fixtures/lan_agent.py" "$context/fixtures/"
 cp -R "$root/tests/fixtures/reader" "$context/fixtures/reader"
 cp -R "$root/display_control/reader" "$context/fixtures/reader/assets"
-git -C "$root" fetch --no-tags --depth=1 origin "$legacy_sha"
+git -C "$root" fetch --no-tags --no-recurse-submodules --depth=1 origin "$legacy_sha" "$legacy_agent_fixture_sha"
 git -C "$root" archive "$legacy_sha" display_control | tar -xf - -C "$context/fixtures/legacy"
+git -C "$root" archive "$legacy_agent_fixture_sha" tests/blackbox/fixtures/lan_agent.py \
+  | tar -xOf - tests/blackbox/fixtures/lan_agent.py > "$context/fixtures/lan_agent.py"
+printf '%s\n' '0.8.3-beta.1' > "$context/fixtures/legacy/display_control/build_version.txt"
+printf 'Historical Python fixture: %s\n' "$legacy_sha"
 docker image inspect "$application" >/dev/null
 docker build --platform linux/amd64 --pull=false --build-arg "APPLICATION_IMAGE=$application" \
   --file "$root/tests/blackbox/Dockerfile" --tag "$image" "$context"

@@ -7,7 +7,7 @@ use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, os::unix::fs::PermissionsExt};
 
 use indexmap::IndexMap;
@@ -16,9 +16,13 @@ use serde_json::{Map, Value};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+use crate::storage::displays::UpdateChannel;
+use crate::updates::{ScopedUpdatePreference, UpdatePreference, agent_update_channel};
+
 use super::lan::{CommandReceipt, PairingAttempt, ProbeHealth};
 
 const STATE_FILE: &str = "agent.json";
+const UPDATE_CHANNEL_FILE: &str = "update-channel.json";
 const SAVED_RECEIPTS: usize = 100;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -101,6 +105,10 @@ pub(super) struct DisplayRecord {
     pub(super) screen_token: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub(super) remote: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) update_preference: Option<ScopedUpdatePreference>,
+    #[serde(skip)]
+    pub(super) update_preference_verified_at: Option<Instant>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -122,6 +130,44 @@ impl DisplayRecord {
         } else {
             &self.status.url
         }
+    }
+
+    pub(super) fn update_preference_is_fresh(&self) -> bool {
+        self.update_preference_verified_at
+            .is_some_and(|seen| seen.elapsed() <= Duration::from_secs(45))
+    }
+
+    pub(super) fn apply_update_preference(
+        &mut self,
+        preference: ScopedUpdatePreference,
+        verified: bool,
+    ) -> Result<bool, AgentError> {
+        if !UpdatePreference::valid_revision(preference.revision) {
+            return Err(AgentError::new("invalid_update_preference", 422));
+        }
+        let same_epoch = self
+            .update_preference
+            .is_some_and(|previous| previous.epoch == preference.epoch);
+        if !same_epoch && !verified {
+            return Err(AgentError::new("unverified_update_epoch", 409));
+        }
+        if let Some(previous) = self.update_preference.filter(|_| same_epoch) {
+            if preference.revision == previous.revision && preference != previous {
+                return Err(AgentError::new("conflicting_update_preference", 409));
+            }
+            if preference.revision <= previous.revision {
+                let changed = verified && self.update_preference_verified_at.is_none();
+                if verified {
+                    self.update_preference_verified_at = Some(Instant::now());
+                }
+                return Ok(changed);
+            }
+        }
+        self.update_preference = Some(preference);
+        if verified {
+            self.update_preference_verified_at = Some(Instant::now());
+        }
+        Ok(true)
     }
 }
 
@@ -177,6 +223,12 @@ pub(super) struct AgentInner {
     pub(super) health: HashMap<String, ProbeHealth>,
     pub(super) remote_admin_origin: String,
     pub(super) link_seen: Option<Instant>,
+    exported_channel: Option<UpdateChannel>,
+}
+
+#[derive(Serialize)]
+struct AgentUpdateChannel {
+    channel: UpdateChannel,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -189,6 +241,7 @@ struct AgentFile {
 
 pub struct AgentState {
     path: PathBuf,
+    update_channel_path: PathBuf,
     agent_id: String,
     addresses: AgentAddresses,
     effects: Arc<dyn DisplayEffects>,
@@ -204,6 +257,10 @@ impl AgentState {
     ) -> Result<Self, AgentError> {
         fs::create_dir_all(directory).map_err(|_| AgentError::storage())?;
         let path = directory.join(STATE_FILE);
+        let update_channel_path = directory.join(UPDATE_CHANNEL_FILE);
+        // The channel is derived from the durable pairing records. Remove any
+        // old export before opening them so unreadable state never leaves an offer.
+        withdraw_channel_file(&update_channel_path)?;
         let file: AgentFile = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| AgentError::storage())?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => AgentFile::default(),
@@ -215,6 +272,7 @@ impl AgentState {
             .unwrap_or_else(|| Uuid::new_v4().to_string());
         let state = Self {
             path,
+            update_channel_path,
             agent_id,
             addresses,
             effects,
@@ -284,9 +342,7 @@ impl AgentState {
                 record.status.connected = false;
             }
         }
-        let file = self.stage_state(displays.iter(), &inner.commands, None)?;
-        self.publish_state(file)?;
-        inner.displays = displays;
+        self.replace_displays(&mut inner, displays)?;
         inner.codes = codes;
         Ok(())
     }
@@ -314,6 +370,31 @@ impl AgentState {
         self.commit_display(inner, output, next, None, |_| Ok(()))
     }
 
+    pub(super) fn replace_displays(
+        &self,
+        inner: &mut AgentInner,
+        displays: IndexMap<String, DisplayRecord>,
+    ) -> Result<(), AgentError> {
+        let channel = selected_update_channel(displays.values());
+        self.withdraw_stale_channel(inner, channel)?;
+        let file = self.stage_state(displays.iter(), &inner.commands, None)?;
+        self.publish_state(file)?;
+        inner.displays = displays;
+        self.publish_update_channel(inner, channel)
+    }
+
+    pub(super) fn refresh_update_channel(&self, inner: &mut AgentInner) -> Result<(), AgentError> {
+        let channel = selected_update_channel(inner.displays.values());
+        self.withdraw_stale_channel(inner, channel)?;
+        // A fresh authenticated observation renews the file's modification time.
+        if let Some(channel) = channel {
+            atomic_json(&self.update_channel_path, &AgentUpdateChannel { channel })
+                .map_err(|_| AgentError::storage())?;
+            inner.exported_channel = Some(channel);
+        }
+        Ok(())
+    }
+
     pub(super) fn commit_display(
         &self,
         inner: &mut AgentInner,
@@ -329,6 +410,8 @@ impl AgentState {
             let record = if name == output { &next } else { record };
             (name, record)
         });
+        let channel = selected_update_channel(displays.clone().map(|(_, record)| record));
+        self.withdraw_stale_channel(inner, channel)?;
         let file = self.stage_state(displays, &inner.commands, receipt.as_ref())?;
         apply(&next)?;
         self.publish_state(file)?;
@@ -336,7 +419,7 @@ impl AgentState {
         if let Some(receipt) = receipt {
             inner.commands.insert(receipt.command_id.clone(), receipt);
         }
-        Ok(())
+        self.publish_update_channel(inner, channel)
     }
 
     fn stage_state<'a>(
@@ -362,6 +445,61 @@ impl AgentState {
         file.persist(&self.path)
             .map_err(|_| AgentError::storage())?;
         Ok(())
+    }
+
+    fn withdraw_stale_channel(
+        &self,
+        inner: &mut AgentInner,
+        channel: Option<UpdateChannel>,
+    ) -> Result<(), AgentError> {
+        if inner.exported_channel.is_some() && inner.exported_channel != channel {
+            // Withdraw before committing changed pairings. A failure at any
+            // later stage leaves no stale channel for an installer to consume.
+            withdraw_channel_file(&self.update_channel_path)?;
+            inner.exported_channel = None;
+        }
+        Ok(())
+    }
+
+    fn publish_update_channel(
+        &self,
+        inner: &mut AgentInner,
+        channel: Option<UpdateChannel>,
+    ) -> Result<(), AgentError> {
+        if let Some(channel) = channel
+            && inner.exported_channel != Some(channel)
+        {
+            atomic_json(&self.update_channel_path, &AgentUpdateChannel { channel })
+                .map_err(|_| AgentError::storage())?;
+            inner.exported_channel = Some(channel);
+        }
+        Ok(())
+    }
+}
+
+fn selected_update_channel<'a>(
+    displays: impl IntoIterator<Item = &'a DisplayRecord>,
+) -> Option<UpdateChannel> {
+    let channels = displays
+        .into_iter()
+        // A disconnected paired output and a connected unpaired output still
+        // share the agent binary. A missing preference on either blocks the offer.
+        .filter(|record| record.status.paired || record.status.connected)
+        .map(|record| {
+            record
+                .update_preference
+                .filter(|_| record.update_preference_is_fresh())
+                .map(|preference| preference.channel)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    agent_update_channel(channels).ok()
+}
+
+fn withdraw_channel_file(path: &Path) -> Result<(), AgentError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(AgentError::storage()),
     }
 }
 
@@ -426,4 +564,125 @@ pub(super) fn parse_uuid(value: &str) -> Option<Uuid> {
         }
         Uuid::parse_str(&compact).ok()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct UnexpectedEffect;
+
+    impl DisplayEffects for UnexpectedEffect {
+        fn apply(&self, _: &str, _: DisplayEffect) -> Result<(), EffectError> {
+            panic!("preference persistence must not apply a display effect")
+        }
+    }
+
+    #[test]
+    fn a_legacy_record_without_update_preference_remains_readable() {
+        let record: DisplayRecord = serde_json::from_value(json!({
+            "connected": true,
+            "paired": true,
+            "revision": 5,
+            "extra_fixture_field": "retained",
+        }))
+        .unwrap();
+        assert_eq!(record.status.revision, 5);
+        assert_eq!(record.update_preference, None);
+        let restored = serde_json::to_value(record).unwrap();
+        assert!(restored.get("update_preference").is_none());
+        assert_eq!(restored["extra_fixture_field"], "retained");
+    }
+
+    #[test]
+    fn update_channel_file_exports_only_the_channel_agreed_by_all_outputs() {
+        let directory = tempfile::tempdir().unwrap();
+        let outputs = ["HDMI-1".to_owned(), "HDMI-2".to_owned()];
+        let state = AgentState::open(
+            directory.path(),
+            &outputs,
+            AgentAddresses {
+                remote_url: "https://controller.example.test".to_owned(),
+                ..AgentAddresses::default()
+            },
+            Arc::new(UnexpectedEffect),
+        )
+        .unwrap();
+        let path = directory.path().join(UPDATE_CHANNEL_FILE);
+        let epoch = Uuid::new_v4();
+        let stable = ScopedUpdatePreference {
+            epoch,
+            channel: UpdateChannel::Stable,
+            revision: 0,
+        };
+        let test = ScopedUpdatePreference {
+            epoch,
+            channel: UpdateChannel::Test,
+            revision: 1,
+        };
+        let mut inner = state.inner().unwrap();
+        let mut displays = inner.displays.clone();
+        let first = displays.get_mut("HDMI-1").unwrap();
+        first.status.paired = true;
+        first.screen_token = Some("fixture-token".to_owned());
+        first.apply_update_preference(test, true).unwrap();
+        state.replace_displays(&mut inner, displays).unwrap();
+        assert!(!path.exists());
+
+        let mut displays = inner.displays.clone();
+        let second = displays.get_mut("HDMI-2").unwrap();
+        second.status.paired = true;
+        second.status.connected = false;
+        second.apply_update_preference(stable, true).unwrap();
+        state.replace_displays(&mut inner, displays).unwrap();
+        assert!(!path.exists());
+
+        let mut displays = inner.displays.clone();
+        displays
+            .get_mut("HDMI-2")
+            .unwrap()
+            .apply_update_preference(test, true)
+            .unwrap();
+        state.replace_displays(&mut inner, displays).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({"channel":"test"}),
+        );
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        drop(inner);
+        drop(state);
+
+        let reopened = AgentState::open(
+            directory.path(),
+            &outputs,
+            AgentAddresses::default(),
+            Arc::new(UnexpectedEffect),
+        )
+        .unwrap();
+        let mut inner = reopened.inner().unwrap();
+        assert!(!path.exists());
+        let mut displays = inner.displays.clone();
+        displays
+            .get_mut("HDMI-1")
+            .unwrap()
+            .apply_update_preference(test, true)
+            .unwrap();
+        displays
+            .get_mut("HDMI-2")
+            .unwrap()
+            .apply_update_preference(test, true)
+            .unwrap();
+        reopened.replace_displays(&mut inner, displays).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        reopened
+            .replace_display(&mut inner, "HDMI-2", DisplayRecord::unpaired(true))
+            .unwrap();
+        assert!(!path.exists());
+        assert_eq!(inner.displays["HDMI-2"].update_preference, None);
+    }
 }
