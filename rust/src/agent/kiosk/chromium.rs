@@ -352,7 +352,12 @@ impl Chromium {
             .prefix("display-control-chromium-")
             .tempdir()
             .map_err(|_| PROFILE_ERROR.to_owned())?;
-        let (mut process, input, output) = launch_process(profile.path(), &options)?;
+        let bootstrap = options
+            .local
+            .then(|| create_bootstrap(profile.path()))
+            .transpose()?;
+        let (mut process, input, output) =
+            launch_process(profile.path(), &options, bootstrap.as_ref())?;
         let state = Arc::new(Mutex::new(PageState::default()));
         let events = Arc::clone(&state);
         let event_policy = Arc::clone(&policy);
@@ -362,7 +367,10 @@ impl Chromium {
             }
         })?;
         process.pipe = Some(pipe.clone());
-        let target = create_page(&pipe, options.bounds)?;
+        let target = match bootstrap.as_ref() {
+            Some(url) => local_page(&pipe, url.as_str())?,
+            None => create_page(&pipe, options.bounds)?,
+        };
         state.lock().map_err(|_| BROWSER_ERROR.to_owned())?.target = target.clone();
         let session = pipe.call(
             None,
@@ -373,6 +381,9 @@ impl Chromium {
             .map(str::to_owned)
             .ok_or_else(|| BROWSER_ERROR.to_owned())?;
         state.lock().map_err(|_| BROWSER_ERROR.to_owned())?.session = session.clone();
+        if bootstrap.is_some() {
+            leave_bootstrap(&pipe, &session)?;
+        }
         pipe.call(
             None,
             "Target.setAutoAttach",
@@ -620,6 +631,65 @@ fn create_page(pipe: &Pipe, bounds: Bounds) -> Result<String, String> {
         .ok_or_else(|| BROWSER_ERROR.to_owned())
 }
 
+fn create_bootstrap(home: &Path) -> Result<Url, String> {
+    let path = home.join("bootstrap.html");
+    fs::write(&path, b"<!doctype html><meta charset=utf-8>")
+        .map_err(|_| PROFILE_ERROR.to_owned())?;
+    Url::from_file_path(path).map_err(|_| PROFILE_ERROR.to_owned())
+}
+
+fn local_page(pipe: &Pipe, bootstrap: &str) -> Result<String, String> {
+    let deadline = Instant::now() + WINDOW_TIMEOUT;
+    loop {
+        let targets = pipe.call(None, "Target.getTargets", json!({}))?;
+        let mut pages = targets["targetInfos"]
+            .as_array()
+            .ok_or_else(|| BROWSER_ERROR.to_owned())?
+            .iter()
+            .filter(|target| target["type"] == "page");
+        if let Some(page) = pages.next() {
+            let url = page["url"]
+                .as_str()
+                .ok_or_else(|| BROWSER_ERROR.to_owned())?;
+            if pages.next().is_some() || !(url == bootstrap || blank_document(url)) {
+                return Err(BROWSER_ERROR.to_owned());
+            }
+            if url == bootstrap {
+                return page["targetId"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| BROWSER_ERROR.to_owned());
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(BROWSER_ERROR.to_owned());
+        }
+        thread::sleep(POLL_DELAY);
+    }
+}
+
+fn leave_bootstrap(pipe: &Pipe, session: &str) -> Result<(), String> {
+    let navigation = pipe.call(
+        Some(session),
+        "Page.navigate",
+        json!({"url": "about:blank"}),
+    )?;
+    if navigation["errorText"].is_string() {
+        return Err(BROWSER_ERROR.to_owned());
+    }
+    let deadline = Instant::now() + WINDOW_TIMEOUT;
+    loop {
+        let frame = pipe.call(Some(session), "Page.getFrameTree", json!({}))?;
+        if frame["frameTree"]["frame"]["url"] == "about:blank" {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(BROWSER_ERROR.to_owned());
+        }
+        thread::sleep(POLL_DELAY);
+    }
+}
+
 struct Process {
     child: Child,
     pipe: Option<Pipe>,
@@ -674,6 +744,7 @@ impl Drop for Process {
 fn launch_process(
     home: &Path,
     options: &Options<'_>,
+    bootstrap: Option<&Url>,
 ) -> Result<(Process, std::process::ChildStdin, std::process::ChildStdout), String> {
     let user_data = home.join("profile");
     let default = user_data.join("Default");
@@ -702,7 +773,6 @@ fn launch_process(
         .args([
             "--remote-debugging-pipe",
             "--ozone-platform=x11",
-            "--no-startup-window",
             "--kiosk",
             "--no-first-run",
             "--no-default-browser-check",
@@ -714,6 +784,13 @@ fn launch_process(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    if let Some(url) = bootstrap {
+        // Pairing and status show only local HTML, without video or WebGL.
+        // An app window avoids loading the separate tabbed browser interface.
+        command.arg(format!("--app={url}")).arg("--disable-gpu");
+    } else {
+        command.arg("--no-startup-window");
+    }
     desktop_environment(&mut command, home);
     if let Some(proxy) = options.proxy {
         command.arg(format!("--proxy-server=http://{proxy}")).args([
