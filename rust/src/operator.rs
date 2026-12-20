@@ -57,7 +57,7 @@ pub fn audit_arguments(args: &[std::ffi::OsString]) -> u8 {
         && let Ok(output) = serde_json::to_string(&report)
     {
         println!("{output}");
-        return report.exit_code();
+        return u8::try_from(report.exit_code()).unwrap_or(2);
     }
     println!("{{\"status\":\"audit_impossible\"}}");
     2

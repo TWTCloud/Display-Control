@@ -29,7 +29,8 @@ const USAGE: &str = concat!(
     "                                    <candidate-receipt.json> <debian-directory>\n",
     "                                    [--agent-channel <absolute-path> --agent-uid <uid>]\n",
     "                                    [--qualified-receipt-sha256 <expected-sha256>] [--dry-run]\n",
-    "                                    [--authorize-downgrade <installed-sha256> <candidate-sha256>]",
+    "                                    [--authorize-downgrade <installed-sha256> <candidate-sha256>]\n",
+    "       display-control update fetch <stable|test> <new-directory>",
 );
 const MAX_RECEIPT_BYTES: u64 = 64 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;

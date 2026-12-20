@@ -376,7 +376,7 @@ impl AgentState {
         displays: IndexMap<String, DisplayRecord>,
     ) -> Result<(), AgentError> {
         let channel = selected_update_channel(displays.values());
-        self.withdraw_stale_channel(inner, channel)?;
+        self.withdraw_stale_channel(&mut inner.exported_channel, channel)?;
         let file = self.stage_state(displays.iter(), &inner.commands, None)?;
         self.publish_state(file)?;
         inner.displays = displays;
@@ -385,7 +385,7 @@ impl AgentState {
 
     pub(super) fn refresh_update_channel(&self, inner: &mut AgentInner) -> Result<(), AgentError> {
         let channel = selected_update_channel(inner.displays.values());
-        self.withdraw_stale_channel(inner, channel)?;
+        self.withdraw_stale_channel(&mut inner.exported_channel, channel)?;
         // A fresh authenticated observation renews the file's modification time.
         if let Some(channel) = channel {
             atomic_json(&self.update_channel_path, &AgentUpdateChannel { channel })
@@ -411,7 +411,7 @@ impl AgentState {
             (name, record)
         });
         let channel = selected_update_channel(displays.clone().map(|(_, record)| record));
-        self.withdraw_stale_channel(inner, channel)?;
+        self.withdraw_stale_channel(&mut inner.exported_channel, channel)?;
         let file = self.stage_state(displays, &inner.commands, receipt.as_ref())?;
         apply(&next)?;
         self.publish_state(file)?;
@@ -449,14 +449,14 @@ impl AgentState {
 
     fn withdraw_stale_channel(
         &self,
-        inner: &mut AgentInner,
+        exported_channel: &mut Option<UpdateChannel>,
         channel: Option<UpdateChannel>,
     ) -> Result<(), AgentError> {
-        if inner.exported_channel.is_some() && inner.exported_channel != channel {
+        if exported_channel.is_some() && *exported_channel != channel {
             // Withdraw before committing changed pairings. A failure at any
             // later stage leaves no stale channel for an installer to consume.
             withdraw_channel_file(&self.update_channel_path)?;
-            inner.exported_channel = None;
+            *exported_channel = None;
         }
         Ok(())
     }

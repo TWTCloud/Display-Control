@@ -102,12 +102,14 @@ impl Registry {
         }
 
         let client = transport()?;
+        let mut token_url =
+            Url::parse(&format!("{REGISTRY}/token")).map_err(|error| error.to_string())?;
+        token_url.query_pairs_mut().extend_pairs([
+            ("service", "ghcr.io"),
+            ("scope", "repository:twtcloud/display-control:pull"),
+        ]);
         let response = client
-            .get(format!("{REGISTRY}/token"))
-            .query(&[
-                ("service", "ghcr.io"),
-                ("scope", "repository:twtcloud/display-control:pull"),
-            ])
+            .get(token_url)
             .send()
             .await
             .map_err(|error| error.without_url().to_string())?;
