@@ -96,7 +96,7 @@ impl Navigation {
 
     fn permits_document(&self, value: &str) -> bool {
         match self {
-            Self::Local => value == "about:blank",
+            Self::Local => blank_document(value),
             Self::Ordinary => {
                 Url::parse(value).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
             }
@@ -119,8 +119,12 @@ impl Navigation {
     fn permits_commit(&self, url: &str, bootstrapping: bool) -> bool {
         matches!(self, Self::Ordinary)
             || self.permits_document(url)
-            || (bootstrapping && url == "about:blank")
+            || (bootstrapping && blank_document(url))
     }
+}
+
+fn blank_document(url: &str) -> bool {
+    matches!(url, "" | "about:blank")
 }
 
 #[derive(Default)]
@@ -598,22 +602,22 @@ fn initial_page(pipe: &Pipe) -> Result<String, String> {
     let deadline = Instant::now() + WINDOW_TIMEOUT;
     loop {
         let targets = pipe.call(None, "Target.getTargets", json!({}))?;
-        if let Some(target) = targets["targetInfos"]
-            .as_array()
-            .and_then(|targets| {
-                targets
-                    .iter()
-                    .find(|info| info["type"] == "page" && info["url"] == "about:blank")
-            })
-            .and_then(|target| target["targetId"].as_str())
-        {
+        if let Some(target) = blank_target(&targets) {
             return Ok(target.to_owned());
         }
         if Instant::now() >= deadline {
-            return Err(BROWSER_ERROR.to_owned());
+            return Err("Chromium n’a pas annoncé sa fenêtre de démarrage.".to_owned());
         }
         thread::sleep(POLL_DELAY);
     }
+}
+
+fn blank_target(targets: &Value) -> Option<&str> {
+    let mut pages = targets["targetInfos"].as_array()?.iter().filter(|target| {
+        target["type"] == "page" && target["url"].as_str().is_some_and(blank_document)
+    });
+    let target = pages.next()?["targetId"].as_str()?;
+    pages.next().is_none().then_some(target)
 }
 
 struct Process {
@@ -847,8 +851,26 @@ mod tests {
         assert!(!policy.permits_document("about:blank"));
         assert!(policy.permits_commit("about:blank", true));
         assert!(!policy.permits_commit("about:blank", false));
+        assert!(policy.permits_commit("", true));
+        assert!(!policy.permits_commit("", false));
         assert!(Navigation::Local.permits_document("about:blank"));
         assert!(!Navigation::Local.permits_document("https://example.test/"));
+    }
+
+    #[test]
+    fn recognizes_the_empty_url_reported_by_chromium_app_windows() {
+        let chrome = json!({"targetInfos": [
+            {"type": "browser_ui", "url": "chrome://omnibox-popup.top-chrome/", "targetId": "ui"},
+            {"type": "page", "url": "", "targetId": "kiosk"}
+        ]});
+        assert_eq!(blank_target(&chrome), Some("kiosk"));
+        assert!(
+            blank_target(&json!({"targetInfos": [
+                {"type": "page", "url": "", "targetId": "first"},
+                {"type": "page", "url": "about:blank", "targetId": "second"}
+            ]}))
+            .is_none()
+        );
     }
 
     #[test]

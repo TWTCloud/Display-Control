@@ -7,27 +7,6 @@ allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "
 crate = "fernet@0.2.2"
 allow = ["MPL-2.0"]
 
-# These resolved versions carry MPL-2.0 without the Exhibit B notice.
-[[licenses.exceptions]]
-crate = "cssparser@0.38.0"
-allow = ["MPL-2.0"]
-
-[[licenses.exceptions]]
-crate = "cssparser-macros@0.7.1"
-allow = ["MPL-2.0"]
-
-[[licenses.exceptions]]
-crate = "dtoa-short@0.3.5"
-allow = ["MPL-2.0"]
-
-[[licenses.exceptions]]
-crate = "option-ext@0.2.0"
-allow = ["MPL-2.0"]
-
-[[licenses.exceptions]]
-crate = "selectors@0.41.0"
-allow = ["MPL-2.0"]
-
 # Used by system-deps to identify the build target.
 [[licenses.exceptions]]
 crate = "target-lexicon@0.12.16"
