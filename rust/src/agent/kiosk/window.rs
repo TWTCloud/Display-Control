@@ -243,9 +243,6 @@ impl KioskWindow {
             self.restore_at = None;
             self.show()?;
         }
-        if !self.visible {
-            return Ok(());
-        }
         if self
             .browser
             .as_ref()
@@ -253,9 +250,14 @@ impl KioskWindow {
         {
             drop(self.browser.take());
             self.finish_loading();
-            self.show_backdrop();
             self.pending = self.page.is_some();
-            self.retry_at = Some(now + BROWSER_RETRY);
+            if self.visible {
+                self.show_backdrop();
+                self.retry_at = Some(now + BROWSER_RETRY);
+            }
+        }
+        if !self.visible {
+            return Ok(());
         }
 
         if let Some(browser) = &self.browser {
@@ -385,6 +387,16 @@ impl KioskWindow {
     }
 
     fn update(&mut self, page: Page) -> Result<(), String> {
+        if !self.visible
+            && self
+                .browser
+                .as_ref()
+                .is_some_and(|browser| browser.mode != page.mode())
+        {
+            // Powering the screen off only defers the new view. A pairing or
+            // authority change must still close the old view and its tunnel.
+            drop(self.browser.take());
+        }
         self.page = Some(page);
         self.pending = true;
         self.retry_at = None;

@@ -136,8 +136,10 @@ async fn serve_controller(
         .flush()
         .map_err(|_| "Impossible d’écrire l’état de démarrage du contrôleur.".to_owned())?;
     if let Some(ready) = ready {
-        let dashboard_url =
-            external_dashboard_url(&local_url, &app.public_url, app.federation.local_enabled());
+        let dashboard_url = external_dashboard_url(
+            &app.public_url,
+            app.federation.providers().next().is_some() || app.federation.proxy_enabled(),
+        );
         ready
             .send(ControllerReady {
                 url: local_url,
@@ -195,13 +197,12 @@ async fn serve_controller(
     result.map_err(|_| "Le service du contrôleur s’est interrompu.".to_owned())
 }
 
-fn external_dashboard_url(local: &str, public: &str, local_enabled: bool) -> Option<String> {
-    if local_enabled {
+fn external_dashboard_url(public: &str, federation_enabled: bool) -> Option<String> {
+    if !federation_enabled {
         return None;
     }
-    let local = url::Url::parse(local).ok()?;
     let public = url::Url::parse(public).ok()?;
-    (public.scheme() == "https" && public.origin() != local.origin())
+    (public.scheme() == "https" && public.host().is_some())
         .then(|| public.origin().ascii_serialization())
 }
 
@@ -821,18 +822,14 @@ mod tests {
     use super::external_dashboard_url;
 
     #[test]
-    fn external_only_auth_opens_a_distinct_public_https_origin() {
-        let local = "https://controller.test:18780";
+    fn federated_auth_opens_the_configured_public_https_origin() {
         let public = "https://dashboard.test";
-        assert_eq!(external_dashboard_url(local, public, true), None);
+        assert_eq!(external_dashboard_url(public, false), None);
         assert_eq!(
-            external_dashboard_url(local, public, false).as_deref(),
+            external_dashboard_url(public, true).as_deref(),
             Some(public)
         );
-        assert_eq!(external_dashboard_url(local, local, false), None);
-        assert_eq!(
-            external_dashboard_url(local, "http://dashboard.test", false),
-            None
-        );
+        assert_eq!(external_dashboard_url("", true), None);
+        assert_eq!(external_dashboard_url("http://dashboard.test", true), None);
     }
 }
