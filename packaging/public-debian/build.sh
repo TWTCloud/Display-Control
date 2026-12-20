@@ -141,10 +141,10 @@ COPYRIGHT
       printf '  * Development build of commit %s.\n' "$commit"
       printf '  * No automatic service activation, signing or repository publication.\n\n'
       printf ' -- TWT Cloud <98914022+williamboglietti@users.noreply.github.com>  %s\n' "$changelog_date"
-    } | gzip -n > "$stage/usr/share/doc/$package/changelog.Debian.gz"
+    } | gzip -n -9 > "$stage/usr/share/doc/$package/changelog.Debian.gz"
     if [[ -f "$packaging/man/$package.1" ]]; then
       mkdir -p "$stage/usr/share/man/man1"
-      gzip -n -c "$packaging/man/$package.1" > "$stage/usr/share/man/man1/$package.1.gz"
+      gzip -n -9 -c "$packaging/man/$package.1" > "$stage/usr/share/man/man1/$package.1.gz"
     fi
 
     installed_size="$(
