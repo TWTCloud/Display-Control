@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::net::SocketAddr;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -350,6 +350,7 @@ impl Chromium {
         let policy = Arc::new(Navigation::new(&options)?);
         let profile = tempfile::Builder::new()
             .prefix("display-control-chromium-")
+            .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .map_err(|_| PROFILE_ERROR.to_owned())?;
         let bootstrap = options
