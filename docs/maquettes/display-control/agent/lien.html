@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Maquette. Page rendue par le serveur (Rust + askama), sans React ni dépendance. Remplace rust/templates/agent/link.html, et les réponses en texte brut de l’agent. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ajouter comptoir · HDMI-1 · Display Control</title>
+<style>
+:root { color-scheme: light dark; --fond: light-dark(#f8fafc, #0b1018); --carte: light-dark(#fff, #101924); --texte: light-dark(#172235, #f1f3f7); --discret: light-dark(#56647a, #a5b1c4); --filet: light-dark(#d5dde8, #2f415c); --marque: light-dark(#2c5aa8, #a8c7fa); --action: light-dark(#2c5aa8, #3a6bbf); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; align-content: center; justify-items: center; padding: 1.5rem 1rem; background: var(--fond); color: var(--texte); font: 16px/1.5 system-ui, "Noto Sans", Arial, sans-serif; }
+.tete { display: flex; align-items: center; gap: .6rem; margin-bottom: 1.5rem; font-weight: 600; }
+.marque { width: 1.5rem; height: 1.5rem; fill: none; stroke: var(--marque); stroke-width: 2.2; stroke-linecap: round; }
+main { width: 100%; max-width: 26rem; padding: 1.5rem; border: 1px solid var(--filet); border-radius: 1rem; background: var(--carte); }
+h1 { margin: 0; font-size: 1.45rem; line-height: 1.25; font-weight: 600; letter-spacing: -.015em; text-wrap: balance; }
+p { margin: .4rem 0 0; color: var(--discret); text-wrap: pretty; }
+.code { margin: 1.4rem 0; padding: .9rem; border: 1px solid var(--filet); border-radius: .75rem; background: var(--fond); font-size: 2.6rem; line-height: 1.2; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.bouton { display: flex; align-items: center; justify-content: center; min-height: 3rem; border-radius: .6rem; background: var(--action); color: #fff; font-weight: 600; text-decoration: none; }
+.bouton:focus-visible, summary:focus-visible { outline: 3px solid var(--marque); outline-offset: 3px; }
+details { margin-top: 1.2rem; padding-top: .6rem; border-top: 1px solid var(--filet); font-size: .9rem; }
+summary { min-height: 2.75rem; display: flex; align-items: center; color: var(--discret); cursor: pointer; }
+dl { margin: 0; } dt { color: var(--discret); } dd { margin: 0 0 .8rem; overflow-wrap: anywhere; font-family: ui-monospace, "Noto Sans Mono", monospace; font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="tete"><svg class="marque" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"/><path d="M11 28h10"/></svg><span>Display Control</span></div>
+<main>
+<div data-sauf="lien-expire essais">
+<h1>Ajouter « comptoir · HDMI-1 »</h1>
+<p>Vérifiez que l’écran affiche ce code.</p>
+<div class="code">482 915</div>
+<a class="bouton" data-vers="/ajouter/local/comptoir-1?code=482915" href="#" rel="noreferrer">Continuer vers le contrôleur</a>
+<details><summary>Vérifier l’identité de l’écran</summary><dl>
+<dt>Adresse</dt><dd>https://192.0.2.22:8781</dd>
+<dt>Empreinte du certificat</dt><dd>5ad0 c7e1 9b3f 2846 a7f1 d05c 9e8b 6234 c01f 7ad9 5e3b 8260 fd4a 1c90 72be 65d8</dd>
+</dl></details>
+</div>
+<div data-si="lien-expire" hidden>
+<h1>Ce code a expiré</h1>
+<p>L’écran en affiche déjà un nouveau. Scannez de nouveau son QR code.</p>
+</div>
+<div data-si="essais" hidden>
+<h1>Trop d’essais avec ce code</h1>
+<p>Attendez que l’écran affiche un nouveau code, puis scannez-le. Cela prend cinq minutes au plus.</p>
+</div>
+</main>
+</body>
+</html>

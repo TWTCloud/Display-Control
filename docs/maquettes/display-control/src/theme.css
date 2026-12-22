@@ -1,0 +1,193 @@
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles/tailwind";
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Mona Sans";
+  src: url("./assets/fonts/mona-sans-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: block;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Mona Sans";
+  src: url("./assets/fonts/mona-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: block;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: block;
+}
+
+@theme {
+  --font-sans: "Mona Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-heading: var(--font-sans);
+}
+
+/*
+ * Couleurs de Display Control, posées sur les jetons de Kumo. Le thème sombre reprend celles de l’interface
+ * actuelle (display_control/screens.css) ; le clair en est la déclinaison, à partir de la carte blanche.
+ */
+:root,
+[data-mode] {
+  --text-color-kumo-default: light-dark(#172235, #f1f3f7);
+  --text-color-kumo-strong: light-dark(#0d1626, #ffffff);
+  --text-color-kumo-subtle: light-dark(#56647a, #a5b1c4);
+  --text-color-kumo-placeholder: light-dark(#64728a, #8593a9);
+  --text-color-kumo-brand: light-dark(#2c5aa8, #a8c7fa);
+  --text-color-kumo-link: light-dark(#2c5aa8, #a8c7fa);
+  --text-color-kumo-info: light-dark(#2c5aa8, #a8c7fa);
+  --text-color-kumo-warning: light-dark(#8a5212, #f3c38a);
+
+  --color-kumo-canvas: light-dark(#f8fafc, #0b1018);
+  --color-kumo-elevated: light-dark(#f6f8fb, #0d1420);
+  --color-kumo-recessed: light-dark(#eff3f8, #0b1018);
+  --color-kumo-base: light-dark(#ffffff, #101924);
+  --color-kumo-tint: light-dark(#f0f4f9, #1b2738);
+  --color-kumo-overlay: light-dark(#ffffff, #152030);
+  --color-kumo-control: light-dark(#ffffff, #0d1520);
+  --color-kumo-interact: light-dark(#c9d3e0, #40557a);
+  --color-kumo-fill: light-dark(#e3e9f1, #22314a);
+  --color-kumo-fill-hover: light-dark(#eef2f7, #2b3d57);
+  --color-kumo-contrast: light-dark(#172235, #f1f3f7);
+  --color-kumo-line: light-dark(#d5dde8, #2f415c);
+  --color-kumo-hairline: light-dark(#e4eaf1, #22304a);
+  --color-kumo-focus: light-dark(#2c5aa8, #7fa7ea);
+  --color-kumo-brand: light-dark(#2c5aa8, #3461b0);
+  --color-kumo-brand-hover: light-dark(#234a8d, #3f6fc2);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-kumo-canvas);
+    color: var(--text-color-kumo-default);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .donnee {
+    position: relative;
+    top: 0.5px;
+    font-family: var(--font-mono);
+    font-size: 0.93em;
+    letter-spacing: -0.01em;
+  }
+
+  .chiffres {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer utilities {
+  .double-bordure {
+    border-radius: 14px;
+    padding: 4px;
+    background: var(--color-kumo-canvas);
+    box-shadow: 0 0 0 1px var(--color-kumo-hairline);
+  }
+
+  .trame {
+    background-image: radial-gradient(var(--color-kumo-line) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Tableaux : filets fins entre les lignes, pas de rayures. */
+.tableau tbody tr {
+  background: transparent;
+  --kumo-table-row-bg: var(--color-kumo-base);
+}
+.tableau tbody tr + tr td {
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+.tableau tbody tr:hover {
+  background: var(--color-kumo-tint);
+}
+.tableau tbody tr:last-child td {
+  border-bottom: 0;
+}
+.tableau th {
+  font-weight: 500;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tableau td {
+  padding-block: 11px;
+}
+
+/* Cases et ronds non cochés : contour assez marqué pour être vu (contraste 3:1). */
+[role="checkbox"][aria-checked="false"]:not([data-disabled]),
+[role="radio"][aria-checked="false"]:not([data-disabled]) {
+  --tw-ring-color: light-dark(#7c8ca5, #6b80a0);
+}
+
+/* Champs : même exigence de 3:1 pour le contour et pour l’anneau de focus, que Kumo dessine plus pâles. */
+:is(input, textarea, [role="combobox"], [role="toolbar"], div:has(> input[type="password"], > input[autocomplete$="password"])).ring-kumo-line {
+  --tw-ring-color: light-dark(#7c8ca5, #6b80a0);
+}
+:is(input, textarea, [role="combobox"], [role="toolbar"], div:has(> input[type="password"], > input[autocomplete$="password"])).ring-kumo-line:is(:focus, :focus-within) {
+  --tw-ring-color: var(--color-kumo-focus);
+}
+
+/* Téléphone : cibles de 44 px, et champs à 16 px pour que Safari ne zoome pas à la saisie. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"], [type="radio"]),
+  textarea {
+    font-size: 16px !important;
+  }
+  button.h-9,
+  a.h-9,
+  [role="combobox"].h-9,
+  input.h-9 {
+    height: 44px;
+  }
+  button.size-9,
+  a.size-9,
+  [data-sidebar="close"] {
+    width: 44px;
+    height: 44px;
+  }
+  [data-sidebar="menu-button"],
+  [data-slot="input-group"],
+  .kumo-tabs-list {
+    height: 44px;
+  }
+  .cible {
+    min-height: 44px;
+  }
+}
+
+/* L’ordre vient de partir vers l’écran : le trait de liaison avance tant que l’écran n’a pas répondu. */
+@keyframes avancer {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.liaison-active {
+  stroke-dasharray: 6 4;
+  animation: avancer 0.6s linear infinite;
+}

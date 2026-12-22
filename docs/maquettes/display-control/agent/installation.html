@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Maquette. Page rendue par le serveur (Rust + askama), sans React ni dépendance. Servie par le contrôleur sur sa propre machine : /setup, gabarit rust/templates/accounts/setup_screen.html. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configurer le contrôleur · Display Control</title>
+<link rel="stylesheet" href="ecran.css">
+</head>
+<body data-low-power="false">
+<header><svg class="marque" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"/><path d="M11 28h10"/></svg><span>Display Control</span><time id="date"></time><time id="clock"></time></header>
+<main class="deux">
+<section>
+<h1>Configurez votre contrôleur</h1>
+<ol class="etapes">
+<li><div><strong>Ouvrez cette adresse sur votre téléphone ou votre ordinateur</strong><span class="adresse">https://display.example.com/setup</span></div></li>
+<li><div><strong>Saisissez le code affiché ici</strong>Il prouve que ce contrôleur est bien le vôtre.</div></li>
+<li><div><strong>Créez votre compte</strong>Une adresse e-mail et un mot de passe suffisent.</div></li>
+</ol>
+<div class="manuel"><span>Clavier et souris branchés ?</span><a class="bouton" data-vers="/premier-lancement?code=1f4c-90ab-77de-3c52" href="#">Continuer sur cet ordinateur</a></div>
+</section>
+<section class="carte" aria-label="Code d’installation">
+<p class="titre">Code d’installation</p>
+<div class="code long" role="status">1f4c-90ab-77de-3c52</div>
+<div class="scan">
+<img src="qr-installation.svg" alt="QR code vers la page de configuration, code déjà rempli">
+<div><strong>Plus rapide : scannez</strong>La page s’ouvre sur votre téléphone, le code est déjà rempli.</div>
+</div>
+</section>
+</main>
+<footer><span>Cette page disparaît dès que le compte est créé.</span><span>Display Control 0.1.0-dev</span></footer>
+<script>
+function heure() {
+  const maintenant = new Date();
+  document.getElementById("clock").textContent = maintenant.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  document.getElementById("date").textContent = maintenant.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  setTimeout(heure, 60000 - (Date.now() % 60000));
+}
+heure();
+</script>
+</body>
+</html>

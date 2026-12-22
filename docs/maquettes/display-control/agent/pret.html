@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Maquette. Page rendue par le serveur (Rust + askama), sans React ni dépendance. Servie par le contrôleur : /pairing/success/{ticket}, gabarit rust/templates/controller/status.html. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prêt à diffuser · Display Control</title>
+<link rel="stylesheet" href="ecran.css">
+</head>
+<body data-low-power="false">
+<header><svg class="marque" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"/><path d="M11 28h10"/></svg><span>Display Control</span><time id="date"></time><time id="clock"></time></header>
+<main class="seul">
+<svg class="dessin" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"/><path d="M11 28h10"/><path stroke="#f1f3f7" d="M11.5 14.8l3 3 6-6.2"/></svg>
+<div>
+<h1>Prêt à diffuser</h1>
+<p>Choisissez la page à afficher depuis le contrôleur.</p>
+</div>
+</main>
+<footer><span>Cet écran : <b>comptoir · HDMI-1</b></span><span>Contrôleur : <b>display.example.com</b></span></footer>
+<script>
+function heure() {
+  const maintenant = new Date();
+  document.getElementById("clock").textContent = maintenant.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  document.getElementById("date").textContent = maintenant.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  setTimeout(heure, 60000 - (Date.now() % 60000));
+}
+heure();
+</script>
+</body>
+</html>

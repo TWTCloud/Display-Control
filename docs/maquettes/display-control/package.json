@@ -1,0 +1,28 @@
+{
+  "name": "display-control-maquette",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && cp dist/index.html maquette.html",
+    "captures": "node captures/capturer.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/kumo": "^2.22.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tailwindcss/vite": "^4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "playwright-core": "1.66.1",
+    "typescript": "~6.0.2",
+    "vite": "^8",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

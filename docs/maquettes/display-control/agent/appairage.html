@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- Maquette. Page rendue par le serveur (Rust + askama), sans React ni dépendance. Remplace rust/templates/agent/pairing.html. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ajouter cet écran · Display Control</title>
+<link rel="stylesheet" href="ecran.css">
+</head>
+<body data-low-power="false">
+<header><svg class="marque" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"/><path d="M11 28h10"/></svg><span>Display Control</span><time id="date"></time><time id="clock"></time></header>
+<main class="deux">
+<section>
+<h1>Ajoutez cet écran à votre contrôleur</h1>
+<ol class="etapes">
+<li><div><strong>Ouvrez le contrôleur</strong><span class="adresse">https://display.example.com</span></div></li>
+<li><div><strong>Choisissez « Ajouter un écran »</strong>
+<span data-sauf="distant">Puis « Sur le même réseau », et <b>comptoir · HDMI-1</b>.</span>
+<span data-si="distant" hidden>Puis « Ailleurs, relié par Internet ».</span></div></li>
+<li><div><strong>Saisissez le code affiché ici</strong></div></li>
+</ol>
+</section>
+<section class="carte" aria-label="Code de cet écran">
+<p class="titre">Code de cet écran</p>
+<div class="code" id="pair-code" data-sauf="distant"><span id="pair-code-first">482</span><span id="pair-code-last">915</span></div>
+<div class="code lettres" data-si="distant" hidden><span>K7MQ</span><span>4XPD</span></div>
+<p class="expire" data-sauf="renouvellement">Nouveau code dans <span id="remaining" data-expires-at="">—</span></p>
+<p class="expire" data-si="renouvellement" hidden>Un nouveau code arrive…</p>
+<div class="scan">
+<img id="pair-qr" data-sauf="distant" src="qr-local.svg" alt="QR code pour ajouter comptoir · HDMI-1">
+<img data-si="distant" hidden src="qr-distant.svg" alt="QR code pour ajouter vitrine-sud · HDMI-1">
+<div><strong>Plus rapide : scannez</strong>Votre téléphone ouvre le contrôleur, le code est déjà rempli.</div>
+</div>
+</section>
+</main>
+<footer data-sauf="distant"><span>Cet écran : <b>comptoir · HDMI-1</b></span><span>Son adresse : <b>192.0.2.22</b></span></footer>
+<footer data-si="distant" hidden><span>Cet écran : <b>vitrine-sud · HDMI-1</b></span><span>Relié à <b>display.example.com</b></span></footer>
+<script>
+function heure() {
+  const maintenant = new Date();
+  document.getElementById("clock").textContent = maintenant.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  document.getElementById("date").textContent = maintenant.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  setTimeout(heure, 60000 - (Date.now() % 60000));
+}
+heure();
+const restant = document.getElementById("remaining");
+// Maquette : sans date fournie par le serveur, le décompte part de 4 min 32 s.
+let expire = Number(restant.dataset.expiresAt) || Date.now() + 272000;
+function decompter() {
+  const secondes = Math.max(0, Math.ceil((expire - Date.now()) / 1000));
+  restant.textContent = Math.floor(secondes / 60) + ":" + String(secondes % 60).padStart(2, "0");
+  setTimeout(decompter, 1000 - (Date.now() % 1000));
+}
+decompter();
+// Appelé par l’agent à chaque nouveau code, sans recharger la page (même contrat qu’aujourd’hui).
+window.updatePairing = (appairage) => {
+  const code = String(appairage.code), moitie = Math.floor(code.length / 2);
+  document.getElementById("pair-code-first").textContent = code.slice(0, moitie);
+  document.getElementById("pair-code-last").textContent = code.slice(moitie);
+  document.getElementById("pair-qr").src = appairage.qrSrc;
+  expire = Number(appairage.expiresAt);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+/*
+ * Pages affichées sur l’appareil. Aucune dépendance : ni police, ni image, ni script externe.
+ * Tout se règle sur la largeur : une mise en page qui réagit aussi à la hauteur force un rendu
+ * logiciel coûteux sur les petites machines (voir display_control/screens.css).
+ */
+* { box-sizing: border-box; }
+html { font-size: clamp(14px, 1.05vw, 42px); }
+body {
+  margin: 0; min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto;
+  padding: 2.4rem 3.6rem; background: #0b1018; color: #f1f3f7;
+  font-family: "Noto Sans", "DejaVu Sans", system-ui, Arial, sans-serif; line-height: 1.45;
+}
+[hidden] { display: none !important; }
+h1, p, ol { margin: 0; }
+
+header { display: flex; align-items: center; gap: .7rem; font-size: 1.3rem; font-weight: 600; letter-spacing: -.01em; }
+.marque { width: 1.9rem; height: 1.9rem; fill: none; stroke: #a8c7fa; stroke-width: 2.2; stroke-linecap: round; }
+header time { color: #a5b1c4; font-weight: 400; font-variant-numeric: tabular-nums; }
+#date { margin-left: auto; }
+#clock { color: #f1f3f7; margin-left: .7rem; }
+
+main { display: grid; align-items: center; padding: 2rem 0; }
+.deux { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 5rem; max-width: 84rem; width: 100%; margin: 0 auto; }
+h1 { font-size: 3.5rem; line-height: 1.12; font-weight: 600; letter-spacing: -.03em; text-wrap: balance; }
+
+.etapes { list-style: none; padding: 0; margin-top: 2.8rem; display: grid; gap: 1.9rem; counter-reset: etape; }
+.etapes li { display: grid; grid-template-columns: 2.5rem 1fr; gap: 1.1rem; font-size: 1.3rem; color: #a5b1c4; counter-increment: etape; }
+.etapes li::before {
+  content: counter(etape); width: 2.5rem; height: 2.5rem; border: 1px solid #40557a; border-radius: 50%;
+  display: grid; place-items: center; font-size: 1.1rem; color: #dce5f3;
+}
+.etapes strong { display: block; color: #f1f3f7; font-size: 1.55rem; font-weight: 600; line-height: 1.35; }
+.etapes b { color: #f1f3f7; font-weight: 600; }
+.adresse { color: #a8c7fa; overflow-wrap: anywhere; }
+
+.carte { background: #fff; color: #172235; border-radius: 1.7rem; padding: 2.5rem 2.8rem; }
+.carte .titre { font-size: 1.25rem; color: #46576f; }
+.code { display: flex; gap: .32em; margin-top: .3rem; font-size: 6.2rem; line-height: 1.12; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.code.lettres { font-size: 4.9rem; }
+.code.long { font-size: 2.7rem; line-height: 1.3; letter-spacing: -.02em; font-family: "Noto Sans Mono", "DejaVu Sans Mono", ui-monospace, monospace; }
+.expire { margin-top: .7rem; font-size: 1.2rem; color: #46576f; }
+.expire span { color: #172235; font-weight: 600; font-variant-numeric: tabular-nums; }
+.scan { display: grid; grid-template-columns: 11.5rem 1fr; gap: 1.8rem; align-items: center; margin-top: 2rem; padding-top: 2rem; border-top: 1px solid #d5dde8; font-size: 1.25rem; color: #46576f; }
+.scan img { display: block; width: 11.5rem; height: 11.5rem; }
+.scan strong { display: block; color: #172235; font-size: 1.4rem; font-weight: 600; margin-bottom: .3rem; }
+
+.seul { justify-items: center; align-content: center; text-align: center; }
+.seul p { max-width: 44rem; margin-top: 1.3rem; font-size: 1.6rem; color: #a5b1c4; text-wrap: pretty; }
+.seul .note { margin-top: 2.4rem; font-size: 1.25rem; }
+
+/* La marque, en grand : un trait la traverse tant que l’écran attend. Seule la position bouge. */
+.dessin { width: 9rem; height: 9rem; margin-bottom: 2.2rem; fill: none; stroke: #a8c7fa; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.dessin .trait { stroke: #f1f3f7; animation: passer 1.8s cubic-bezier(.45, 0, .55, 1) infinite alternate; }
+@keyframes passer { from { transform: translateX(0); } to { transform: translateX(12px); } }
+
+.manuel { margin-top: 2.6rem; font-size: 1.25rem; color: #a5b1c4; display: flex; flex-wrap: wrap; align-items: center; gap: .9rem 1.4rem; }
+.bouton { display: inline-flex; align-items: center; min-height: 3.1rem; padding: .5rem 1.4rem; border: 1px solid #40557a; border-radius: .8rem; background: #1b2738; color: #f1f3f7; font-weight: 600; text-decoration: none; }
+.bouton:hover { background: #22314a; }
+.bouton:focus-visible { outline: 3px solid #a8c7fa; outline-offset: 3px; }
+
+footer { display: flex; justify-content: space-between; align-items: center; gap: 2rem; padding-top: 1.5rem; border-top: 1px solid #22304a; font-size: 1.2rem; color: #a5b1c4; }
+footer b { color: #f1f3f7; font-weight: 600; }
+
+[data-low-power="true"] * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+@media (max-width: 1000px) {
+  body { padding: 1.6rem; }
+  .deux { grid-template-columns: minmax(0, 1fr); gap: 2.2rem; }
+  h1 { font-size: 2.4rem; }
+  .etapes { margin-top: 1.8rem; gap: 1.3rem; }
+  .carte { padding: 1.6rem; border-radius: 1.2rem; }
+  .code { font-size: 4.2rem; }
+  .code.lettres { font-size: 3.2rem; }
+  .code.long { font-size: 1.6rem; }
+}
+@media (max-width: 480px) {
+  .scan { grid-template-columns: 1fr; }
+  footer { flex-direction: column; align-items: flex-start; gap: .4rem; }
+}
