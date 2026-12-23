@@ -51,6 +51,19 @@ impl Locale {
             Self::English => english,
         }
     }
+
+    pub fn age(self, seconds: i64) -> String {
+        if seconds < 60 {
+            self.text("moins d’une minute", "less than a minute")
+                .to_owned()
+        } else if seconds < 3_600 {
+            format!("{} min", seconds / 60)
+        } else if seconds < 86_400 {
+            format!("{} h", seconds / 3_600)
+        } else {
+            format!("{} {}", seconds / 86_400, self.text("j", "d"))
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

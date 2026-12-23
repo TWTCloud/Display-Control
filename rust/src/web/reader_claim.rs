@@ -13,7 +13,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::reader::claim_ui::{
-    ClaimFields, ConfirmFields, Replacement, render_reader_claim, render_reader_confirm,
+    ClaimFields, ConfirmFields, Replacement, describe_request, render_reader_claim,
+    render_reader_confirm,
 };
 use crate::storage::displays::Display;
 
@@ -158,8 +159,11 @@ async fn preview(
         return view.error(&app, StatusCode::FORBIDDEN, None);
     }
     let Some(principal) = view.principal(&app).await? else {
-        view.session
-            .insert("web_claim", serde_json::json!(form.for_login()));
+        // The console keeps the code to itself: it must not reach the cookie.
+        if !view.wants_json() {
+            view.session
+                .insert("web_claim", serde_json::json!(form.for_login()));
+        }
         return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
     };
     let ip = app.request_ip(peer, &headers);
@@ -206,6 +210,10 @@ async fn preview(
         }
         Some(row.label)
     };
+    if view.wants_json() {
+        let facts = describe_request(view.locale(), &facts);
+        return view.json(&app, StatusCode::OK, facts);
+    }
     view.html(&app, StatusCode::OK, |screen, session| {
         render_reader_confirm(
             screen,

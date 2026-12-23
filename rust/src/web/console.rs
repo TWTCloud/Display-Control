@@ -172,6 +172,11 @@ mod tests {
     use super::super::session::Session;
     use super::super::{epoch_seconds, routes, runtime::test_app};
     use super::*;
+    use crate::entitlements::{self, Mode};
+    use crate::reader::service::ReaderPost;
+    use crate::remote::hub::{Link, Outbox, RemoteHub};
+    use crate::remote::protocol::Hello;
+    use crate::remote::store::RemoteStore;
     use crate::storage::sessions::SHARED_PASSWORD_ACCOUNT;
     use crate::storage::{DATABASE_NAME, connect};
 
@@ -296,6 +301,48 @@ mod tests {
             .unwrap()
         }
 
+        /// The code of a remote agent that is waiting for it, and what keeps the agent connected.
+        fn waiting_agent(&self) -> (String, Outbox) {
+            let (link, mut outbox) = Link::new();
+            let hello = Hello {
+                agent_id: "fixture".into(),
+                hostname: "vitrine".into(),
+                outputs: vec!["HDMI-1".into()],
+                screen_tokens: Default::default(),
+                enrolment_token: String::new(),
+            };
+            let now = epoch_seconds() - 120;
+            let remote = &self.app.remote;
+            remote
+                .accept_v1(link, "198.51.100.24".into(), hello, now)
+                .ok()
+                .unwrap();
+            let code = std::iter::from_fn(|| outbox.frames.try_recv().ok())
+                .map(|frame| serde_json::from_str::<Value>(&frame).unwrap())
+                .find(|message| message["type"] == "code")
+                .unwrap()["code"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            (code, outbox)
+        }
+
+        /// The code of a web player that is waiting for it.
+        fn waiting_player(&self) -> String {
+            let service = &self.app.reader.as_ref().unwrap().hub.service;
+            let request = ReaderPost {
+                cookie: "",
+                csrf_token: "",
+                origin: "https://reader.example.com",
+                content_type: "application/json",
+                ip: "203.0.113.41",
+                user_agent: "fixture Firefox/1",
+                now: epoch_seconds(),
+            };
+            let waiting = service.pairing(request).ok().unwrap();
+            waiting.payload["code"].as_str().unwrap().to_owned()
+        }
+
         /// A remote display, whose update channel can change without reaching it.
         fn add_remote_display(&self) {
             let workspace = self.app.accounts.origin_workspace().unwrap();
@@ -374,6 +421,21 @@ mod tests {
             .await;
         assert_eq!(saved.status, 302);
         assert_eq!(saved.header(header::LOCATION), "/");
+
+        let (code, _agent) = bench.waiting_agent();
+        for (path, form, expected) in [
+            ("/remote/tokens", String::new(), "DISPLAY_ENROLMENT_TOKEN="),
+            (
+                "/remote/claim",
+                format!("&code={code}"),
+                "Ordinateur : vitrine",
+            ),
+        ] {
+            let form = format!("csrf={CSRF}{form}");
+            let page = bench.post(path, &form, &[bench.session(), JSON]).await;
+            assert_eq!(page.status, 200, "{path}");
+            assert!(page.body.contains(expected), "{path}");
+        }
     }
 
     #[tokio::test]
@@ -682,6 +744,190 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_remote_display_is_confirmed_in_json() {
+        let bench = Bench::new(true);
+        let headers = [bench.session(), JSON];
+        let (code, _agent) = bench.waiting_agent();
+        let form = format!("csrf={CSRF}&code={code}");
+
+        let page = bench.post("/remote/claim", &form, &[bench.session()]).await;
+        assert!(page.body.contains("Ordinateur : vitrine"));
+        let facts = bench.post("/remote/claim", &form, &headers).await;
+        assert_eq!(facts.status, 200);
+        assert_eq!(
+            facts.json(),
+            json!({
+                "computer": "vitrine", "output": "HDMI-1", "address": "198.51.100.24", "age": "2 min",
+            })
+        );
+
+        for path in ["/remote/claim", "/remote/claim/confirm"] {
+            let expired = bench.post(path, &format!("code={code}"), &headers).await;
+            assert_eq!(expired.status, 403, "{path}");
+            assert_eq!(expired.json()["error"], "session_expired", "{path}");
+            let wrong = format!("csrf={CSRF}&code=22222222");
+            let refused = bench.post(path, &wrong, &headers).await;
+            assert_eq!(refused.status, 403, "{path}");
+            assert_eq!(
+                refused.json(),
+                json!({
+                    "error": "invalid_enrolment_code",
+                    "message": "Code incorrect. Ce code d’écran est incorrect ou a expiré.",
+                    "place": "remote",
+                }),
+                "{path}"
+            );
+        }
+
+        let paired = bench.post("/remote/claim/confirm", &form, &headers).await;
+        assert_eq!(paired.status, 200);
+        let state = bench.get("/app/api/state", &headers).await.json();
+        let display = &state["displays"][0];
+        assert_eq!(
+            paired.json(),
+            json!({
+                "message": "« vitrine · HDMI-1 » est appairé.",
+                "place": format!("display:{}", display["id"].as_str().unwrap()),
+            })
+        );
+        assert_eq!(state["message"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_full_workspace_refuses_a_remote_display_in_json() {
+        let bench = Bench::with(true, |app| {
+            let mut settings = entitlements::Settings::from_environment().unwrap();
+            settings.mode = Mode::Limits;
+            let path = app.directory.join(DATABASE_NAME);
+            let store = RemoteStore::new(path, app.local_url.clone(), settings);
+            app.remote = Arc::new(RemoteHub::new(store, app.local_url.clone(), None));
+            SHARED_PASSWORD_ACCOUNT.to_owned()
+        });
+        bench
+            .database()
+            .execute(
+                "INSERT INTO workspace_plans (workspace_id,max_screens,source,updated_at)
+                 VALUES (?,0,'manual',1)",
+                [bench.app.accounts.origin_workspace().unwrap()],
+            )
+            .unwrap();
+        let headers = [bench.session(), JSON];
+        let state = bench.get("/app/api/state", &headers).await.json();
+        assert_eq!(
+            state["quota"]["notices"],
+            json!([
+                "Vous avez atteint votre limite d’écrans. Un nouvel écran serait refusé. Vous pouvez encore remplacer un écran existant."
+            ])
+        );
+        let (code, _agent) = bench.waiting_agent();
+        let form = format!("csrf={CSRF}&code={code}");
+        let refused = bench.post("/remote/claim/confirm", &form, &headers).await;
+        assert_eq!(refused.status, 403);
+        assert_eq!(refused.json()["error"], "screen_limit_reached");
+        assert_eq!(bench.app.limiter.retry_after("192.0.2.20", None), 0);
+    }
+
+    #[tokio::test]
+    async fn an_enrolment_token_is_given_once_in_json() {
+        let bench = Bench::new(true);
+        let headers = [bench.session(), JSON];
+        let form = format!("csrf={CSRF}");
+        let page = bench
+            .post("/remote/tokens", &form, &[bench.session()])
+            .await;
+        assert!(page.body.contains("DISPLAY_ENROLMENT_TOKEN="));
+        let expired = bench.post("/remote/tokens", "", &headers).await;
+        assert_eq!(expired.status, 403);
+        assert_eq!(expired.json()["error"], "session_expired");
+
+        let given = bench.post("/remote/tokens", &form, &headers).await;
+        assert_eq!(given.status, 200);
+        let token = given.json()["token"].as_str().unwrap().to_owned();
+        assert!(!token.is_empty());
+        let state = bench.get("/app/api/state", &headers).await;
+        assert!(!state.body.contains(&token));
+
+        let refused = loop {
+            let reply = bench.post("/remote/tokens", &form, &headers).await;
+            if reply.status != 200 {
+                break reply;
+            }
+        };
+        assert_eq!(refused.status, 429);
+        assert_eq!(refused.json()["error"], "too_many_enrolment_tokens");
+    }
+
+    #[tokio::test]
+    async fn a_web_player_is_confirmed_in_json() {
+        let bench = Bench::with(true, with_reader);
+        let headers = [bench.session(), JSON];
+        let code = bench.waiting_player();
+        let form = format!("csrf={CSRF}&code={code}&name=Hall");
+
+        let page = bench.post("/reader/claim", &form, &[bench.session()]).await;
+        assert!(page.body.contains("Navigateur : Firefox"));
+        let facts = bench.post("/reader/claim", &form, &headers).await;
+        assert_eq!(facts.status, 200);
+        assert_eq!(
+            facts.json(),
+            json!({ "browser": "Firefox", "address": "203.0.113.41", "age": "moins d’une minute" })
+        );
+
+        for path in ["/reader/claim", "/reader/claim/confirm"] {
+            let expired = bench.post(path, &format!("code={code}"), &headers).await;
+            assert_eq!(expired.status, 403, "{path}");
+            assert_eq!(expired.json()["error"], "session_expired", "{path}");
+            let wrong = format!("csrf={CSRF}&code=22222222&name=Hall");
+            let refused = bench.post(path, &wrong, &headers).await;
+            assert_eq!(refused.status, 403, "{path}");
+            assert_eq!(refused.json()["error"], "invalid_enrolment_code", "{path}");
+        }
+
+        let paired = bench.post("/reader/claim/confirm", &form, &headers).await;
+        assert_eq!(paired.status, 200);
+        let place = paired.json()["place"].as_str().unwrap().to_owned();
+        let id = place.strip_prefix("display:").unwrap();
+
+        let code = bench.waiting_player();
+        let again = format!("csrf={CSRF}&code={code}&name=&replace_surface_id={id}");
+        let known = bench.post("/reader/claim", &again, &headers).await;
+        assert_eq!(known.status, 404);
+        assert_eq!(known.json()["error"], "not_found");
+        bench
+            .database()
+            .execute_batch("DELETE FROM reader_pairings; UPDATE displays SET restore_pending=1;")
+            .unwrap();
+        let restored = bench.post("/reader/claim", &again, &headers).await;
+        assert_eq!(restored.json()["browser"], "Firefox");
+        let paired = bench.post("/reader/claim/confirm", &again, &headers).await;
+        assert_eq!(
+            paired.json(),
+            json!({ "message": "« Hall » est appairé.", "place": place })
+        );
+    }
+
+    #[tokio::test]
+    async fn an_ended_session_never_receives_the_code_of_the_console() {
+        let bench = Bench::with(true, with_reader);
+        bench
+            .database()
+            .execute("UPDATE auth_sessions SET expires_at = 1", [])
+            .unwrap();
+        let form = format!("csrf={CSRF}&code=ABCD2345&name=Hall");
+        for (headers, status, kept) in [
+            (vec![bench.session()], 303, true),
+            (vec![bench.session(), JSON], 401, false),
+        ] {
+            let reply = bench.post("/reader/claim", &form, &headers).await;
+            assert_eq!(reply.status, status);
+            let cookie = reply.header(header::SET_COOKIE).split(';').next().unwrap();
+            let page = bench.get("/claim", &[(header::COOKIE, cookie)]).await;
+            assert_eq!(page.status, 200);
+            assert_eq!(page.body.contains("ABCD2345"), kept);
+        }
+    }
+
+    #[tokio::test]
     async fn a_background_read_leaves_the_session_as_it_was() {
         let bench = Bench::new(true);
         bench.add_remote_display();
@@ -788,12 +1034,18 @@ mod tests {
 
     #[tokio::test]
     async fn throttled_forms_keep_their_delay_in_json() {
-        let bench = Bench::new(true);
+        let bench = Bench::with(true, with_reader);
         for _ in 0..10 {
             bench.app.limiter.record_failure("192.0.2.20", None);
         }
         let form = format!("csrf={CSRF}&code=000000");
-        for (path, place) in [("/pair", "pair"), ("/remote/claim", "")] {
+        for (path, place) in [
+            ("/pair", "pair"),
+            ("/remote/claim", ""),
+            ("/remote/claim/confirm", ""),
+            ("/reader/claim", ""),
+            ("/reader/claim/confirm", ""),
+        ] {
             let reply = bench.post(path, &form, &[bench.session(), JSON]).await;
             assert_eq!(reply.status, 429, "{path}");
             let wait: u64 = reply.header(header::RETRY_AFTER).parse().unwrap();
