@@ -3,6 +3,7 @@
  *
  *   npm run build && npm run captures                    → toutes, dans captures/
  *   npm run captures -- --seulement=3 --sortie=/tmp/x    → les scénarios dont l’id commence par 3, ailleurs
+ *   npm run captures -- --paralleles=1                   → une page à la fois, sur une machine chargée
  *
  * Demande Google Chrome installé ; aucun navigateur n’est téléchargé.
  */
@@ -114,7 +115,7 @@ const echecs = [];
 let faites = 0;
 const file = choisis.flatMap((s) => variantes(s).map(([l, m]) => [s, l, m]));
 try {
-  await Promise.all(Array.from({ length: 4 }, async () => {
+  await Promise.all(Array.from({ length: Number(options.paralleles ?? 4) }, async () => {
     for (let tache = file.shift(); tache; tache = file.shift()) {
       const [s, l, m] = tache;
       try {

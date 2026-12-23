@@ -205,12 +205,12 @@ function Dessin({ e }: { e: Ecran }) {
   return (
     <div>
       <div className={cn("rounded-[22px] border-[3px] bg-kumo-base p-2 transition-colors duration-300", absent ? "border-dashed border-kumo-interact" : "border-kumo-interact")}>
-        <div className={cn("flex aspect-video flex-col items-center justify-center overflow-hidden rounded-[13px] px-6 text-center transition-colors duration-500", eteint ? "bg-[#0b1018] text-[#f1f3f7]" : absent ? "bg-kumo-canvas" : "bg-kumo-tint")}>
+        <div className={cn("flex aspect-video flex-col items-center justify-center overflow-hidden rounded-[13px] px-6 text-center transition-colors duration-500", eteint ? "bg-[#030303] text-[#f5f5f5]" : absent ? "bg-kumo-canvas" : "bg-kumo-tint")}>
           {eteint ? (
             <>
-              <PowerIcon size={26} className="text-[#8593a9]" />
+              <PowerIcon size={26} className="text-[#a1a1a1]" />
               <span className="mt-3 text-lg font-medium">Éteint</span>
-              <span className="mt-1 text-sm text-[#a5b1c4]">{e.contenu ? `Une fois rallumé : ${nomContenu(e.contenu)}` : "Aucune page choisie"}</span>
+              <span className="mt-1 text-sm text-[#a1a1a1]">{e.contenu ? `Une fois rallumé : ${nomContenu(e.contenu)}` : "Aucune page choisie"}</span>
             </>
           ) : absent ? (
             <>

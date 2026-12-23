@@ -1,4 +1,6 @@
 @source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+/* Le résultat du build précédent garderait en vie des classes disparues des sources. */
+@source not "../maquette.html";
 @import "@cloudflare/kumo/styles/tailwind";
 @import "tailwindcss";
 
@@ -30,36 +32,20 @@
 }
 
 /*
- * Couleurs de Display Control, posées sur les jetons de Kumo. Le thème sombre reprend celles de l’interface
- * actuelle (display_control/screens.css) ; le clair en est la déclinaison, à partir de la carte blanche.
+ * Palette commune aux maquettes : les neutres et le bleu d’action de Kumo, sans autre teinte.
+ * Kumo colore « brand » en orange dans les textes : ici, le bleu des liens. Les exemples de saisie sont
+ * renforcés pour rester lisibles (4,5:1).
  */
 :root,
 [data-mode] {
-  --text-color-kumo-default: light-dark(#172235, #f1f3f7);
-  --text-color-kumo-strong: light-dark(#0d1626, #ffffff);
-  --text-color-kumo-subtle: light-dark(#56647a, #a5b1c4);
-  --text-color-kumo-placeholder: light-dark(#64728a, #8593a9);
-  --text-color-kumo-brand: light-dark(#2c5aa8, #a8c7fa);
-  --text-color-kumo-link: light-dark(#2c5aa8, #a8c7fa);
-  --text-color-kumo-info: light-dark(#2c5aa8, #a8c7fa);
-  --text-color-kumo-warning: light-dark(#8a5212, #f3c38a);
+  --text-color-kumo-brand: var(--text-color-kumo-link);
+  --text-color-kumo-placeholder: light-dark(oklch(52.5% 0 0), oklch(60.5% 0 0));
+}
 
-  --color-kumo-canvas: light-dark(#f8fafc, #0b1018);
-  --color-kumo-elevated: light-dark(#f6f8fb, #0d1420);
-  --color-kumo-recessed: light-dark(#eff3f8, #0b1018);
-  --color-kumo-base: light-dark(#ffffff, #101924);
-  --color-kumo-tint: light-dark(#f0f4f9, #1b2738);
-  --color-kumo-overlay: light-dark(#ffffff, #152030);
-  --color-kumo-control: light-dark(#ffffff, #0d1520);
-  --color-kumo-interact: light-dark(#c9d3e0, #40557a);
-  --color-kumo-fill: light-dark(#e3e9f1, #22314a);
-  --color-kumo-fill-hover: light-dark(#eef2f7, #2b3d57);
-  --color-kumo-contrast: light-dark(#172235, #f1f3f7);
-  --color-kumo-line: light-dark(#d5dde8, #2f415c);
-  --color-kumo-hairline: light-dark(#e4eaf1, #22304a);
-  --color-kumo-focus: light-dark(#2c5aa8, #7fa7ea);
-  --color-kumo-brand: light-dark(#2c5aa8, #3461b0);
-  --color-kumo-brand-hover: light-dark(#234a8d, #3f6fc2);
+/* Textes discrets et alertes un cran plus foncés en thème clair (4,5:1 sur les bandeaux gris). */
+[data-mode="light"] {
+  --text-color-kumo-subtle: oklch(52.5% 0 0);
+  --text-color-kumo-warning: oklch(50% 0.12 60);
 }
 
 @layer base {
@@ -142,15 +128,37 @@
 /* Cases et ronds non cochés : contour assez marqué pour être vu (contraste 3:1). */
 [role="checkbox"][aria-checked="false"]:not([data-disabled]),
 [role="radio"][aria-checked="false"]:not([data-disabled]) {
-  --tw-ring-color: light-dark(#7c8ca5, #6b80a0);
+  --tw-ring-color: light-dark(oklch(66% 0 0), oklch(52% 0 0));
 }
 
 /* Champs : même exigence de 3:1 pour le contour et pour l’anneau de focus, que Kumo dessine plus pâles. */
 :is(input, textarea, [role="combobox"], [role="toolbar"], div:has(> input[type="password"], > input[autocomplete$="password"])).ring-kumo-line {
-  --tw-ring-color: light-dark(#7c8ca5, #6b80a0);
+  --tw-ring-color: light-dark(oklch(66% 0 0), oklch(52% 0 0));
 }
 :is(input, textarea, [role="combobox"], [role="toolbar"], div:has(> input[type="password"], > input[autocomplete$="password"])).ring-kumo-line:is(:focus, :focus-within) {
   --tw-ring-color: var(--color-kumo-focus);
+}
+
+/*
+ * Boutons pleins : Kumo éclaircit le haut du dégradé, et plus encore au survol, ce qui met le texte blanc sous
+ * 4,5:1. Le bleu est celui du thème sombre dans les deux thèmes, le rouge est foncé de peu, et le survol fonce.
+ */
+[style*="--kumo-button-emphasis-bg"] {
+  --color-kumo-brand: color-mix(in oklch, oklch(0.5772 0.2324 260), black 10%);
+  --color-kumo-danger: color-mix(in oklch, var(--color-red-600), black 7%);
+}
+[style*="--kumo-button-emphasis-bg"]:hover > .bg-linear-to-b {
+  --tw-gradient-from: var(--kumo-button-emphasis-gradient-start);
+  filter: brightness(0.9);
+}
+[style*="--kumo-button-emphasis-bg"]:focus-visible {
+  --tw-ring-color: var(--color-kumo-focus);
+}
+
+/* Kumo retire le contour des entrées du menu sans rien mettre à la place : au clavier, on ne sait plus où l’on est. */
+[data-sidebar="menu-button"]:focus-visible,
+[data-sidebar="trigger"]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-kumo-focus);
 }
 
 /* Téléphone : cibles de 44 px, et champs à 16 px pour que Safari ne zoome pas à la saisie. */

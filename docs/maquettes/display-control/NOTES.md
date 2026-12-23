@@ -22,14 +22,16 @@ deux diffèrent.
 
 ### Identité
 
-La marque est l’écran sur pied déjà dessiné dans `rust/templates/base.html`. Le thème sombre reprend le bleu nuit
-de `display_control/screens.css` ; le thème clair en est dérivé. Aucun logo, nom ni couleur de Cloudflare.
+La marque est l’écran sur pied déjà dessiné dans `rust/templates/base.html`. La palette est celle commune aux
+maquettes des différents produits : gris neutres et bleu d’action, ceux d’origine de Kumo,
+en clair comme en sombre. Les pages de l’appareil suivent sa version sombre. Aucun logo, nom ni orange de Cloudflare.
 
 ### Composants
 
 Kumo partout, sauf : le schéma de la fiche, l’état d’un écran, les étapes numérotées, les commandes à copier et les
-pages de l’appareil. Ils utilisent les jetons de Kumo. Le contour des champs et l’anneau de focus sont renforcés à
-3:1, car ceux de Kumo sont trop pâles.
+pages de l’appareil. Ils utilisent les jetons de Kumo. Trois réglages de contraste s’écartent de Kumo, sans changer
+de teinte : contour des champs et focus à 3:1, texte d’exemple à 4,5:1, boutons pleins un peu plus foncés pour que
+leur texte blanc atteigne 4,5:1, survol compris.
 
 ## Ce qui passe en React, ce qui reste rendu par le serveur
 
