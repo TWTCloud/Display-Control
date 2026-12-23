@@ -318,6 +318,7 @@ struct Forward<'a> {
 }
 
 fn follow_provider(app: &App, view: View, start: BrowserStart) -> Result<Response, WebError> {
+    view.tell_version();
     // The local proof form stays same-origin. A separate document opens the provider.
     let mut response = view.html(app, StatusCode::OK, |screen, _| {
         let copy = match screen.locale {

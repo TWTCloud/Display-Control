@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{ConnectInfo, Form, State, rejection::FormRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -13,6 +13,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::APPLICATION_VERSION;
 use crate::auth::challenge::{ChallengeAuth, ChallengeOutcome};
 use crate::auth::local::{LocalAuth, LoginMode, LoginOutcome};
 use crate::auth::ui::{self, Locale, LoginFields, ProviderButton};
@@ -35,6 +36,7 @@ pub(super) struct View {
     nonce: String,
     public_origin: bool,
     json: bool,
+    version: OnceLock<&'static str>,
 }
 
 impl View {
@@ -49,6 +51,7 @@ impl View {
             nonce: token::<16>()?,
             public_origin: public_origin_matches(&app.public_url, headers),
             json: app.console.is_some() && accepts_json(headers),
+            version: OnceLock::new(),
         })
     }
 
@@ -74,7 +77,17 @@ impl View {
         let app = Arc::clone(app);
         let sid = self.session.sid().map(str::to_owned);
         let background = self.session.background;
-        blocking(move || principal_for_sid(&app, sid.as_deref(), background)).await
+        let principal =
+            blocking(move || principal_for_sid(&app, sid.as_deref(), background)).await?;
+        if principal.is_some() {
+            self.tell_version();
+        }
+        Ok(principal)
+    }
+
+    /// Only for a visitor whose session was found open.
+    pub(super) fn tell_version(&self) {
+        self.version.get_or_init(|| APPLICATION_VERSION);
     }
 
     pub(super) fn text<T>(&self, french: T, english: T) -> T {
@@ -90,7 +103,11 @@ impl View {
         status: StatusCode,
         render: impl FnOnce(ui::Screen<'_>, &mut Session) -> Result<String, WebError>,
     ) -> Result<Response, WebError> {
-        let body = render(app.screen(self.locale, &self.nonce), &mut self.session)?;
+        let version = self.version.get().copied();
+        let body = render(
+            app.screen(self.locale, &self.nonce, version),
+            &mut self.session,
+        )?;
         let mut response = (status, Html(body)).into_response();
         secure_response(&mut response, Some(&self.nonce))?;
         self.session.apply(app, &mut response)?;

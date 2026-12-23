@@ -113,12 +113,17 @@ impl App {
                 .all(|header| !headers.contains_key(header))
     }
 
-    fn screen<'a>(&'a self, locale: Locale, nonce: &'a str) -> Screen<'a> {
+    fn screen<'a>(
+        &'a self,
+        locale: Locale,
+        nonce: &'a str,
+        version: Option<&'a str>,
+    ) -> Screen<'a> {
         Screen {
             locale,
             nonce,
             timezone: &self.timezone,
-            release: crate::RELEASE_LABEL,
+            version,
             low_power: self.low_power,
         }
     }

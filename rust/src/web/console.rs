@@ -191,6 +191,7 @@ mod tests {
     use super::super::session::Session;
     use super::super::{epoch_seconds, routes, runtime::test_app};
     use super::*;
+    use crate::APPLICATION_VERSION;
     use crate::auth::factors::totp_code;
     use crate::discovery::{DiscoveredDisplay, DisplayDiscovery};
     use crate::entitlements::{self, Mode};
@@ -1453,6 +1454,46 @@ mod tests {
         let refused = change(&mut bench, "/account/password", "current=wrong").await;
         assert_eq!(refused.status, 401);
         assert!(refused.body.contains("Mot de passe actuel incorrect."));
+    }
+
+    #[tokio::test]
+    async fn only_an_open_session_is_told_the_version() {
+        let publisher = |version: &str| {
+            format!(
+                "Display Control{version} · Édité par <a href=\"https://www.twtcloud.com\" \
+                 target=\"_blank\" rel=\"noopener noreferrer\">TWT Cloud</a>"
+            )
+        };
+        let versioned = publisher(&format!(" {APPLICATION_VERSION}"));
+        for enabled in [false, true] {
+            let bench = Bench::with(enabled, with_account);
+            for path in ["/", "/account"] {
+                let page = bench.get(path, &[bench.session()]).await;
+                assert_eq!(page.status, 200, "{path}");
+                assert!(page.body.contains(&versioned), "{path}");
+                assert!(
+                    page.body
+                        .contains(&format!("BETA · v{APPLICATION_VERSION}<")),
+                    "{path}"
+                );
+            }
+            let refused = bench
+                .post("/logout", "csrf=wrong", &[bench.session()])
+                .await;
+            assert_eq!(refused.status, 403);
+            assert!(refused.body.contains(&versioned));
+
+            for path in ["/login", "/unknown", "/signup"] {
+                let page = bench.get(path, &[]).await;
+                assert!(page.body.contains(&publisher("")), "{path}");
+                assert!(page.body.contains(">BETA<"), "{path}");
+                assert!(!page.body.contains(APPLICATION_VERSION), "{path}");
+            }
+            let shown_by_the_display = bench.get("/pairing/success/unknown", &[]).await;
+            assert!(shown_by_the_display.body.contains("class=\"device\""));
+            assert!(!shown_by_the_display.body.contains("TWT Cloud"));
+            assert!(!shown_by_the_display.body.contains(APPLICATION_VERSION));
+        }
     }
 
     #[tokio::test]

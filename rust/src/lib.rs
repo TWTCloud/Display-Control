@@ -20,4 +20,3 @@ pub mod web;
 
 pub const APPLICATION_VERSION: &str = env!("DISPLAY_CONTROL_BUILD_VERSION");
 pub const APPLICATION_BUILD_ID: &str = env!("DISPLAY_CONTROL_BUILD_ID");
-pub const RELEASE_LABEL: &str = concat!("BETA · v", env!("DISPLAY_CONTROL_BUILD_VERSION"));

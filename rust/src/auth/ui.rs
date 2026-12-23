@@ -93,7 +93,8 @@ pub struct Screen<'a> {
     pub locale: Locale,
     pub nonce: &'a str,
     pub timezone: &'a str,
-    pub release: &'a str,
+    /// Set only when the visitor has an open session: the other pages never tell the version.
+    pub version: Option<&'a str>,
     pub low_power: bool,
 }
 

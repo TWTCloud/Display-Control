@@ -97,6 +97,10 @@ footer { flex-wrap: wrap; gap: 8px 24px; padding-top: 16px; border-top: 1px soli
 .status i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 .identity { max-width: 45%; text-align: right; color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
 .identity:empty { display: none; }
+.credit { margin-inline: auto; }
+.status ~ .credit { margin-inline: auto 0; }
+.credit a { color: inherit; text-underline-offset: 2px; }
+.credit a:hover { color: var(--text); }
 .state-panel { text-align: center; width: 100%; max-width: 1300px; margin: 0 auto; padding: 24px 0 40px; }
 .state-icon { display: grid; place-items: center; width: 88px; height: 88px; margin: 0 auto 28px; color: var(--accent); font-size: 48px; font-weight: 600; }
 .success .state-icon { border: 1px solid var(--edge); border-radius: 50%; }
@@ -248,6 +252,7 @@ body[data-low-power="true"] * { animation: none !important; transition: none !im
   #clock { font-size: var(--header-date-size); text-align: right; }
   #date { display: none; }
   .header-actions .button { padding-inline: .75em; }
+  .status ~ .credit { margin-inline: 0; }
   .pair-layout, .device .pair-layout { grid-template-columns: 1fr; gap: 28px; }
   .pair-card { width: 100%; min-width: 0; max-width: 460px; margin: auto; }
   .state-panel { padding: 40px 0; }

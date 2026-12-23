@@ -23,9 +23,11 @@ a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
 .details { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem }
 .details code { display: block; margin: .25rem 0 .8rem; color: var(--text); overflow-wrap: anywhere;
   font-family: ui-monospace, Menlo, "Noto Sans Mono", "DejaVu Sans Mono", monospace }
-.note { font-size: .85rem }
+.note, .credit { font-size: .85rem }
+.credit { margin-top: 1.25rem; text-align: center }
+.credit a { color: inherit; text-underline-offset: 2px }
 </style>
-<main class="card"><div class="brand">DISPLAY CONTROL · {{ locale.text("APPAIRAGE", "PAIRING") }} · {{ screen.release }}</div>
+<main class="card"><div class="brand">DISPLAY CONTROL · {{ locale.text("APPAIRAGE", "PAIRING") }} · BETA</div>
 <h1>{{ locale.text("Appairer", "Pair") }} {{ snapshot.output }}</h1>
 <p>{{ locale.text("Le code affiché sur l'écran est prêt. Continue dans le contrôleur pour terminer l'appairage.", "The code on the display is ready. Continue to the controller to finish pairing.") }}</p>
 <strong class="code">{{ first }} {{ last }}</strong>
@@ -34,3 +36,4 @@ a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
 {{ locale.text("Empreinte TLS", "TLS fingerprint") }}<code>{{ snapshot.addresses.agent_fingerprint }}</code></div>
 <p class="note">{{ locale.text("Si le code expire, scanne à nouveau le QR code affiché sur l'écran.", "If the code expires, scan the QR code on the display again.") }}</p>
 </main>
+<footer>{% include "components/credit.html" %}</footer>
