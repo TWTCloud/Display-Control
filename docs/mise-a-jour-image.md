@@ -48,8 +48,8 @@ depuis `display_control/reader` et conserve sa suite `node --test`.
 ## Dépendances de la console
 
 Les versions sont exactes dans `console/package.json` et verrouillées dans
-`console/package-lock.json`. Dependabot ne suit pas cet écosystème. Après une
-mise à jour, relire `THIRD_PARTY_NOTICES.md` et, pour Kumo, les règles de
+`console/package-lock.json`. Dependabot suit cet écosystème. Avant de fusionner
+une mise à jour, relire `THIRD_PARTY_NOTICES.md` et, pour Kumo, les règles de
 `console/src/theme.css` qui dépendent de son code. Vérifier ensuite dans un
 navigateur que la politique de contenu ne refuse rien.
 
