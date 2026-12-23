@@ -112,7 +112,7 @@ function Cadrage({ etat, voie, rang, retour, titre, texte, children, pied }: Pro
           )}
         </div>
       </main>
-      <footer className="relative flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm text-kumo-subtle md:px-7">
+      <footer className="relative flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 bg-kumo-canvas px-4 py-3 text-sm text-kumo-subtle md:px-7">
         <Mention version={etat.version} />
         <a href="/" className="text-kumo-subtle no-underline hover:text-kumo-default hover:underline">{t("Interface actuelle", "Current interface")}</a>
       </footer>
