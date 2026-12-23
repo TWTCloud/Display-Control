@@ -237,7 +237,7 @@ function FilAriane({ etat }: { etat: Etat }) {
   const [section] = segments;
   const titres: Record<string, string> = {
     ...(etat.relay && { ressources: t("Ressources partagées", "Shared resources") }),
-    compte: t("Compte et accès", "Account and access"),
+    ...(etat.account && { compte: t("Compte et accès", "Account and access") }),
   };
   const ecran = trouverEcran(etat.displays, segments);
   if (!ecran)

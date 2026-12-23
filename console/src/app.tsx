@@ -5,8 +5,8 @@ import { EnTete, Page } from "./composants.tsx";
 import { Coquille, Coupure } from "./coquille.tsx";
 import { t } from "./langue.ts";
 import { messages } from "./messages.ts";
-import { CompteAVenir } from "./pages/a-venir.tsx";
 import { Ajouter, Navigateur } from "./pages/ajouter.tsx";
+import { PageCompte } from "./pages/compte.tsx";
 import { EcranIntrouvable, Fiche } from "./pages/fiche.tsx";
 import { Ecrans } from "./pages/ecrans.tsx";
 import { Ressources } from "./pages/ressources.tsx";
@@ -59,7 +59,7 @@ function Section({ etat, segments }: { etat: Etat; segments: string[] }) {
     return ecran ? <Fiche e={ecran} /> : <EcranIntrouvable />;
   }
   if (segments.length <= 2 && segments[0] === "ressources" && etat.relay) return <Ressources etat={etat} partage={etat.relay} segments={segments} />;
-  if (segments.length === 1 && segments[0] === "compte" && etat.accounts) return <CompteAVenir />;
+  if (segments.length === 1 && segments[0] === "compte" && etat.account) return <PageCompte etat={etat} compte={etat.account} />;
   return (
     <Page>
       <EnTete

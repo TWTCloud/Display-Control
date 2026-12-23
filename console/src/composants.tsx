@@ -67,9 +67,12 @@ export function Copiable({ valeur, montre = valeur }: { valeur: string; montre?:
   );
 }
 
+/** Sans expression régulière : le moteur JavaScript garde la dernière chaîne qu’il y a passée, et ce peut être une clé. */
+export const parQuatre = (valeur: string): string => Array.from({ length: Math.ceil(valeur.length / 4) }, (_, i) => valeur.slice(i * 4, i * 4 + 4)).join(" ");
+
 /** Une empreinte se compare par morceaux : on la découpe en groupes de quatre. */
 export function Empreinte({ valeur }: { valeur: string }) {
-  return <span className="donnee block leading-6 break-words">{valeur.match(/.{1,4}/g)?.join(" ")}</span>;
+  return <span className="donnee block leading-6 break-words">{parQuatre(valeur)}</span>;
 }
 
 /** Une ligne de réglage : intitulé et explication à gauche, commande à droite. */

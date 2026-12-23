@@ -29,8 +29,35 @@ export interface Etat {
   quota: { caption: string | null; notices: string[] };
   /** `null` quand le contrôleur ne cherche pas les écrans du réseau local. */
   discovered: Detecte[] | null;
+  /** `null` avec un mot de passe partagé. */
+  account: Compte | null;
   /** `null` quand le relais n’est pas configuré. */
   relay: Partage | null;
+}
+
+/** Écrit par `describe`, dans `rust/src/web/account.rs`. Aucun secret : il est relu en continu. */
+export interface Compte {
+  password_managed: boolean;
+  config_managed: boolean;
+  minimum_password_length: number;
+  /** `null` quand le second facteur est désactivé. */
+  recovery: { low: boolean; text: string } | null;
+  /** `null` quand le contrôleur ne connaît que les comptes locaux. */
+  identity: {
+    /** Le service qui a ouvert cette session. */
+    provider: string | null;
+    can_confirm: boolean;
+    confirmed: boolean;
+    local_enabled: boolean;
+    proxy_enabled: boolean;
+    providers: { name: string; label: string }[];
+    /** L’adresse où gérer les liaisons, quand la console est ouverte par une autre. */
+    public_origin: string | null;
+  } | null;
+  /** Faux juste après une confirmation d’identité : elle remplace alors le mot de passe et le code. */
+  require_local_proof: boolean;
+  can_submit_change: boolean;
+  can_start_totp: boolean;
 }
 
 export interface Detecte {
