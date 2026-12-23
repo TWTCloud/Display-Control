@@ -4,7 +4,7 @@ import { ArrowClockwiseIcon, ArrowSquareOutIcon, CloudSlashIcon, GlobeSimpleIcon
 import { useState, type ReactNode } from "react";
 import { commander } from "../api/etat.ts";
 import { Aide, BadgeEtat, Copiable, Depliable, Details, EnTete, ICONES, Ligne, Message, Page } from "../composants.tsx";
-import { adresseCourte, tonDe, type Ecran } from "../ecrans.ts";
+import { adresseCourte, estPageWeb, tonDe, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
 import { lien } from "../route.ts";
 import { FenetreEcran, useCommandes, useFenetre } from "./actions.tsx";
@@ -159,7 +159,7 @@ function NoeudPage({ e }: { e: Ecran }) {
       {e.input_url && (
         <>
           <span className="donnee block leading-6 break-all text-kumo-default">{e.input_url}</span>
-          <a href={e.input_url} target="_blank" rel="noopener noreferrer" className="cible inline-flex items-center gap-1.5 text-kumo-link">{t("Ouvrir dans un nouvel onglet", "Open in a new tab")}<ArrowSquareOutIcon size={14} /></a>
+          {estPageWeb(e.input_url) && <a href={e.input_url} target="_blank" rel="noopener noreferrer" className="cible inline-flex items-center gap-1.5 text-kumo-link">{t("Ouvrir dans un nouvel onglet", "Open in a new tab")}<ArrowSquareOutIcon size={14} /></a>}
         </>
       )}
     </Noeud>

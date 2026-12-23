@@ -67,6 +67,9 @@ export const completer = (saisie: string): string => {
   return !adresse || /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(adresse) ? adresse : `https://${adresse}`;
 };
 
+/** L’adresse vient parfois de l’agent, qui peut annoncer n’importe quel protocole : seule une page web s’ouvre d’un clic. */
+export const estPageWeb = (adresse: string): boolean => /^https?:\/\//i.test(adresse);
+
 export const adresseCourte = (adresse: string): string => adresse.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 export const cheminEcran = (ecran: Ecran): string => `/ecrans/${encodeURIComponent(ecran.id)}`;
