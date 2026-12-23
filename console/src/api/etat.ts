@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { Ecran } from "../ecrans.ts";
 import { choisirLangue, type Langue } from "../langue.ts";
 import { annoncer } from "../messages.ts";
+import type { Partage } from "../ressources.ts";
 import { SessionTerminee, envoyer, lire, type Reponse } from "./client.ts";
 
 /** Réponse de `GET /app/api/state`, écrite par `rust/src/web/console.rs`. */
@@ -28,6 +29,8 @@ export interface Etat {
   quota: { caption: string | null; notices: string[] };
   /** `null` quand le contrôleur ne cherche pas les écrans du réseau local. */
   discovered: Detecte[] | null;
+  /** `null` quand le relais n’est pas configuré. */
+  relay: Partage | null;
 }
 
 export interface Detecte {
@@ -113,10 +116,13 @@ export async function soumettre<T = Reponse>(chemin: string, champs: Record<stri
   }
 }
 
+export const commander = (ecran: Ecran, action: "url" | "refresh" | "power" | "update-channel" | "revoke", value = "") =>
+  executer(`/displays/${encodeURIComponent(ecran.id)}/${action}`, { value });
+
 /** Rend la raison du refus, ou `null` quand le contrôleur a accepté. */
-export async function commander(ecran: Ecran, action: "url" | "refresh" | "power" | "update-channel" | "revoke", value = ""): Promise<string | null> {
+export async function executer(chemin: string, champs: Record<string, string> = {}): Promise<string | null> {
   try {
-    const { message } = await soumettre(`/displays/${encodeURIComponent(ecran.id)}/${action}`, { value });
+    const { message } = await soumettre(chemin, champs);
     annoncer(message);
     void relire();
     return null;

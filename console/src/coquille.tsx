@@ -235,7 +235,10 @@ function APropos({ etat, ...cadre }: Cadre & { etat: Etat }) {
 function FilAriane({ etat }: { etat: Etat }) {
   const segments = useSegments();
   const [section] = segments;
-  const titres: Record<string, string> = { ressources: t("Ressources partagées", "Shared resources"), compte: t("Compte et accès", "Account and access") };
+  const titres: Record<string, string> = {
+    ...(etat.relay && { ressources: t("Ressources partagées", "Shared resources") }),
+    compte: t("Compte et accès", "Account and access"),
+  };
   const ecran = trouverEcran(etat.displays, segments);
   if (!ecran)
     return <span className="min-w-0 flex-1 truncate text-sm font-medium text-kumo-default">{section && section !== "ecrans" ? (titres[section] ?? t("Page introuvable", "Page not found")) : t("Écrans", "Displays")}</span>;

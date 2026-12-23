@@ -14,20 +14,6 @@ function AVenir({ titre, texte, manque, actions }: { titre: string; texte: strin
   );
 }
 
-export function RessourcesAVenir() {
-  return (
-    <AVenir
-      titre={t("Ressources partagées", "Shared resources")}
-      texte={t("Les sites de votre réseau que vos écrans peuvent afficher à distance.", "Sites on your network that your displays can show remotely.")}
-      manque={t(
-        "Activer, désactiver, affecter ou retirer une ressource se fait encore dans l’interface actuelle, avec les écrans.",
-        "Enabling, disabling, assigning or removing a resource is still done in the current interface, along with the displays.",
-      )}
-      actions={<LinkButton href="/" variant="primary">{t("Gérer les ressources", "Manage resources")}</LinkButton>}
-    />
-  );
-}
-
 export function CompteAVenir() {
   return (
     <AVenir

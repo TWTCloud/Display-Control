@@ -5,10 +5,11 @@ import { EnTete, Page } from "./composants.tsx";
 import { Coquille, Coupure } from "./coquille.tsx";
 import { t } from "./langue.ts";
 import { messages } from "./messages.ts";
-import { CompteAVenir, RessourcesAVenir } from "./pages/a-venir.tsx";
+import { CompteAVenir } from "./pages/a-venir.tsx";
 import { Ajouter, Navigateur } from "./pages/ajouter.tsx";
 import { EcranIntrouvable, Fiche } from "./pages/fiche.tsx";
 import { Ecrans } from "./pages/ecrans.tsx";
+import { Ressources } from "./pages/ressources.tsx";
 import { lien, trouverEcran, useSegments } from "./route.ts";
 
 export function App() {
@@ -57,7 +58,7 @@ function Section({ etat, segments }: { etat: Etat; segments: string[] }) {
     const ecran = trouverEcran(etat.displays, segments);
     return ecran ? <Fiche e={ecran} /> : <EcranIntrouvable />;
   }
-  if (segments.length === 1 && segments[0] === "ressources" && etat.features.relay) return <RessourcesAVenir />;
+  if (segments.length <= 2 && segments[0] === "ressources" && etat.relay) return <Ressources etat={etat} partage={etat.relay} segments={segments} />;
   if (segments.length === 1 && segments[0] === "compte" && etat.accounts) return <CompteAVenir />;
   return (
     <Page>
