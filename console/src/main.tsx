@@ -3,7 +3,7 @@
 import { CSPProvider } from "@cloudflare/kumo/primitives/csp-provider";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { chargerEtat } from "./api/etat.ts";
+import { chargerEtat, surveiller } from "./api/etat.ts";
 import { App } from "./app.tsx";
 import { choisirLangue, deviner } from "./langue.ts";
 import { demarrerTheme } from "./theme.ts";
@@ -12,6 +12,7 @@ import "./theme.css";
 demarrerTheme();
 choisirLangue(deviner(navigator.languages));
 void chargerEtat();
+surveiller();
 
 const racine = document.getElementById("root");
 if (racine)

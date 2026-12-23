@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useSyncExternalStore } from "react";
+import type { Ecran } from "../ecrans.ts";
 import { choisirLangue, type Langue } from "../langue.ts";
-import { SessionTerminee, lire } from "./client.ts";
+import { annoncer } from "../messages.ts";
+import { SessionTerminee, envoyer, lire } from "./client.ts";
 
 /** Réponse de `GET /app/api/state`, écrite par `rust/src/web/console.rs`. */
 export interface Etat {
@@ -13,12 +15,23 @@ export interface Etat {
   email: string | null;
   controller: { url: string; fingerprint: string };
   features: { reader: boolean; relay: boolean; local_pairing: boolean };
+  /** Laissé par le dernier formulaire d’une page actuelle, rendu une seule fois. */
+  message: string | null;
+  displays: Ecran[];
+  quota: { caption: string | null; notices: string[] };
+  /** Écrans du réseau local qui attendent leur code. */
+  discovered: number;
 }
 
-export type Chargement = { phase: "attente" } | { phase: "pret"; etat: Etat } | { phase: "echec"; message: string };
+export type Chargement =
+  | { phase: "attente" }
+  /** `coupure` dit pourquoi la dernière relecture a échoué : l’état affiché est alors celui d’avant. */
+  | { phase: "pret"; etat: Etat; coupure: string | null }
+  | { phase: "echec"; message: string };
 
 let chargement: Chargement = { phase: "attente" };
 const abonnes = new Set<() => void>();
+let derniereLecture = 0;
 
 function publier(suivant: Chargement) {
   chargement = suivant;
@@ -30,9 +43,59 @@ export async function chargerEtat() {
   try {
     const etat = await lire<Etat>("/app/api/state");
     choisirLangue(etat.language);
-    publier({ phase: "pret", etat });
+    publier({ phase: "pret", etat, coupure: null });
+    if (etat.message) annoncer(etat.message);
   } catch (erreur) {
     if (!(erreur instanceof SessionTerminee)) publier({ phase: "echec", message: (erreur as Error).message });
+  }
+}
+
+/** Relit l’état sans repasser par « attente » : ce qui est affiché et ce qui est saisi restent en place. */
+export async function relire() {
+  if (chargement.phase !== "pret") return;
+  const lecture = ++derniereLecture;
+  let suivant: Chargement;
+  try {
+    suivant = { phase: "pret", etat: await lire<Etat>("/app/api/state?background=true"), coupure: null };
+  } catch (erreur) {
+    if (erreur instanceof SessionTerminee) return;
+    suivant = { ...chargement, coupure: (erreur as Error).message };
+  }
+  // Une réponse partie avant une commande ne doit pas effacer celle qui la suit.
+  if (lecture !== derniereLecture || JSON.stringify(suivant) === JSON.stringify(chargement)) return;
+  choisirLangue(suivant.etat.language);
+  publier(suivant);
+}
+
+const INTERVALLE = 5000;
+
+/** Relit l’état tant que l’onglet est visible, et aussitôt qu’il le redevient. */
+export function surveiller(page: Pick<Document, "hidden" | "addEventListener"> = document, relecture = relire) {
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  const programmer = () => {
+    clearTimeout(minuterie);
+    if (!page.hidden) minuterie = setTimeout(tour, INTERVALLE);
+  };
+  const tour = () => void relecture().then(programmer);
+  page.addEventListener("visibilitychange", () => {
+    clearTimeout(minuterie);
+    if (!page.hidden) tour();
+  });
+  programmer();
+}
+
+/** Rend la raison du refus, ou `null` quand le contrôleur a accepté. */
+export async function commander(ecran: Ecran, action: "url" | "refresh" | "power" | "update-channel" | "revoke", value = ""): Promise<string | null> {
+  if (chargement.phase !== "pret") return null;
+  try {
+    const { message } = await envoyer(`/displays/${encodeURIComponent(ecran.id)}/${action}`, { csrf: chargement.etat.csrf, value });
+    annoncer(message);
+    return null;
+  } catch (erreur) {
+    return (erreur as Error).message;
+  } finally {
+    // Aussi après un refus : l’écran a pu changer, ou le jeton du formulaire être remplacé dans un autre onglet.
+    void relire();
   }
 }
 

@@ -12,7 +12,7 @@ export class ErreurApi extends Error {
   }
 }
 
-/** La page de connexion est en route : il n’y a rien à afficher. */
+/** La page de connexion est en route : il n’y a rien d’autre à faire. */
 export class SessionTerminee extends Error {}
 
 export interface Navigateur {
@@ -21,22 +21,25 @@ export interface Navigateur {
 }
 
 const DELAI_LECTURE = 8000;
+/** Le contrôleur attend lui-même l’écran, plusieurs fois cinq secondes pour un écran du réseau local. */
+const DELAI_ENVOI = 40_000;
 
 const navigateur: Navigateur = {
   fetch: (entree, options) => fetch(entree, options),
   quitter: (adresse) => window.location.replace(adresse),
 };
 
-export async function lire<T>(chemin: string, { fetch, quitter }: Navigateur = navigateur): Promise<T> {
+async function demander<T>(chemin: string, delai: number, options: RequestInit, { fetch, quitter }: Navigateur): Promise<T> {
   let reponse: Response;
   let texte: string;
   try {
     reponse = await fetch(chemin, {
+      ...options,
       cache: "no-store",
       // Un proxy de connexion redirige vers un autre site : suivie, la redirection passerait pour une panne.
       redirect: "manual",
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(DELAI_LECTURE),
+      signal: AbortSignal.timeout(delai),
     });
     texte = await reponse.text();
   } catch {
@@ -56,7 +59,13 @@ export async function lire<T>(chemin: string, { fetch, quitter }: Navigateur = n
   // Le code, pas le statut : un mot de passe refusé répond aussi 401, sans que la session soit finie.
   if (error === "login_required") {
     quitter("/login");
-    throw new SessionTerminee();
+    throw new SessionTerminee(t("Votre session est terminée.", "Your session has ended."));
   }
   throw new ErreurApi(message ?? t("La demande a échoué.", "The request failed."), reponse.status, error);
 }
+
+export const lire = <T,>(chemin: string, avec = navigateur) => demander<T>(chemin, DELAI_LECTURE, {}, avec);
+
+/** Envoie le formulaire d’une page actuelle. Le contrôleur répond par la phrase qu’elle afficherait. */
+export const envoyer = (chemin: string, champs: Record<string, string>, avec = navigateur) =>
+  demander<{ message: string; place: string }>(chemin, DELAI_ENVOI, { method: "POST", body: new URLSearchParams(champs) }, avec);

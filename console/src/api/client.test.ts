@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test, vi } from "vitest";
-import { ErreurApi, SessionTerminee, lire, type Navigateur } from "./client.ts";
+import { ErreurApi, SessionTerminee, envoyer, lire, type Navigateur } from "./client.ts";
 
 const avec = (reponse: Response | Error) => {
   const appels: RequestInit[] = [];
@@ -20,6 +20,13 @@ test("demande du JSON et rend le corps", async () => {
   const { navigateur, appels } = avec(Response.json({ version: "1.2.3" }));
   await expect(lire("/app/api/state", navigateur)).resolves.toEqual({ version: "1.2.3" });
   expect(appels[0]).toMatchObject({ cache: "no-store", redirect: "manual", headers: { Accept: "application/json" } });
+});
+
+test("envoie le formulaire d’une page et rend sa réponse", async () => {
+  const { navigateur, appels } = avec(Response.json({ message: "Page envoyée.", place: "display:hall" }));
+  await expect(envoyer("/displays/hall/url", { csrf: "jeton", value: "https://example.com/?a=1&b=2" }, navigateur)).resolves.toMatchObject({ message: "Page envoyée." });
+  expect(appels[0]).toMatchObject({ method: "POST", redirect: "manual", headers: { Accept: "application/json" } });
+  expect(String(appels[0]?.body)).toBe("csrf=jeton&value=https%3A%2F%2Fexample.com%2F%3Fa%3D1%26b%3D2");
 });
 
 test("retourne à la connexion quand la session est finie", async () => {
