@@ -47,7 +47,8 @@ hors des plateformes qualifiées par cette recette. Aucun QEMU n'est prévu.
 ## Assemblage reproductible
 
 La compilation utilise Rust 1.95 ou ultérieur, GCC, CMake, `pkg-config` et le
-paquet Debian `libgtk-3-dev`. L'assemblage utilise Git,
+paquet Debian `libgtk-3-dev`. La console web, embarquée dans l'exécutable, est
+construite juste avant avec Node 26 et npm. L'assemblage utilise Git,
 `jq`, gzip et `dpkg-deb` avec `--root-owner-group` et XZ. Le répertoire de sortie
 doit être nouveau.
 

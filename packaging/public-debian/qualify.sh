@@ -23,7 +23,11 @@ cleanup() {
 trap cleanup EXIT
 
 cat > "$work/Builder.Dockerfile" <<'DOCKERFILE'
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 FROM rust:1.95-slim-trixie@sha256:e14e87345b4d5964ddcc3491d27ee046a0f23820f340c3c1e24da6880141f7c0
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential ca-certificates cmake git jq libgtk-3-dev pkg-config xz-utils \
     && rm -rf /var/lib/apt/lists/*
