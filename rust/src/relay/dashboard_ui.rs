@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use indexmap::IndexMap;
 use ipnet::IpNet;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
-use serde_json::Value;
+use serde_json::{Value, json};
 use url::Url;
 
 use crate::auth::ui::Locale;
@@ -31,6 +31,14 @@ pub enum OwnerStatus {
 }
 
 impl OwnerStatus {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Offline => "offline",
+            Self::Ready => "ready",
+            Self::Unsupported => "unsupported",
+        }
+    }
+
     pub(crate) fn label(self, locale: &Locale) -> &'static str {
         match self {
             Self::Offline => locale.text("Agent hors ligne", "Agent offline"),
@@ -51,6 +59,14 @@ pub(crate) enum ResourceStatus {
 }
 
 impl ResourceStatus {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Enabled => "enabled",
+            Self::Changed => "changed",
+            Self::PendingApproval => "pending",
+        }
+    }
+
     pub(crate) fn label(self, locale: &Locale) -> &'static str {
         match self {
             Self::Enabled => locale.text("Activée", "Enabled"),
@@ -79,6 +95,10 @@ impl DisplayOption {
             id: clean_display_text(&display.id),
             label: clean_display_text(&display.label),
         }
+    }
+
+    fn describe(&self) -> Value {
+        json!({ "id": self.id, "label": self.label })
     }
 }
 
@@ -142,6 +162,27 @@ impl ResourceCard {
             broader_networks,
             grants,
         }
+    }
+
+    fn describe(&self, locale: Locale) -> Value {
+        json!({
+            "action": self.action,
+            "label": self.label,
+            "digest": self.digest,
+            "status": { "code": self.status.code(), "label": self.status.label(&locale) },
+            "identifier": self.identifier,
+            "scheme": self.scheme,
+            "host": self.host,
+            "port": self.port,
+            "start": self.start,
+            "paths": self.paths,
+            "methods": self.methods,
+            "networks": self.networks,
+            "allow_loopback": self.allow_loopback,
+            "tls_pinned": self.tls_pinned,
+            "broader_networks": self.broader_networks,
+            "grants": self.grants.iter().map(DisplayOption::describe).collect::<Vec<_>>(),
+        })
     }
 }
 
@@ -215,6 +256,22 @@ impl RelaySection {
             eligible,
             labels,
         }
+    }
+
+    /// Read by `console/src/ressources.ts`.
+    pub(crate) fn describe(&self, locale: Locale) -> Value {
+        let owners = self.groups.iter().map(|owner| {
+            let resources = owner.resources.iter();
+            json!({
+                "label": owner.label,
+                "status": { "code": owner.status.code(), "label": owner.status.label(&locale) },
+                "resources": resources.map(|card| card.describe(locale)).collect::<Vec<_>>(),
+            })
+        });
+        json!({
+            "owners": owners.collect::<Vec<_>>(),
+            "eligible": self.eligible.iter().map(DisplayOption::describe).collect::<Vec<_>>(),
+        })
     }
 
     pub fn has_feedback_place(&self, place: &str) -> bool {

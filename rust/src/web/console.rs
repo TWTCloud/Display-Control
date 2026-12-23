@@ -171,6 +171,7 @@ async fn state(
         "displays": cards,
         "quota": quota,
         "discovered": discovered,
+        "relay": displays.relay.as_ref().map(|relay| relay.describe(view.locale())),
     });
     view.json(&app, StatusCode::OK, body)
 }
@@ -194,6 +195,10 @@ mod tests {
     use crate::discovery::{DiscoveredDisplay, DisplayDiscovery};
     use crate::entitlements::{self, Mode};
     use crate::reader::service::ReaderPost;
+    use crate::relay::catalogue::announce_catalogue;
+    use crate::relay::front::RelayFront;
+    use crate::relay::policy::{ControlPorts, parse_resource};
+    use crate::relay::service::{Attachment, RelayService};
     use crate::remote::hub::{Link, Outbox, RemoteHub};
     use crate::remote::protocol::Hello;
     use crate::remote::store::RemoteStore;
@@ -393,6 +398,21 @@ mod tests {
         ))
         .unwrap();
         "owner".to_owned()
+    }
+
+    fn with_relay(app: &mut App) -> String {
+        let ports = ControlPorts::new();
+        let secret = [19; 32];
+        let path = app.directory.join(DATABASE_NAME);
+        app.relay = Some(Arc::new(RelayFront::new(
+            RelayService::new(path, secret, ports.clone()),
+            secret,
+            "relay.example.test".into(),
+            ports,
+            Vec::new(),
+            HeaderName::from_static("x-forwarded-for"),
+        )));
+        SHARED_PASSWORD_ACCOUNT.to_owned()
     }
 
     fn with_reader(app: &mut App) -> String {
@@ -619,6 +639,7 @@ mod tests {
                 "quota": { "caption": null, "notices": [] },
                 "discovered": null,
                 "account": null,
+                "relay": null,
             })
         );
 
@@ -1432,6 +1453,134 @@ mod tests {
         let refused = change(&mut bench, "/account/password", "current=wrong").await;
         assert_eq!(refused.status, 401);
         assert!(refused.body.contains("Mot de passe actuel incorrect."));
+    }
+
+    #[tokio::test]
+    async fn shared_resources_are_listed_and_changed_in_json() {
+        let bench = Bench::with(true, with_relay);
+        let headers = [bench.session(), JSON];
+        let empty = bench.get("/app/api/state", &headers).await.json();
+        assert_eq!(empty["features"]["relay"], true);
+        assert_eq!(empty["relay"], json!({ "owners": [], "eligible": [] }));
+
+        bench.add_remote_display();
+        let workspace = bench.app.accounts.origin_workspace().unwrap();
+        bench
+            .database()
+            .execute(
+                "INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,
+                    state,workspace_id,transport,protocol_major,generation)
+                 VALUES ('atelier','','','HDMI-1','Atelier','ticket-atelier','paired',?,'remote',2,1)",
+                [&workspace],
+            )
+            .unwrap();
+        let service = &bench.app.relay.as_ref().unwrap().service;
+        let (link, _outbox) = Link::new();
+        let agent = service
+            .attach(
+                link,
+                vec![Attachment {
+                    workspace_id: workspace.clone(),
+                    surface_id: "atelier".into(),
+                    generation: 1,
+                    output: "HDMI-1".into(),
+                }],
+            )
+            .unwrap();
+        let ports = ControlPorts::new();
+        let definition = parse_resource(
+            &json!({
+                "id": "suivi", "label": "Suivi", "url": "http://192.0.2.33:18080/ecran",
+                "paths": ["/ecran", "/static"], "methods": ["GET", "HEAD"],
+                "networks": ["192.0.2.0/24"],
+            }),
+            &ports,
+        )
+        .unwrap();
+        let entries = announce_catalogue(&[definition], &ports).unwrap();
+        assert!(service.announce(agent, &entries, epoch_seconds()).unwrap());
+
+        let read = async || bench.get("/app/api/state", &headers).await.json()["relay"].clone();
+        let section = read().await;
+        assert_eq!(
+            section["eligible"],
+            json!([{ "id": "hall", "label": "Hall" }])
+        );
+        let owner = &section["owners"][0];
+        assert_eq!(owner["label"], "Atelier");
+        assert_eq!(
+            owner["status"],
+            json!({ "code": "ready", "label": "Agent en ligne" })
+        );
+        let mut resource = owner["resources"][0].clone();
+        let action = resource["action"].take();
+        let digest = resource["digest"].take();
+        let action = action.as_str().unwrap();
+        let digest = digest.as_str().unwrap();
+        assert!(action.starts_with("/relay/"));
+        assert_eq!(
+            resource,
+            json!({
+                "action": null,
+                "label": "Suivi",
+                "digest": null,
+                "status": { "code": "pending", "label": "À approuver" },
+                "identifier": "suivi",
+                "scheme": "http",
+                "host": "192.0.2.33",
+                "port": "18080",
+                "start": "/ecran",
+                "paths": "/ecran, /static",
+                "methods": "GET, HEAD",
+                "networks": "192.0.2.0/24",
+                "allow_loopback": false,
+                "tls_pinned": false,
+                "broader_networks": true,
+                "grants": [],
+            })
+        );
+
+        let post = async |verb: &str, fields: &str| {
+            let form = format!("csrf={CSRF}&{fields}");
+            bench
+                .post(&format!("{action}/{verb}"), &form, &headers)
+                .await
+        };
+        for (verb, fields, status, error) in [
+            ("enable", "digest=other", 409, "relay_definition_changed"),
+            ("assign", "screen_id=hall", 409, "relay_resource_disabled"),
+            ("assign", "screen_id=none", 400, "relay_remote_required"),
+            (
+                "assign",
+                "screen_id=atelier",
+                400,
+                "relay_navigation_required",
+            ),
+        ] {
+            let refused = post(verb, fields).await;
+            assert_eq!(refused.json()["error"], error);
+            assert_eq!(refused.status, status, "{error}");
+        }
+        let enabled = post("enable", &format!("digest={digest}")).await;
+        assert_eq!(enabled.status, 200);
+        assert_eq!(
+            enabled.json()["message"],
+            "La ressource « Suivi » est activée."
+        );
+        assert_eq!(post("assign", "screen_id=hall").await.status, 200);
+        let resource = read().await["owners"][0]["resources"][0].clone();
+        assert_eq!(resource["status"]["code"], "enabled");
+        assert_eq!(
+            resource["grants"],
+            json!([{ "id": "hall", "label": "Hall" }])
+        );
+        assert_eq!(post("unassign", "screen_id=hall").await.status, 200);
+        assert_eq!(post("disable", "").await.status, 200);
+        service.detach(agent).unwrap();
+        let owner = read().await["owners"][0].clone();
+        assert_eq!(owner["status"]["code"], "offline");
+        assert_eq!(owner["resources"][0]["status"]["code"], "pending");
+        assert_eq!(owner["resources"][0]["grants"], json!([]));
     }
 
     #[test]

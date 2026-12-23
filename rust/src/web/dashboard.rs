@@ -220,7 +220,7 @@ struct PageState {
 pub(super) struct Displays {
     rows: Vec<(Display, Option<Observation>, Option<String>)>,
     pub(super) lan: bool,
-    relay: Option<RelaySection>,
+    pub(super) relay: Option<RelaySection>,
     quota: Option<Snapshot>,
     quota_unavailable: bool,
     now: i64,
