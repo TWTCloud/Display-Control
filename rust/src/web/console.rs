@@ -16,7 +16,7 @@ use super::dashboard::{Displays, Notice};
 use super::session::secure_response;
 use super::{App, WebError};
 
-const CONTENT_POLICY: &str = "default-src 'none'; style-src 'self'; img-src 'self'; \
+const CONTENT_POLICY: &str = "default-src 'none'; style-src 'self'; img-src 'self' data:; \
     font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; \
     script-src 'self'; connect-src 'self'";
 
@@ -499,7 +499,7 @@ mod tests {
         let reply = bench.get("/app/", &[bench.session()]).await;
         assert_eq!(
             reply.header(header::CONTENT_SECURITY_POLICY),
-            "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'self'"
+            "default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'; connect-src 'self'"
         );
         assert_eq!(
             reply.header(header::CONTENT_TYPE),
