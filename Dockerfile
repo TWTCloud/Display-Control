@@ -45,6 +45,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /src
 COPY rust ./rust
 COPY display_control/reader ./display_control/reader
+COPY display_control/fonts ./display_control/fonts
 COPY display_control/screens.css ./display_control/screens.css
 COPY --from=console /src/console/dist ./console/dist
 WORKDIR /src/rust

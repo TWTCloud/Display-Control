@@ -1,14 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use std::sync::LazyLock;
+
 use askama::Template;
 use axum::http::StatusCode;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use qrcode::{EcLevel, QrCode, render::svg};
 
-const SCREEN_CSS: &str = include_str!(concat!(
+const FONT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../display_control/screens.css"
+    "/../display_control/fonts/hanken-grotesk-latin-wght-normal.woff2"
 ));
+
+/// The kiosk loads its pages without a server, so the font travels inside the page.
+pub(crate) static FONT_CSS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "@font-face{{font-family:\"Hanken Grotesk\";font-weight:100 900;\
+         src:url(data:font/woff2;base64,{}) format(\"woff2\")}}\n",
+        STANDARD.encode(FONT)
+    )
+});
+
+static SCREEN_CSS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "{}{}",
+        *FONT_CSS,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../display_control/screens.css"
+        ))
+    )
+});
 
 #[derive(Clone, Copy, Default)]
 pub enum Locale {
@@ -288,6 +310,8 @@ pub(crate) struct Page<'a> {
     pub(crate) failure: &'a str,
     pub(crate) show_clock: bool,
     pub(crate) show_status: bool,
+    /// Shown by a display itself, not in the browser of a person.
+    pub(crate) on_display: bool,
     pub(crate) tone: &'static str,
     pub(crate) has_nav: bool,
     pub(crate) show_form: bool,
@@ -308,13 +332,14 @@ impl<'a> Page<'a> {
             screen,
             locale: catalogue(screen.locale).lang,
             text,
-            css: SCREEN_CSS,
+            css: &SCREEN_CSS,
             action,
             csrf,
             notice,
             failure,
             show_clock: false,
             show_status: !text.status.is_empty(),
+            on_display: false,
             tone: "neutral",
             has_nav: false,
             show_form: true,
@@ -467,6 +492,7 @@ pub fn render_setup_screen(
     };
     let mut page = Page::new(screen, text, "", "", "", "");
     page.show_clock = true;
+    page.on_display = true;
     SetupScreenTemplate {
         page,
         address,

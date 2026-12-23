@@ -250,7 +250,7 @@ pub(super) fn secure_response(
         };
         let policy = format!(
             "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; \
-             form-action 'self'; base-uri 'none'; frame-ancestors 'none'; \
+             font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; \
              script-src 'nonce-{nonce}'; connect-src 'self'"
         );
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(headers[CACHE_CONTROL], "no-store");
         assert_eq!(
             headers[CONTENT_SECURITY_POLICY],
-            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-fixture-nonce'; connect-src 'self'"
+            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-fixture-nonce'; connect-src 'self'"
         );
     }
 }

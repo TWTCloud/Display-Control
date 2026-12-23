@@ -716,6 +716,7 @@ pub fn render_status(
     };
     page.identity = identity;
     page.show_clock = true;
+    page.on_display = true;
     StatusTemplate {
         page,
         status,

@@ -151,6 +151,12 @@ annexe C), dans des fichiers limités aux caractères latins :
 - JetBrains Mono, © 2020 The JetBrains Mono Project Authors
   (<https://github.com/JetBrains/JetBrainsMono>).
 
+## Police des pages rendues par le serveur
+
+L’exécutable embarque aussi, même construit sans la console, le fichier latin de Hanken Grotesk
+placé dans `display_control/fonts`, pour les pages du contrôleur et de l’agent : même auteur et même
+licence que ci-dessus (texte en annexe C).
+
 ## Annexe A. Eclipse Distribution License 1.0 (paho-mqtt)
 
 Texte du fichier `edl-v10` du tag v2.1.0 de
@@ -217,7 +223,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Annexe C. SIL Open Font License 1.1 (polices de la console)
+## Annexe C. SIL Open Font License 1.1 (polices embarquées)
 
 ```text
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

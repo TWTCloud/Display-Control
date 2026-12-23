@@ -4,7 +4,7 @@ use askama::Template;
 use serde::Serialize;
 use url::form_urlencoded::Serializer;
 
-use crate::auth::ui::{AccessCopy, Locale, Page, Screen, qr_data_uri};
+use crate::auth::ui::{AccessCopy, FONT_CSS, Locale, Page, Screen, qr_data_uri};
 
 use super::state::{AgentError, PairingSnapshot};
 
@@ -143,6 +143,7 @@ fn shell<'a>(screen: Screen<'a>, text: &'static AccessCopy, output: &'a str) -> 
     page.identity = output;
     page.show_clock = true;
     page.show_status = true;
+    page.on_display = true;
     page
 }
 
@@ -150,6 +151,7 @@ fn shell<'a>(screen: Screen<'a>, text: &'static AccessCopy, output: &'a str) -> 
 #[template(path = "agent/link.html")]
 struct LinkTemplate<'a> {
     screen: Screen<'a>,
+    font: &'static str,
     snapshot: &'a PairingSnapshot,
     destination: String,
     first: &'a str,
@@ -160,6 +162,7 @@ pub(super) fn link(screen: Screen<'_>, snapshot: &PairingSnapshot) -> Result<Str
     let (first, last) = split_code(&snapshot.code);
     LinkTemplate {
         screen,
+        font: &FONT_CSS,
         snapshot,
         destination: controller_pairing(&snapshot.addresses.controller_url, snapshot),
         first,

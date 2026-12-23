@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-only #}
 <!doctype html>
-<html lang="{{ page.locale }}"><head><meta charset="utf-8">
+<html lang="{{ page.locale }}"{% if page.on_display %} class="device"{% endif %}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ page.text.title }} · Display Control</title>
 <style>{{ page.css|safe }}</style></head>

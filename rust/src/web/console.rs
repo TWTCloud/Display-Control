@@ -1456,6 +1456,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_pages_carry_their_font_and_their_policy_allows_nothing_more() {
+        let page = Bench::new(false).get("/login", &[]).await;
+        assert!(page.body.contains("src:url(data:font/woff2;base64,d09GMg"));
+        assert_eq!(page.body.matches("url(").count(), 1);
+        assert!(
+            page.header(header::CONTENT_SECURITY_POLICY)
+                .contains("; font-src data:; ")
+        );
+    }
+
+    #[tokio::test]
     async fn shared_resources_are_listed_and_changed_in_json() {
         let bench = Bench::with(true, with_relay);
         let headers = [bench.session(), JSON];
