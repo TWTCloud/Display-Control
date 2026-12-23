@@ -20,6 +20,7 @@ const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
 pub struct DashboardFields<'a> {
     pub csrf: &'a str,
     pub show_account: bool,
+    pub show_console: bool,
     pub controller_url: &'a str,
     pub fingerprint: &'a str,
     pub reader_enabled: bool,

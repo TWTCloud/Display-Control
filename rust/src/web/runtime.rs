@@ -39,7 +39,7 @@ use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
 
-use super::{App, epoch_seconds, metrics, reader::ReaderSettings, routes, token};
+use super::{App, console, epoch_seconds, metrics, reader::ReaderSettings, routes, token};
 
 const SETUP_CODE_NAME: &str = "setup.code";
 const SHARED_PASSWORD_SECONDS: i64 = 31 * 24 * 3_600;
@@ -226,6 +226,7 @@ struct Settings {
     client_ip_header: HeaderName,
     timezone: String,
     low_power: bool,
+    console: bool,
 }
 
 impl Settings {
@@ -311,6 +312,7 @@ impl Settings {
             client_ip_header,
             timezone: env_setting("DISPLAY_TIMEZONE", "Europe/Paris")?,
             low_power: env_setting("DISPLAY_LOW_POWER", "")? == "1",
+            console: env_setting("DISPLAY_CONTROL_CONSOLE_APP", "")? == "1",
         })
     }
 
@@ -488,8 +490,43 @@ impl Settings {
             client_ip_header: self.client_ip_header,
             timezone: self.timezone,
             low_power: self.low_power,
+            console: self.console.then(console::embedded).flatten(),
         })
     }
+}
+
+/// A controller with a shared password and its own data directory, which listens on no port.
+#[cfg(test)]
+pub(super) fn test_app(directory: &std::path::Path) -> App {
+    let settings = Settings {
+        directory: directory.to_owned(),
+        host: "127.0.0.1".into(),
+        port: 8780,
+        metrics_port: 8782,
+        public_url: String::new(),
+        federation: FederationConfig::from_environment("").unwrap(),
+        reader: None,
+        relay_domain: String::new(),
+        relay_port: 8784,
+        entitlements: crate::entitlements::Settings::from_environment().unwrap(),
+        admin_email: String::new(),
+        admin_password: "fixture-shared-password".into(),
+        signup_enabled: false,
+        smtp: None,
+        session_hours: 12,
+        trusted_proxies: Vec::new(),
+        client_ip_header: HeaderName::from_static("cf-connecting-ip"),
+        timezone: "UTC".into(),
+        low_power: false,
+        console: false,
+    };
+    settings
+        .into_app(
+            "https://192.0.2.10:8780".into(),
+            "FIXTURE-FINGERPRINT".into(),
+            None,
+        )
+        .unwrap()
 }
 
 fn env_setting(name: &str, default: &str) -> Result<String, String> {

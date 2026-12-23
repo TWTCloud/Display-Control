@@ -89,6 +89,7 @@
 {% block nav %}
 {% let locale = page.screen.locale %}
 <nav class="header-actions" aria-label="{{ locale.text("Compte", "Account") }}">
+{% if fields.show_console %}<a class="button" href="/app/">{{ locale.text("Nouvelle interface", "New interface") }}</a>{% endif %}
 {% if fields.show_account %}<a class="button" href="/account">{{ locale.text("Compte", "Account") }}</a>{% endif %}
 <form method="post" action="/logout">{{ forms::csrf(fields.csrf) }}
 <button class="button" type="submit">{{ locale.text("Déconnexion", "Sign out") }}</button></form>

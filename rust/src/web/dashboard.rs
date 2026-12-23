@@ -369,6 +369,7 @@ async fn dashboard(
             DashboardFields {
                 csrf: session.csrf()?,
                 show_account: app.shared_password.is_none(),
+                show_console: app.console.is_some(),
                 controller_url: &app.local_url,
                 fingerprint: &app.local_fingerprint,
                 reader_enabled: app.reader.is_some(),

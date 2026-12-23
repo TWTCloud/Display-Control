@@ -27,6 +27,7 @@ use crate::storage::sessions::SessionStore;
 
 mod access;
 mod account;
+mod console;
 mod dashboard;
 mod email;
 mod identity;
@@ -77,6 +78,7 @@ struct App {
     client_ip_header: HeaderName,
     timezone: String,
     low_power: bool,
+    console: Option<&'static console::Console>,
 }
 
 impl App {
@@ -123,7 +125,8 @@ impl App {
 }
 
 fn routes(app: Arc<App>) -> Router {
-    Router::new()
+    app.console
+        .map_or_else(Router::new, console::router)
         .merge(access::router())
         .merge(account::router())
         .merge(email::router())

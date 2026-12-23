@@ -7,10 +7,11 @@ use axum::extract::{ConnectInfo, Form, State, rejection::FormRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::{
-    Router,
+    Json, Router,
     routing::{get, post},
 };
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::auth::challenge::{ChallengeAuth, ChallengeOutcome};
 use crate::auth::local::{LocalAuth, LoginMode, LoginOutcome};
@@ -33,6 +34,7 @@ pub(super) struct View {
     locale: Locale,
     nonce: String,
     public_origin: bool,
+    json: bool,
 }
 
 impl View {
@@ -46,7 +48,13 @@ impl View {
             locale,
             nonce: token::<16>()?,
             public_origin: public_origin_matches(&app.public_url, headers),
+            json: false,
         })
+    }
+
+    pub(super) fn answering_json(mut self) -> Self {
+        self.json = true;
+        self
     }
 
     pub(super) fn on_public_origin(&self) -> bool {
@@ -79,12 +87,45 @@ impl View {
         Ok(response)
     }
 
+    pub(super) fn json(
+        self,
+        app: &App,
+        status: StatusCode,
+        body: Value,
+    ) -> Result<Response, WebError> {
+        let mut response =
+            (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response();
+        secure_response(&mut response, None)?;
+        self.session.apply(app, &mut response)?;
+        Ok(response)
+    }
+
+    /// `place` names the part of the page the message is about; it is empty for the whole page.
+    pub(super) fn json_error(
+        self,
+        app: &App,
+        status: StatusCode,
+        code: &str,
+        message: &str,
+        place: &str,
+    ) -> Result<Response, WebError> {
+        let body = json!({ "error": code, "message": message, "place": place });
+        self.json(app, status, body)
+    }
+
     pub(super) fn redirect(
         self,
         app: &App,
         status: StatusCode,
         destination: &'static str,
     ) -> Result<Response, WebError> {
+        if self.json && destination == "/login" {
+            let message = self.text(
+                "Votre session est terminée. Reconnectez-vous.",
+                "Your session has ended. Sign in again.",
+            );
+            return self.json_error(app, StatusCode::UNAUTHORIZED, "login_required", message, "");
+        }
         let body = format!(
             "<!doctype html>\n<html lang=en>\n<title>Redirecting...</title>\n<h1>Redirecting...</h1>\n\
              <p>You should be redirected automatically to the target URL: <a href=\"{destination}\">{destination}</a>. If not, click the link.\n"

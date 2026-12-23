@@ -100,6 +100,15 @@ impl ReaderSettings {
         }))
     }
 
+    #[cfg(test)]
+    pub(super) fn between(reader: &str, admin: &str) -> Self {
+        Self {
+            reader: normalize_origin(reader).unwrap(),
+            admin: normalize_origin(admin).unwrap(),
+            max_days: None,
+        }
+    }
+
     pub(super) fn create(
         self,
         path: PathBuf,
