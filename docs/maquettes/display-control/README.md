@@ -35,7 +35,7 @@ npm run captures   # refait captures/ avec le Google Chrome installé
 | Chemin | Contenu |
 |---|---|
 | `src/` | Console React |
-| `agent/` | Pages affichées sur l’appareil : HTML et CSS autonomes, sans JavaScript de bibliothèque |
+| `agent/` | Pages affichées sur l’appareil : HTML et CSS autonomes, sans JavaScript de bibliothèque. Ouvertes seules, elles prennent une police du système ; la maquette leur fournit Hanken Grotesk |
 | `captures/` | Chaque écran à 1440 et 390 px, en clair et en sombre, et le script qui les produit |
 
-Les polices Mona Sans et JetBrains Mono sont sous licence OFL, jointe dans `src/assets/fonts/`.
+Les polices Hanken Grotesk et JetBrains Mono sont sous licence OFL, jointe dans `src/assets/fonts/`.

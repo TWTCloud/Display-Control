@@ -290,7 +290,7 @@ function PremierEcran({ nouveaux }: { nouveaux: Detecte[] }) {
     <div className="mx-auto w-full max-w-[720px] px-4 py-10 md:py-16">
       <header className="text-center">
         <h1 className="m-0 text-[32px] leading-[1.15] font-semibold tracking-[-0.025em] text-balance text-kumo-default md:text-[40px]">Ajoutez votre premier écran</h1>
-        <p className="mx-auto mt-3 mb-0 max-w-[500px] text-lg text-pretty text-kumo-subtle">Display Control affiche une page web en plein écran, et vous laisse la changer d’ici.</p>
+        <p className="mx-auto mt-3 mb-0 max-w-[500px] text-lg text-balance text-kumo-subtle">Display Control affiche une page web en plein écran, et vous laisse la changer d’ici.</p>
       </header>
 
       <section className="mt-10 rounded-[18px] bg-kumo-canvas p-1 ring ring-kumo-hairline">

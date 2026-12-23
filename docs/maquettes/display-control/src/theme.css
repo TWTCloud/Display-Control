@@ -5,16 +5,16 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: "Mona Sans";
-  src: url("./assets/fonts/mona-sans-latin-ext-wght-normal.woff2") format("woff2");
-  font-weight: 200 900;
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/hanken-grotesk-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: block;
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: "Mona Sans";
-  src: url("./assets/fonts/mona-sans-latin-wght-normal.woff2") format("woff2");
-  font-weight: 200 900;
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: block;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
 }
@@ -26,7 +26,7 @@
 }
 
 @theme {
-  --font-sans: "Mona Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-heading: var(--font-sans);
 }
@@ -159,6 +159,11 @@
 [data-sidebar="menu-button"]:focus-visible,
 [data-sidebar="trigger"]:focus-visible {
   box-shadow: inset 0 0 0 2px var(--color-kumo-focus);
+}
+
+/* Sans cela, un nom d’écran est coupé à son trait d’union (« HDMI- » puis « 1 ») en fin de ligne. */
+[data-toast-title] {
+  text-wrap: balance;
 }
 
 /* Téléphone : cibles de 44 px, et champs à 16 px pour que Safari ne zoome pas à la saisie. */

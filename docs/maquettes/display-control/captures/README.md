@@ -1,7 +1,8 @@
 # Captures
 
-> **Palette en cours de mise à jour.** Seules les captures 10, 13, 31, 50, 80, 90 et a1 montrent la palette actuelle.
-> Les autres montrent encore l’ancienne, bleu nuit. Pour toutes les refaire, et retirer cette note :
+> **Palette et police en cours de mise à jour.** Seules les captures 10, 13, 31, 50, 80, 90 et a1 montrent la palette
+> actuelle et la police Hanken Grotesk. Les autres montrent encore l’ancienne palette, bleu nuit, et l’ancienne police.
+> Pour toutes les refaire, et retirer cette note :
 > `npm run captures`, ou `npm run captures -- --paralleles=1` sur une machine chargée.
 
 Écrit par `capturer.mjs` : ne pas modifier à la main. Les gestes de chaque scénario sont dans [`scenarios.mjs`](scenarios.mjs).

@@ -25,12 +25,18 @@ const PAGES: Record<string, { titre: string; source: string; par: string; ou: st
 
 const enDonnees = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
-/** Assemble la page comme le serveur le ferait : styles inclus, et une seule des variantes. */
+/** Les polices sont déjà dans la console : leurs règles sont reprises, pour ne pas embarquer les fichiers deux fois. */
+const reglesDePolice = () => [...document.styleSheets].flatMap((feuille) => [...feuille.cssRules]).filter((regle) => regle instanceof CSSFontFaceRule).map((regle) => regle.cssText).join("\n");
+
+/** Assemble la page comme le serveur le ferait : polices et styles inclus, et une seule des variantes. */
 function assembler(source: string, situations: Situation[], sombre: boolean): string {
   const doc = new DOMParser().parseFromString(source, "text/html");
   const style = doc.createElement("style");
   style.textContent = css;
   doc.querySelector('link[rel="stylesheet"]')?.replaceWith(style);
+  const polices = doc.createElement("style");
+  polices.textContent = reglesDePolice();
+  doc.head.prepend(polices);
   const correspond = (noeud: Element, attribut: string) => (noeud.getAttribute(attribut) ?? "").split(" ").some((s) => situations.includes(s as Situation));
   doc.querySelectorAll("[data-si]").forEach((n) => (correspond(n, "data-si") ? n.removeAttribute("hidden") : n.remove()));
   doc.querySelectorAll("[data-sauf]").forEach((n) => correspond(n, "data-sauf") && n.setAttribute("hidden", ""));

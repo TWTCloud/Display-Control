@@ -26,6 +26,10 @@ La marque est l’écran sur pied déjà dessiné dans `rust/templates/base.html
 maquettes des différents produits : gris neutres et bleu d’action, ceux d’origine de Kumo,
 en clair comme en sombre. Les pages de l’appareil suivent sa version sombre. Aucun logo, nom ni orange de Cloudflare.
 
+La police est Hanken Grotesk partout, pages de l’appareil comprises. Dans la console, JetBrains Mono reste pour le code :
+adresses complètes, codes à recopier, commandes. Sur l’appareil, le code d’installation et l’empreinte du certificat
+gardent la police à chasse fixe du système.
+
 ### Composants
 
 Kumo partout, sauf : le schéma de la fiche, l’état d’un écran, les étapes numérotées, les commandes à copier et les
@@ -55,6 +59,20 @@ leur texte blanc atteigne 4,5:1, survol compris.
 Dans la maquette, les pages de connexion sont dessinées avec les composants de la console pour juger l’ensemble :
 en production, le même HTML et le CSS compilé alimentent les gabarits askama. Celles de `agent/` sont déjà du HTML et
 du CSS autonomes.
+
+### Police des pages rendues par le serveur
+
+Dans la maquette, les pages de `agent/` reprennent la police déjà chargée par la console. Dans le produit, aucune de
+ces pages ne charge de police aujourd’hui. Il faudra :
+
+- **Agent** (appairage, état, lien du QR code) : embarquer `hanken-grotesk-latin-wght-normal.woff2` dans le binaire,
+  soit 34 704 octets pour toutes les graisses, et la déclarer par `@font-face`, avec une route dédiée ou en `data:`
+  (environ 46 Ko dans chaque page). `hanken-grotesk-latin-ext-wght-normal.woff2` (19 588 octets) ne sert qu’aux noms
+  d’écran en polonais, en tchèque, en turc, etc.
+- **Contrôleur** (installation, premier compte, connexion, inscription, récupération, erreurs, écran prêt) : la même
+  chose, avec les fichiers de la console. La politique de sécurité de ces pages n’autorise aucune police :
+  ajouter `font-src 'self'`.
+- Si la police manque, les pages restent lisibles avec celle de l’appareil. Joindre la licence OFL dans les deux cas.
 
 ### Pages de l’agent
 
@@ -129,5 +147,5 @@ brutes, erreur affichée dans le mauvais formulaire du compte.
 
 ## Avant de publier l’interface
 
-Ajouter Kumo, React, Phosphor et les polices Mona Sans et JetBrains Mono (OFL) à `THIRD_PARTY_NOTICES.md`.
+Ajouter Kumo, React, Phosphor et les polices Hanken Grotesk et JetBrains Mono (OFL) à `THIRD_PARTY_NOTICES.md`.
 L’image Docker ne copie pas `docs/` : la maquette n’y entre pas.

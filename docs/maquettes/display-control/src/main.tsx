@@ -7,6 +7,9 @@ import "./theme.css";
 
 document.documentElement.lang = "fr";
 
+// Kumo mesure l’onglet actif une seule fois : avant l’arrivée de la police, son repère serait décalé.
+await document.fonts.load('1em "Hanken Grotesk"');
+
 const racine = document.getElementById("root");
 if (racine)
   createRoot(racine).render(
