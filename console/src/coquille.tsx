@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Breadcrumbs, Button, DropdownMenu, LayerDialog, Sidebar, useSidebar } from "@cloudflare/kumo";
 import {
-  ArrowUUpLeftIcon, BookOpenIcon, CaretUpDownIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MonitorIcon, MoonIcon,
+  ArrowUUpLeftIcon, BookOpenIcon, CaretUpDownIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MagnifyingGlassIcon, MonitorIcon, MoonIcon,
   PlugsConnectedIcon, ShareNetworkIcon, SignOutIcon, SunIcon, UserCircleIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -9,6 +9,7 @@ import type { Etat } from "./api/etat.ts";
 import { Copiable, Details, Empreinte, ICONES, Marque, Mention, Message, Touche } from "./composants.tsx";
 import { cheminEcran } from "./ecrans.ts";
 import { t } from "./langue.ts";
+import { RechercheRapide } from "./recherche.tsx";
 import { aller, lien, trouverEcran, useSegments } from "./route.ts";
 import { choisirTheme, useTheme, type ChoixTheme } from "./theme.ts";
 
@@ -16,7 +17,7 @@ const DOCUMENTATION = "https://github.com/TWTCloud/Display-Control/tree/main/doc
 
 /* -------------------------------------------------------------------- Menu latéral */
 
-function MenuLateral({ etat }: { etat: Etat }) {
+function MenuLateral({ etat, rechercher }: { etat: Etat; rechercher: () => void }) {
   const [section] = useSegments();
   const { isMobile, setOpenMobile, state, toggleSidebar } = useSidebar();
   const reduit = state === "collapsed" && !isMobile;
@@ -34,6 +35,7 @@ function MenuLateral({ etat }: { etat: Etat }) {
     return () => window.removeEventListener("keydown", basculer);
   }, [toggleSidebar]);
 
+  const recherche = t("Recherche rapide", "Quick search");
   const ecrans = t("Écrans", "Displays");
   const ressources = t("Ressources partagées", "Shared resources");
   const compte = t("Compte et accès", "Account and access");
@@ -50,6 +52,18 @@ function MenuLateral({ etat }: { etat: Etat }) {
       <Sidebar.Content>
         <Sidebar.Group>
           <Sidebar.Menu>
+            <Sidebar.MenuButton
+              icon={MagnifyingGlassIcon}
+              tooltip={recherche}
+              onClick={() => {
+                fermerVolet();
+                rechercher();
+              }}
+              className="mb-3 ring ring-kumo-line transition-[margin] duration-(--sidebar-animation-duration) group-data-[state=collapsed]/sidebar:mb-0 group-data-[state=collapsed]/sidebar:ring-transparent"
+            >
+              <span className="flex-1 truncate font-normal text-kumo-subtle">{recherche}</span>
+              <span className="text-xs font-normal text-kumo-subtle">⌘K</span>
+            </Sidebar.MenuButton>
             <Sidebar.MenuButton icon={MonitorIcon} tooltip={ecrans} href={lien("/")} onClick={fermerVolet} active={!section || section === "ecrans"}>{ecrans}</Sidebar.MenuButton>
             {etat.features.relay && (
               <Sidebar.MenuButton icon={ShareNetworkIcon} tooltip={ressources} href={lien("/ressources")} onClick={fermerVolet} active={section === "ressources"}>{ressources}</Sidebar.MenuButton>
@@ -185,6 +199,7 @@ function CommentCaMarche(cadre: Cadre) {
 
 function Raccourcis(cadre: Cadre) {
   const lignes = [
+    { touches: ["⌘", "K"], effet: t("Recherche rapide", "Quick search") },
     { touches: ["⌘", "B"], effet: t("Réduire ou ouvrir le menu", "Collapse or open the menu") },
     { touches: [t("Échap", "Esc")], effet: t("Fermer une fenêtre ou un menu", "Close a window or a menu") },
   ];
@@ -251,7 +266,7 @@ function FilAriane({ etat }: { etat: Etat }) {
   );
 }
 
-function BarreHaut({ etat }: { etat: Etat }) {
+function BarreHaut({ etat, rechercher }: { etat: Etat; rechercher: () => void }) {
   const { isMobile, setOpenMobile } = useSidebar();
   return (
     <div className="flex h-[58px] shrink-0 items-center gap-2 border-b border-kumo-hairline bg-kumo-base pr-3 pl-4 md:pr-5 md:pl-8">
@@ -261,6 +276,11 @@ function BarreHaut({ etat }: { etat: Etat }) {
         </Button>
       )}
       <FilAriane etat={etat} />
+      {isMobile && (
+        <Button variant="ghost" shape="square" aria-label={t("Recherche rapide", "Quick search")} onClick={rechercher}>
+          <MagnifyingGlassIcon size={18} />
+        </Button>
+      )}
       <MenuAide etat={etat} />
       <MenuCompte etat={etat} />
     </div>
@@ -272,15 +292,17 @@ function BarreHaut({ etat }: { etat: Etat }) {
 export function Coquille({ etat, coupure, children }: { etat: Etat; coupure: string | null; children: ReactNode }) {
   const contenu = useRef<HTMLElement>(null);
   const segments = useSegments();
+  const [recherche, setRecherche] = useState(false);
+  const rechercher = () => setRecherche(true);
   return (
     <Sidebar.Provider defaultOpen collapsible="icon" className="h-dvh min-h-0!">
       {/* Un bouton, pas un lien : l’ancre de l’adresse désigne déjà la section affichée. */}
       <button type="button" onClick={() => contenu.current?.focus()} className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-kumo-base focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-kumo-brand">
         {t("Aller au contenu", "Skip to content")}
       </button>
-      <MenuLateral etat={etat} />
+      <MenuLateral etat={etat} rechercher={rechercher} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <BarreHaut etat={etat} />
+        <BarreHaut etat={etat} rechercher={rechercher} />
         {coupure && (
           <div className="shrink-0 px-4 pt-3 md:px-8">
             <Message ton="alert" titre={coupure} texte={t("Les informations affichées datent de la dernière réponse. Une nouvelle tentative a lieu toutes les quelques secondes.", "The information shown is from the last response. A new attempt is made every few seconds.")} />
@@ -296,6 +318,7 @@ export function Coquille({ etat, coupure, children }: { etat: Etat; coupure: str
           </footer>
         </main>
       </div>
+      <RechercheRapide etat={etat} ouverte={recherche} changer={setRecherche} />
     </Sidebar.Provider>
   );
 }
