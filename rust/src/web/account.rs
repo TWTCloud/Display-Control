@@ -66,6 +66,12 @@ async fn account_page(
     status: StatusCode,
     failure: Option<AccountFailure<'static>>,
 ) -> Result<Response, WebError> {
+    if view.wants_json()
+        && let Some(failure) = failure
+    {
+        let text = failure.text(view.locale());
+        return view.json_error(app, status, failure.code(), text, "");
+    }
     let sid = view.session.sid().unwrap_or_default().to_owned();
     let external = app
         .federation
@@ -354,7 +360,7 @@ async fn submit(
             });
             view.session.clear();
             view.session.insert("account_deleted", Value::Bool(true));
-            return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
+            return view.signed_out(&app, StatusCode::SEE_OTHER);
         }
         Outcome::Pending(secret) => view.session.insert("totp_setup", Value::String(secret)),
         Outcome::Disclose { reference, enabled } => {

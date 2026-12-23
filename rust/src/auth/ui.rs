@@ -482,14 +482,8 @@ struct ErrorTemplate<'a> {
     message: &'a str,
 }
 
-pub fn render_error(
-    screen: Screen<'_>,
-    status: StatusCode,
-    wait: Option<u64>,
-    show_status: bool,
-) -> Result<String, askama::Error> {
-    let locale = screen.locale;
-    let (heading, message) = match wait {
+pub fn error_text(locale: Locale, status: StatusCode, wait: Option<u64>) -> (&'static str, String) {
+    match wait {
         Some(wait) => (
             locale.text("Trop de tentatives", "Too many attempts"),
             format!(
@@ -523,8 +517,17 @@ pub fn render_error(
             };
             (heading, message.to_owned())
         }
-    };
-    let copy = match locale {
+    }
+}
+
+pub fn render_error(
+    screen: Screen<'_>,
+    status: StatusCode,
+    wait: Option<u64>,
+    show_status: bool,
+) -> Result<String, askama::Error> {
+    let (heading, message) = error_text(screen.locale, status, wait);
+    let copy = match screen.locale {
         Locale::French => &ERROR,
         Locale::English => &ENGLISH_ERROR,
     };

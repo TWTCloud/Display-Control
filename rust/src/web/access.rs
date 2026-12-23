@@ -48,13 +48,22 @@ impl View {
             locale,
             nonce: token::<16>()?,
             public_origin: public_origin_matches(&app.public_url, headers),
-            json: false,
+            json: app.console.is_some() && accepts_json(headers),
         })
     }
 
     pub(super) fn answering_json(mut self) -> Self {
         self.json = true;
         self
+    }
+
+    /// The console sends the forms of the pages, and reads their outcome instead of a page.
+    pub(super) fn wants_json(&self) -> bool {
+        self.json
+    }
+
+    pub(super) fn locale(&self) -> Locale {
+        self.locale
     }
 
     pub(super) fn on_public_origin(&self) -> bool {
@@ -113,6 +122,14 @@ impl View {
         self.json(app, status, body)
     }
 
+    /// The session ends at the request of the account: for the console, this is a success.
+    pub(super) fn signed_out(self, app: &App, status: StatusCode) -> Result<Response, WebError> {
+        if self.json {
+            return self.json(app, StatusCode::OK, json!({ "location": "/login" }));
+        }
+        self.redirect(app, status, "/login")
+    }
+
     pub(super) fn redirect(
         self,
         app: &App,
@@ -125,6 +142,9 @@ impl View {
                 "Your session has ended. Sign in again.",
             );
             return self.json_error(app, StatusCode::UNAUTHORIZED, "login_required", message, "");
+        }
+        if self.json {
+            return self.json(app, StatusCode::OK, json!({ "location": destination }));
         }
         let body = format!(
             "<!doctype html>\n<html lang=en>\n<title>Redirecting...</title>\n<h1>Redirecting...</h1>\n\
@@ -145,10 +165,21 @@ impl View {
         status: StatusCode,
         retry_after: Option<u64>,
     ) -> Result<Response, WebError> {
-        let mut response = self.html(app, status, |screen, _| {
-            ui::render_error(screen, status, retry_after, !app.signup_enabled)
-                .map_err(WebError::internal)
-        })?;
+        let mut response = if self.json {
+            let code = match status {
+                StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => "not_found",
+                StatusCode::FORBIDDEN => "session_expired",
+                StatusCode::TOO_MANY_REQUESTS => "too_many_attempts",
+                _ => "internal_error",
+            };
+            let (heading, message) = ui::error_text(self.locale, status, retry_after);
+            self.json_error(app, status, code, &format!("{heading}. {message}"), "")?
+        } else {
+            self.html(app, status, |screen, _| {
+                ui::render_error(screen, status, retry_after, !app.signup_enabled)
+                    .map_err(WebError::internal)
+            })?
+        };
         if let Some(wait) = retry_after {
             response
                 .headers_mut()
@@ -156,6 +187,18 @@ impl View {
         }
         Ok(response)
     }
+}
+
+fn accepts_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .filter_map(|range| range.split(';').next())
+                .any(|range| range.trim().eq_ignore_ascii_case("application/json"))
+        })
 }
 
 fn public_origin_matches(origin: &str, headers: &HeaderMap) -> bool {
@@ -456,7 +499,7 @@ async fn logout(
     })
     .await?;
     view.session.clear();
-    view.redirect(&app, StatusCode::FOUND, "/login")
+    view.signed_out(&app, StatusCode::FOUND)
 }
 
 pub(super) fn resume_signed_in(app: &App, view: View) -> Result<Response, WebError> {

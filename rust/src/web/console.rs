@@ -471,6 +471,127 @@ mod tests {
         assert_eq!(state["email"], "owner@example.com");
     }
 
+    #[tokio::test]
+    async fn forms_answer_in_json_only_when_asked() {
+        let bench = Bench::new(true);
+        bench.add_remote_display();
+        let session = bench.session();
+        let path = "/displays/hall/update-channel";
+        let form = format!("csrf={CSRF}&value=test");
+
+        let page = bench
+            .post(
+                path,
+                &form,
+                &[session.clone(), (header::ACCEPT, "text/html,*/*;q=0.8")],
+            )
+            .await;
+        assert_eq!(page.status, 302);
+        assert_eq!(page.header(header::LOCATION), "/");
+
+        let saved = bench.post(path, &form, &[session.clone(), JSON]).await;
+        assert_eq!(saved.status, 200);
+        assert_eq!(
+            saved.json(),
+            json!({
+                "message": "Canal de mise à jour enregistré pour « Hall ».",
+                "place": "display:hall",
+            })
+        );
+
+        let anonymous = bench.post(path, &form, &[JSON]).await;
+        assert_eq!(anonymous.status, 401);
+        assert_eq!(anonymous.json()["error"], "login_required");
+
+        let expired = bench
+            .post(path, "value=test", &[session.clone(), JSON])
+            .await;
+        assert_eq!(expired.status, 403);
+        assert_eq!(expired.json()["error"], "session_expired");
+
+        let missing = bench
+            .post(
+                "/displays/other/refresh",
+                &format!("csrf={CSRF}"),
+                &[session, JSON, (header::ACCEPT_LANGUAGE, "en")],
+            )
+            .await;
+        assert_eq!(missing.status, 404);
+        assert_eq!(
+            missing.json(),
+            json!({
+                "error": "unknown_display",
+                "message": "Display not found. This display is no longer paired with the controller.",
+                "place": "display:other",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn throttled_forms_keep_their_delay_in_json() {
+        let bench = Bench::new(true);
+        for _ in 0..10 {
+            bench.app.limiter.record_failure("192.0.2.20", None);
+        }
+        let form = format!("csrf={CSRF}&code=000000");
+        for (path, place) in [("/pair", "pair"), ("/remote/claim", "")] {
+            let reply = bench.post(path, &form, &[bench.session(), JSON]).await;
+            assert_eq!(reply.status, 429, "{path}");
+            let wait: u64 = reply.header(header::RETRY_AFTER).parse().unwrap();
+            assert!(wait > 0);
+            let body = reply.json();
+            assert_eq!(body["error"], "too_many_attempts");
+            assert_eq!(body["place"], place);
+            assert!(
+                body["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("{wait} s"))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn deleting_the_account_is_not_reported_as_a_missing_session() {
+        const PASSWORD: &str = "fixture-account-password";
+        let bench = Bench::with(true, |app| {
+            app.shared_password = None;
+            let hash = crate::auth::password::hash_password(PASSWORD).unwrap();
+            connect(
+                &app.directory.join(DATABASE_NAME),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+            )
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO workspaces (id, created_at) VALUES ('fixture',1);
+                 INSERT INTO users (id,email,password_hash,created_at,workspace_id)
+                 VALUES ('owner','owner@example.com','{hash}',1,'fixture');"
+            ))
+            .unwrap();
+            "owner".to_owned()
+        });
+        let headers = [bench.session(), JSON];
+        let refused = bench
+            .post(
+                "/account/delete",
+                &format!("csrf={CSRF}&password=wrong"),
+                &headers,
+            )
+            .await;
+        assert_eq!(refused.status, 401);
+        assert_eq!(refused.json()["error"], "incorrect_credentials");
+        let deleted = bench
+            .post(
+                "/account/delete",
+                &format!("csrf={CSRF}&password={PASSWORD}"),
+                &headers,
+            )
+            .await;
+        assert_eq!(deleted.status, 200);
+        assert_eq!(deleted.json(), json!({ "location": "/login" }));
+        assert_eq!(bench.get("/app/api/state", &headers).await.status, 401);
+    }
+
     #[test]
     fn the_embedded_page_only_requests_embedded_files() {
         let Some(console) = &EMBEDDED else { return };

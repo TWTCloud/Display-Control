@@ -20,6 +20,7 @@ use crate::controller::dashboard_ui::{
 };
 use crate::controller::displays::{DisplayError, PairInput};
 use crate::reader::hub::UserAction;
+use crate::relay::service::ServiceError;
 use crate::remote::{
     enrolment_ui::RemoteForm, protocol as remote_protocol, store::StoreError as RemoteError,
 };
@@ -85,7 +86,8 @@ impl Prefill {
 struct Notice {
     place: String,
     text: String,
-    error: bool,
+    /// Set when the message reports an error.
+    code: Option<String>,
 }
 
 impl Notice {
@@ -97,7 +99,7 @@ impl Notice {
         Some(Self {
             place: place.as_str()?.to_owned(),
             text: text.as_str()?.to_owned(),
-            error: false,
+            code: None,
         })
     }
 }
@@ -211,6 +213,16 @@ async fn dashboard(
     workspace: String,
     state: PageState,
 ) -> Result<Response, WebError> {
+    if view.wants_json()
+        && let Some(Notice {
+            place,
+            text,
+            code: Some(code),
+        }) = &state.notice
+    {
+        let response = view.json_error(app, state.status, code, text, place)?;
+        return Ok(with_retry_after(response, state.retry_after));
+    }
     let worker = Arc::clone(app);
     let now = epoch_seconds();
     let (rows, lan, relay, quota) = blocking(move || {
@@ -361,9 +373,9 @@ async fn dashboard(
     let feedback = state.notice.as_ref().map(|notice| Feedback {
         place: &notice.place,
         text: &notice.text,
-        error: notice.error,
+        error: notice.code.is_some(),
     });
-    let mut response = view.html(app, state.status, |screen, session| {
+    let response = view.html(app, state.status, |screen, session| {
         render_dashboard(
             screen,
             DashboardFields {
@@ -393,12 +405,16 @@ async fn dashboard(
         )
         .map_err(WebError::internal)
     })?;
-    if let Some(wait) = state.retry_after {
+    Ok(with_retry_after(response, state.retry_after))
+}
+
+fn with_retry_after(mut response: Response, wait: Option<u64>) -> Response {
+    if let Some(wait) = wait {
         response
             .headers_mut()
             .insert(header::RETRY_AFTER, wait.into());
     }
-    Ok(response)
+    response
 }
 
 pub(super) async fn relay_feedback_page(
@@ -406,7 +422,7 @@ pub(super) async fn relay_feedback_page(
     view: View,
     workspace: String,
     place: String,
-    status: StatusCode,
+    error: ServiceError,
     text: String,
 ) -> Result<Response, WebError> {
     dashboard(
@@ -417,9 +433,9 @@ pub(super) async fn relay_feedback_page(
             notice: Some(Notice {
                 place,
                 text,
-                error: true,
+                code: Some(error.code.to_owned()),
             }),
-            status,
+            status: StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             ..PageState::default()
         },
     )
@@ -583,7 +599,7 @@ async fn submit_pair(
         state.notice = Some(Notice {
             place,
             text,
-            error: true,
+            code: Some("too_many_attempts".to_owned()),
         });
         state.status = StatusCode::TOO_MANY_REQUESTS;
         state.retry_after = Some(wait);
@@ -620,7 +636,13 @@ async fn submit_pair(
                 format!("« {} » est appairé.", display.label),
                 format!("“{}” is paired.", display.label),
             );
-            redirect_with_feedback(&app, view, &format!("display:{}", display.id), text)
+            redirect_with_feedback(
+                &app,
+                view,
+                StatusCode::FOUND,
+                &format!("display:{}", display.id),
+                text,
+            )
         }
         Err(error) => {
             if matches!(error.status, 403 | 429) && error.code != "lan_pairing_unavailable" {
@@ -745,6 +767,7 @@ async fn display_action(
             redirect_with_feedback(
                 &app,
                 view,
+                StatusCode::FOUND,
                 if action == "revoke" { "" } else { &place },
                 text,
             )
@@ -897,12 +920,17 @@ fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> Strin
 pub(super) fn redirect_with_feedback(
     app: &App,
     mut view: View,
+    status: StatusCode,
     place: &str,
     text: String,
 ) -> Result<Response, WebError> {
+    if view.wants_json() {
+        let body = json!({ "message": text, "place": place });
+        return view.json(app, StatusCode::OK, body);
+    }
     view.session
         .insert("feedback", json!({ " t": [place, text] }));
-    view.redirect(app, StatusCode::FOUND, "/")
+    view.redirect(app, status, "/")
 }
 
 async fn feedback_page(
@@ -917,8 +945,8 @@ async fn feedback_page(
     let (french, english) = display_message(&error.code);
     state.notice = Some(Notice {
         place,
-        error: true,
         text: view.text(french, english).to_owned(),
+        code: Some(error.code),
     });
     dashboard(app, view, scope, state).await
 }

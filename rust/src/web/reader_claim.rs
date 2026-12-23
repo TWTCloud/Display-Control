@@ -74,7 +74,7 @@ async fn claim_page(
         .principal(&app)
         .await?
         .map(|principal| principal.workspace_id);
-    render_claim(&app, view, workspace, form, StatusCode::OK, "").await
+    render_claim(&app, view, workspace, form, StatusCode::OK, None).await
 }
 
 async fn render_claim(
@@ -83,8 +83,13 @@ async fn render_claim(
     workspace: Option<String>,
     mut form: FormFields,
     status: StatusCode,
-    failure: &str,
+    failure: Option<(&str, &str)>,
 ) -> Result<Response, WebError> {
+    if view.wants_json()
+        && let Some((code, text)) = failure
+    {
+        return view.json_error(app, status, code, text, "");
+    }
     let signed_in = workspace.is_some();
     let rows = if let Some(workspace) = workspace {
         let worker = Arc::clone(app);
@@ -104,7 +109,7 @@ async fn render_claim(
         && !form.replace_surface_id.is_empty()
         && !rows.iter().any(|row| row.id == form.replace_surface_id)
     {
-        if failure.is_empty() {
+        if failure.is_none() {
             return view.error(app, StatusCode::NOT_FOUND, None);
         }
         form.replace_surface_id.clear();
@@ -125,7 +130,7 @@ async fn render_claim(
                 name: &form.name,
                 replace_surface_id: &form.replace_surface_id,
                 replacements: &choices,
-                failure,
+                failure: failure.map_or("", |(_, text)| text),
             },
         )
         .map_err(WebError::internal)
@@ -182,7 +187,7 @@ async fn preview(
             Some(principal.workspace_id),
             form,
             StatusCode::FORBIDDEN,
-            failure,
+            Some(("invalid_enrolment_code", failure)),
         )
         .await;
     };
@@ -261,7 +266,13 @@ async fn confirm(
                 format!("« {} » est appairé.", display.label),
                 format!("“{}” is paired.", display.label),
             );
-            redirect_with_feedback(&app, view, &format!("display:{}", display.id), text)
+            redirect_with_feedback(
+                &app,
+                view,
+                StatusCode::FOUND,
+                &format!("display:{}", display.id),
+                text,
+            )
         }
         Err(error) => {
             let status =
@@ -301,7 +312,7 @@ async fn confirm(
             ) {
                 app.limiter.record_failure(&ip, None);
             }
-            let failure = view.text(french, english);
+            let failure = Some((error.code(), view.text(french, english)));
             render_claim(&app, view, Some(workspace), form, status, failure).await
         }
     }

@@ -188,6 +188,7 @@ async fn claim(
                 return super::dashboard::redirect_with_feedback(
                     &app,
                     view,
+                    StatusCode::FOUND,
                     &format!("display:{}", row.id),
                     text,
                 );
