@@ -103,11 +103,11 @@
 }
 
 /*
- * Puce commune aux maquettes, à la place de la pilule de Kumo : coins à 2 px et fond transparent.
+ * Puce commune aux maquettes, à la place de la pilule de Kumo : coins à 8 px et fond transparent.
  * Les points de couleur et les compteurs restent ronds. Hors couche : passe devant les utilitaires.
  */
 [data-kumo-component="Badge"] {
-  border-radius: 2px;
+  border-radius: 8px;
   padding: 2px 8px;
   background-color: transparent;
   font-size: 12.5px;
