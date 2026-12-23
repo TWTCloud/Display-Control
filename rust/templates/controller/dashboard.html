@@ -8,9 +8,9 @@
 <section aria-label="{{ locale.text("Écrans appairés", "Paired displays") }}">
 <div class="section-head"><h2>{{ locale.text("Écrans appairés", "Paired displays") }}</h2>
 <p class="muted">{{ display_count }}</p></div>
-{% if let Some(caption) = quota_caption %}<p class="muted">{{ caption }}</p>{% endif %}
-{% if let Some(notice) = quota_period_notice %}<p class="notice notice-warning" role="status">{{ notice }}</p>{% endif %}
-{% if let Some(notice) = quota_limit_notice %}<p class="notice notice-warning" role="status">{{ notice }}</p>{% endif %}
+{% if let Some(caption) = quota.caption %}<p class="muted">{{ caption }}</p>{% endif %}
+{% if let Some(notice) = quota.period_notice %}<p class="notice notice-warning" role="status">{{ notice }}</p>{% endif %}
+{% if let Some(notice) = quota.limit_notice %}<p class="notice notice-warning" role="status">{{ notice }}</p>{% endif %}
 <div class="display-list">
 {% for view in cards %}{{ cards_ui::display(view, fields.csrf, locale) }}{% else %}
 <div class="empty-state"><h3>{{ locale.text("Aucun écran appairé", "No paired displays") }}</h3>

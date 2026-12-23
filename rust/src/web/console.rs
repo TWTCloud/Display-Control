@@ -11,6 +11,7 @@ use axum::{Router, routing::get};
 use serde_json::json;
 
 use super::access::{View, blocking};
+use super::dashboard::{Displays, Notice};
 use super::session::secure_response;
 use super::{App, WebError};
 
@@ -99,18 +100,26 @@ async fn state(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respon
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
     let worker = Arc::clone(&app);
-    let (email, local_pairing) = blocking(move || {
+    let (email, displays) = blocking(move || {
         let user = worker
             .accounts
             .user(&principal.account)
             .map_err(WebError::internal)?;
-        let local_pairing = worker
-            .accounts
-            .lan_access(&principal.workspace_id)
-            .map_err(WebError::internal)?;
-        Ok((user.map(|user| user.email), local_pairing))
+        let displays = Displays::load(&worker, &principal.workspace_id)?;
+        Ok((user.map(|user| user.email), displays))
     })
     .await?;
+    let discovered = app
+        .discovery
+        .as_ref()
+        .filter(|_| displays.lan)
+        .map_or(0, |service| {
+            let found = service.snapshot();
+            found.iter().filter(|display| !display.paired).count()
+        });
+    // Left for the next page, as on the dashboard.
+    let message = Notice::take(&mut view.session).map(|notice| notice.text);
+    let (cards, quota) = displays.describe(&app, view.locale());
     let body = json!({
         "csrf": view.session.csrf()?,
         "language": view.text("fr", "en"),
@@ -121,8 +130,12 @@ async fn state(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respon
         "features": {
             "reader": app.reader.is_some(),
             "relay": app.relay.is_some(),
-            "local_pairing": local_pairing,
+            "local_pairing": displays.lan,
         },
+        "message": message,
+        "displays": cards,
+        "quota": quota,
+        "discovered": discovered,
     });
     view.json(&app, StatusCode::OK, body)
 }
@@ -258,22 +271,45 @@ mod tests {
             self.send(ADMIN, path, Some(form), headers).await
         }
 
-        /// A remote display, whose update channel can change without reaching it.
-        fn add_remote_display(&self) {
-            let workspace = self.app.accounts.origin_workspace().unwrap();
+        fn database(&self) -> rusqlite::Connection {
             connect(
                 &self.app.directory.join(DATABASE_NAME),
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
             )
             .unwrap()
-            .execute(
-                "INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,
-                    state,workspace_id,transport,revision)
-                 VALUES ('hall','','','hall','Hall','ticket-hall','paired',?,'remote',1)",
-                [workspace],
-            )
-            .unwrap();
         }
+
+        /// A remote display, whose update channel can change without reaching it.
+        fn add_remote_display(&self) {
+            let workspace = self.app.accounts.origin_workspace().unwrap();
+            self.database()
+                .execute(
+                    "INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,
+                        state,workspace_id,transport,revision)
+                     VALUES ('hall','','','hall','Hall','ticket-hall','paired',?,'remote',1)",
+                    [workspace],
+                )
+                .unwrap();
+        }
+    }
+
+    fn with_reader(app: &mut App) -> String {
+        let reader =
+            ReaderSettings::between("https://reader.example.com", &format!("https://{ADMIN}"));
+        app.reader = Some(
+            reader
+                .create(
+                    app.directory.join(DATABASE_NAME),
+                    app.secrets.session_key(),
+                    &app.local_url,
+                    &app.local_addresses,
+                    crate::entitlements::Settings::from_environment().unwrap(),
+                    Arc::clone(&app.remote),
+                )
+                .ok()
+                .unwrap(),
+        );
+        SHARED_PASSWORD_ACCOUNT.to_owned()
     }
 
     #[tokio::test]
@@ -398,24 +434,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_reader_host_never_serves_the_console() {
-        let bench = Bench::with(true, |app| {
-            let reader =
-                ReaderSettings::between("https://reader.example.com", &format!("https://{ADMIN}"));
-            app.reader = Some(
-                reader
-                    .create(
-                        app.directory.join(DATABASE_NAME),
-                        app.secrets.session_key(),
-                        &app.local_url,
-                        &app.local_addresses,
-                        crate::entitlements::Settings::from_environment().unwrap(),
-                        Arc::clone(&app.remote),
-                    )
-                    .ok()
-                    .unwrap(),
-            );
-            SHARED_PASSWORD_ACCOUNT.to_owned()
-        });
+        let bench = Bench::with(true, with_reader);
         for path in ["/app", "/app/", SCRIPT, "/app/api/state"] {
             for host in ["reader.example.com", "other.example.com"] {
                 let reply = bench.send(host, path, None, &[bench.session()]).await;
@@ -455,6 +474,10 @@ mod tests {
                     "fingerprint": "FIXTURE-FINGERPRINT",
                 },
                 "features": { "reader": false, "relay": false, "local_pairing": true },
+                "message": null,
+                "displays": [],
+                "quota": { "caption": null, "notices": [] },
+                "discovered": 0,
             })
         );
 
@@ -469,6 +492,176 @@ mod tests {
         assert_eq!(state["language"], "fr");
         assert_eq!(state["accounts"], true);
         assert_eq!(state["email"], "owner@example.com");
+    }
+
+    #[tokio::test]
+    async fn the_state_lists_local_remote_and_web_displays_of_the_workspace() {
+        let bench = Bench::with(true, with_reader);
+        let workspace = bench.app.accounts.origin_workspace().unwrap();
+        let seen = epoch_seconds() - 3 * 3_600;
+        bench
+            .database()
+            .execute_batch(&format!(
+                "INSERT INTO workspaces (id, created_at) VALUES ('other',1);
+                 INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,state,
+                    url,power,workspace_id,transport,revision,applied_revision,last_seen,
+                    protocol_major,capabilities,restore_pending,update_channel)
+                 VALUES
+                  ('a','https://192.0.2.11:8765','','HDMI-1','A local','t-a','paired',
+                   'https://menu.example.com/','on','{workspace}','lan',4,0,NULL,NULL,NULL,0,'test'),
+                  ('b','','','DP-1','B remote','t-b','paired',
+                   'https://relay.example.com/_relay/enter#secret','off','{workspace}','remote',4,3,{seen},
+                   2,'[\"content.navigate\"]',0,'stable'),
+                  ('c','','','web','C web','t-c','paired','','on','{workspace}','web',1,1,{seen},
+                   2,'[]',1,'stable'),
+                  ('z','','','DP-1','Other','t-z','paired','','on','other','remote',1,1,{seen},
+                   1,NULL,0,'stable');"
+            ))
+            .unwrap();
+        let reply = bench.get("/app/api/state", &[bench.session()]).await;
+        assert!(!reply.body.contains("secret"));
+        let displays = reply.json()["displays"].clone();
+        assert_eq!(
+            displays,
+            json!([
+                {
+                    "id": "a", "label": "A local", "output": "HDMI-1", "transport": "lan",
+                    "kind": "Écran du réseau local", "agent_url": "https://192.0.2.11:8765",
+                    "status": { "code": "on", "label": "Allumé", "detail": "D’après la dernière commande" },
+                    "link": "État relevé à la dernière commande. Le contrôleur ne surveille pas cet écran en continu.",
+                    "render": null, "refresh_result": null,
+                    "url": "https://menu.example.com/", "input_url": "https://menu.example.com/",
+                    "restore_pending": false, "navigate": true, "refresh": true, "refresh_disabled": false,
+                    "power": { "value": "off", "label": "Éteindre" }, "update_channel": "test",
+                    "revoke": {
+                        "question": "Dissocier « A local » ?",
+                        "effect": "Pour le piloter ensuite, il faudra l’appairer avec le code affiché dessus.",
+                    },
+                },
+                {
+                    "id": "b", "label": "B remote", "output": "DP-1", "transport": "remote",
+                    "kind": "Écran distant", "agent_url": "",
+                    "status": { "code": "offline", "label": "Hors ligne", "detail": "Depuis 3 h, changement en attente" },
+                    "link": "Hors ligne depuis 3 h",
+                    "render": "Rendu du contenu non vérifié", "refresh_result": null,
+                    "url": "Ressource relayée", "input_url": "",
+                    "restore_pending": false, "navigate": true, "refresh": false, "refresh_disabled": true,
+                    "power": null, "update_channel": "stable",
+                    "revoke": {
+                        "question": "Dissocier « B remote » ?",
+                        "effect": "Pour le piloter ensuite, il faudra l’appairer avec le code affiché dessus.",
+                    },
+                },
+                {
+                    "id": "c", "label": "C web", "output": "web", "transport": "web",
+                    "kind": "Lecteur web expérimental", "agent_url": "",
+                    "status": { "code": "restore", "label": "À réassocier", "detail": "Après la restauration du contrôleur" },
+                    "link": "Hors ligne", "render": null, "refresh_result": null,
+                    "url": "", "input_url": "",
+                    "restore_pending": true, "navigate": false, "refresh": false, "refresh_disabled": true,
+                    "power": null, "update_channel": null,
+                    "revoke": {
+                        "question": "Dissocier « C web » ?",
+                        "effect": "Pour le piloter ensuite, il faudra l’appairer avec le code affiché dessus.",
+                    },
+                },
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn each_display_action_answers_in_json() {
+        let bench = Bench::with(true, with_reader);
+        bench.add_remote_display();
+        let workspace = bench.app.accounts.origin_workspace().unwrap();
+        let token = bench.app.secrets.seal(b"fixture-token");
+        bench
+            .database()
+            .execute(
+                "INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,
+                    token,state,workspace_id,transport,revision,protocol_major,capabilities)
+                 VALUES ('bar','https://127.0.0.1:1',?3,'HDMI-1','Bar','ticket-bar',?1,'paired',?2,'lan',1,
+                         NULL,NULL),
+                        ('tablet','','','web','Tablet','ticket-tablet',NULL,'paired',?2,'web',1,
+                         2,'[\"content.navigate\"]')",
+                rusqlite::params![token, workspace, "ab".repeat(32)],
+            )
+            .unwrap();
+        let headers = [bench.session(), JSON];
+        for (path, value, status, message, place) in [
+            (
+                "hall/url",
+                "https://menu.example.com/",
+                200,
+                "Page envoyée à « Hall ». Cet écran est hors ligne : la commande sera appliquée à son retour.",
+                "display:hall",
+            ),
+            (
+                "hall/url",
+                "https://user:secret@menu.example.com/",
+                422,
+                "Adresse non acceptée. L’adresse ne doit contenir ni identifiant ni mot de passe.",
+                "display:hall",
+            ),
+            (
+                "hall/power",
+                "off",
+                200,
+                "Extinction demandée pour « Hall ». Cet écran est hors ligne : la commande sera appliquée à son retour.",
+                "display:hall",
+            ),
+            (
+                "hall/refresh",
+                "",
+                409,
+                "Écran éteint. Allumez l’écran avant de lui envoyer cette commande.",
+                "display:hall",
+            ),
+            (
+                "hall/update-channel",
+                "nightly",
+                422,
+                "Canal de mise à jour invalide. Choisissez Stable ou Test.",
+                "display:hall",
+            ),
+            (
+                "bar/power",
+                "off",
+                503,
+                "Écran injoignable. Le contrôleur n’a pas pu joindre cet écran. Vérifiez qu’il est allumé et connecté au réseau.",
+                "display:bar",
+            ),
+            (
+                "tablet/url",
+                "http://menu.example.com/",
+                422,
+                "Adresse non acceptée. Le contenu doit être servi en HTTPS.",
+                "display:tablet",
+            ),
+            (
+                "tablet/url",
+                "https://menu.example.com/",
+                200,
+                "Page envoyée à « Tablet ». Cet écran est hors ligne : la commande sera appliquée à son retour.",
+                "display:tablet",
+            ),
+            ("tablet/revoke", "", 200, "« Tablet » est dissocié.", ""),
+            ("hall/revoke", "", 200, "« Hall » est dissocié.", ""),
+        ] {
+            let form = format!("csrf={CSRF}&value={value}");
+            let reply = bench
+                .post(&format!("/displays/{path}"), &form, &headers)
+                .await;
+            let body = reply.json();
+            assert_eq!(
+                (reply.status, &body["message"], &body["place"]),
+                (status, &json!(message), &json!(place)),
+                "{path} {value}"
+            );
+        }
+        let state = bench.get("/app/api/state", &headers).await.json();
+        assert_eq!(state["displays"].as_array().unwrap().len(), 1);
+        assert_eq!(state["message"], Value::Null);
     }
 
     #[tokio::test]
