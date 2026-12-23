@@ -4,8 +4,8 @@ Interface de la maquette (branche `design/maquette-display-control`) portée dan
 
 ## Principes
 
-- La console est servie sous `/app/`, **seulement si** `DISPLAY_CONTROL_CONSOLE_APP=1`. Sans la variable, rien ne
-  change : `/` et toutes les pages actuelles restent identiques.
+- La console est servie sous `/app/`, **seulement si** `DISPLAY_CONTROL_CONSOLE_APP=1`. Sans la variable, `/` et toutes
+  les pages actuelles gardent leur fonctionnement. Leur apparence change dans les deux cas : c’est le lot 5.
 - Le moteur ne change pas. La console lit un état en JSON et envoie **les mêmes formulaires** que les pages actuelles,
   avec le même cookie, le même jeton CSRF et les mêmes contrôles ; seul le format de la réponse est négocié
   (`Accept: application/json`).
@@ -40,11 +40,24 @@ en attendant, la console renvoie vers la page actuelle.
 | Mot de passe, second facteur, codes de secours, suppression | `/account/…` | Console | 4 | Oui |
 | Liaison et confirmation d’identité externe | `/account/identity/…` | Serveur (envois venus d’un autre site), ouverte depuis la console | 4 | Oui |
 | Adresse et empreinte du contrôleur, déconnexion | `/`, `/logout` | Console | 1 | Oui |
-| Connexion, second facteur, proxy, fournisseurs | `/login…` | Serveur, restylée | 5 | |
-| Premier compte, installation, inscription, récupération | `/setup`, `/signup`, `/recover`, `/join` | Serveur, restylée | 5 | |
-| Écran prêt, erreurs | `/pairing/success/{ticket}` | Serveur, restylée | 5 | |
-| Agent : appairage, état, lien du QR code | agent | Serveur, restylée | 5 | |
+| Connexion, second facteur, proxy, fournisseurs | `/login…` | Serveur, restylée | 5 | Oui |
+| Premier compte, installation, inscription, récupération | `/setup`, `/signup`, `/recover`, `/join` | Serveur, restylée | 5 | Oui |
+| Écran prêt, erreurs | `/pairing/success/{ticket}` | Serveur, restylée | 5 | Oui |
+| Agent : appairage, état, lien du QR code | agent | Serveur, restylée | 5 | Oui |
 | Lecteur web affiché sur l’écran | `/reader/…` | Inchangé | | |
+
+## Pages rendues par le serveur
+
+Même palette et même police que la console, embarquée dans la page (`font-src data:`) : le kiosque affiche ses pages
+sans serveur. Trois familles, tests à l’appui :
+
+| Famille | Pages | Pied de page | Thème |
+|---|---|---|---|
+| Session ouverte | Tableau de bord, compte, confirmation d’identité, ajout d’un écran distant ou d’un lecteur web, jeton, erreurs | Avec la version | Celui du système |
+| Sans session | Connexion, second facteur, premier compte, inscription, activation, récupération, erreurs, page du téléphone après le QR code | Sans la version | Celui du système |
+| Affichées par un écran | Installation, appairage, connexion au contrôleur, reconnexion, écran prêt | Aucun | Sombre |
+
+L’étiquette « BETA » de l’en-tête suit la même règle : la version n’y figure que si la session est ouverte.
 
 ## Hors périmètre
 
