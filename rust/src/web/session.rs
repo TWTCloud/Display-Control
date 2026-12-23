@@ -27,6 +27,8 @@ pub(super) struct Session {
     values: Map<String, Value>,
     accessed: AtomicBool,
     modified: bool,
+    /// The page asked on its own: the session and its cookie keep their expiry.
+    pub(super) background: bool,
 }
 
 impl Session {
@@ -147,7 +149,7 @@ impl Session {
         }
 
         let permanent = self.values.get("_permanent").and_then(Value::as_bool) == Some(true);
-        if !self.modified && !permanent {
+        if !self.modified && (!permanent || self.background) {
             return Ok(());
         }
 
@@ -185,15 +187,18 @@ pub(super) struct Principal {
 pub(super) fn principal_for_sid(
     app: &App,
     sid: Option<&str>,
+    background: bool,
 ) -> Result<Option<Principal>, WebError> {
     let Some(sid) = sid.filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
-    let Some(account) = app
-        .sessions
-        .session_account(sid, app.session_seconds, epoch_seconds())
-        .map_err(WebError::internal)?
-    else {
+    let now = epoch_seconds();
+    let account = if background {
+        app.sessions.session_account_in_background(sid, now)
+    } else {
+        app.sessions.session_account(sid, app.session_seconds, now)
+    };
+    let Some(account) = account.map_err(WebError::internal)? else {
         return Ok(None);
     };
     let workspace_id = if app.shared_password.is_some() {

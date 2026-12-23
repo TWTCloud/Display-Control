@@ -141,6 +141,16 @@ impl SessionStore {
         Ok(Some(account))
     }
 
+    /// Look up a session without extending it: the page asked on its own, not its user.
+    pub fn session_account_in_background(
+        &self,
+        sid: &str,
+        now: i64,
+    ) -> Result<Option<String>, SessionError> {
+        let session = live_session(&self.connection()?, &token_hash(sid), now)?;
+        Ok(session.map(|(account, _)| account))
+    }
+
     pub fn end_session(&self, sid: &str) -> Result<(), SessionError> {
         self.connection()?.execute(
             "DELETE FROM auth_sessions WHERE id_hash = ?",

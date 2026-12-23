@@ -4,10 +4,11 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Router, routing::get};
+use serde::Deserialize;
 use serde_json::json;
 
 use super::access::{View, blocking};
@@ -93,9 +94,21 @@ async fn asset(
     Ok(response)
 }
 
+#[derive(Deserialize)]
+struct StateQuery {
+    /// Set by the periodic reads, which must not keep an unattended session open.
+    #[serde(default)]
+    background: bool,
+}
+
 /// What every page of the console needs. Read by `console/src/api/etat.ts`.
-async fn state(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, WebError> {
+async fn state(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(query): Query<StateQuery>,
+) -> Result<Response, WebError> {
     let mut view = View::new(&app, &headers)?.answering_json();
+    view.session.background = query.background;
     let Some(principal) = view.principal(&app).await? else {
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
@@ -117,8 +130,12 @@ async fn state(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Respon
             let found = service.snapshot();
             found.iter().filter(|display| !display.paired).count()
         });
-    // Left for the next page, as on the dashboard.
-    let message = Notice::take(&mut view.session).map(|notice| notice.text);
+    // Left for the next page, as on the dashboard. A background read leaves it there.
+    let message = if query.background {
+        None
+    } else {
+        Notice::take(&mut view.session).map(|notice| notice.text)
+    };
     let (cards, quota) = displays.describe(&app, view.locale());
     let body = json!({
         "csrf": view.session.csrf()?,
@@ -662,6 +679,55 @@ mod tests {
         let state = bench.get("/app/api/state", &headers).await.json();
         assert_eq!(state["displays"].as_array().unwrap().len(), 1);
         assert_eq!(state["message"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_background_read_leaves_the_session_as_it_was() {
+        let bench = Bench::new(true);
+        bench.add_remote_display();
+        let left = bench
+            .post(
+                "/displays/hall/update-channel",
+                &format!("csrf={CSRF}&value=test"),
+                &[bench.session()],
+            )
+            .await;
+        let cookie = left.header(header::SET_COOKIE).split(';').next().unwrap();
+        let session = (header::COOKIE, cookie);
+        let expiry = epoch_seconds() + 600;
+        bench
+            .database()
+            .execute("UPDATE auth_sessions SET expires_at = ?", [expiry])
+            .unwrap();
+        let stored = || -> i64 {
+            bench
+                .database()
+                .query_row("SELECT expires_at FROM auth_sessions", [], |row| row.get(0))
+                .unwrap()
+        };
+
+        let path = "/app/api/state?background=true";
+        let read = bench.get(path, std::slice::from_ref(&session)).await;
+        assert_eq!(read.status, 200);
+        assert_eq!(read.json()["message"], Value::Null);
+        assert!(!read.headers.contains_key(header::SET_COOKIE));
+        assert_eq!(stored(), expiry);
+
+        let opened = bench.get("/app/api/state", &[session]).await;
+        assert_eq!(
+            opened.json()["message"],
+            "Canal de mise à jour enregistré pour « Hall »."
+        );
+        assert!(opened.headers.contains_key(header::SET_COOKIE));
+        assert!(stored() > expiry);
+
+        bench
+            .database()
+            .execute("UPDATE auth_sessions SET expires_at = 1", [])
+            .unwrap();
+        let ended = bench.get(path, &[bench.session()]).await;
+        assert_eq!(ended.status, 401);
+        assert_eq!(ended.json()["error"], "login_required");
     }
 
     #[tokio::test]

@@ -73,7 +73,8 @@ impl View {
     pub(super) async fn principal(&self, app: &Arc<App>) -> Result<Option<Principal>, WebError> {
         let app = Arc::clone(app);
         let sid = self.session.sid().map(str::to_owned);
-        blocking(move || principal_for_sid(&app, sid.as_deref())).await
+        let background = self.session.background;
+        blocking(move || principal_for_sid(&app, sid.as_deref(), background)).await
     }
 
     pub(super) fn text<T>(&self, french: T, english: T) -> T {
