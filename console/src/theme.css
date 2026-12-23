@@ -1,0 +1,180 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles/tailwind";
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/hanken-grotesk-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: block;
+}
+
+@theme {
+  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-heading: var(--font-sans);
+}
+
+/*
+ * Palette commune aux outils de l’éditeur : les neutres et le bleu d’action de Kumo, sans autre teinte.
+ * Kumo colore « brand » en orange dans les textes : ici, le bleu des liens. Les exemples de saisie sont
+ * renforcés pour rester lisibles (4,5:1).
+ */
+:root,
+[data-mode] {
+  --text-color-kumo-brand: var(--text-color-kumo-link);
+  --text-color-kumo-placeholder: light-dark(oklch(52.5% 0 0), oklch(60.5% 0 0));
+}
+
+/* Textes discrets et alertes un cran plus foncés en thème clair (4,5:1 sur les bandeaux gris). */
+[data-mode="light"] {
+  --text-color-kumo-subtle: oklch(52.5% 0 0);
+  --text-color-kumo-warning: oklch(50% 0.12 60);
+}
+
+@layer base {
+  /* Avant que le script n’ait posé le thème, les couleurs suivent l’ordinateur : pas d’éclair clair. */
+  :root:not([data-mode]) {
+    color-scheme: light dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-kumo-canvas);
+    color: var(--text-color-kumo-default);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .donnee {
+    position: relative;
+    top: 0.5px;
+    font-family: var(--font-mono);
+    font-size: 0.93em;
+    letter-spacing: -0.01em;
+  }
+
+  .chiffres {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * Règle que Base UI écrit d’ordinaire dans la page (listes déroulantes, zones défilantes) : recopiée ici, la
+ * politique de contenu la refusant. À revoir à chaque montée de version de Kumo.
+ */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Puce commune aux mêmes outils, à la place de la pilule de Kumo : coins à 8 px et fond transparent.
+ * Les points de couleur et les compteurs restent ronds. Hors couche : passe devant les utilitaires.
+ */
+[data-kumo-component="Badge"] {
+  border-radius: 8px;
+  padding: 2px 8px;
+  background-color: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* Cases et ronds non cochés : contour assez marqué pour être vu (contraste 3:1). */
+[role="checkbox"][aria-checked="false"]:not([data-disabled]),
+[role="radio"][aria-checked="false"]:not([data-disabled]) {
+  --tw-ring-color: light-dark(oklch(66% 0 0), oklch(52% 0 0));
+}
+
+/* Champs : même exigence de 3:1 pour le contour et pour l’anneau de focus, que Kumo dessine plus pâles. */
+:is(input, textarea, [role="combobox"], [role="toolbar"], div:has(> input[type="password"], > input[autocomplete$="password"])).ring-kumo-line {
+  --tw-ring-color: light-dark(oklch(66% 0 0), oklch(52% 0 0));
+}
+:is(input, textarea, [role="combobox"], [role="toolbar"], div:has(> input[type="password"], > input[autocomplete$="password"])).ring-kumo-line:is(:focus, :focus-within) {
+  --tw-ring-color: var(--color-kumo-focus);
+}
+
+/*
+ * Boutons pleins : Kumo éclaircit le haut du dégradé, et plus encore au survol, ce qui met le texte blanc sous
+ * 4,5:1. Le bleu est celui du thème sombre dans les deux thèmes, le rouge est foncé de peu, et le survol fonce.
+ */
+[style*="--kumo-button-emphasis-bg"] {
+  --color-kumo-brand: color-mix(in oklch, oklch(0.5772 0.2324 260), black 10%);
+  --color-kumo-danger: color-mix(in oklch, var(--color-red-600), black 7%);
+}
+[style*="--kumo-button-emphasis-bg"]:hover > .bg-linear-to-b {
+  --tw-gradient-from: var(--kumo-button-emphasis-gradient-start);
+  filter: brightness(0.9);
+}
+[style*="--kumo-button-emphasis-bg"]:focus-visible {
+  --tw-ring-color: var(--color-kumo-focus);
+}
+
+/* Kumo retire le contour des entrées du menu sans rien mettre à la place : au clavier, on ne sait plus où l’on est. */
+[data-sidebar="menu-button"]:focus-visible,
+[data-sidebar="trigger"]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-kumo-focus);
+}
+
+/* Téléphone : cibles de 44 px, et champs à 16 px pour que Safari ne zoome pas à la saisie. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"], [type="radio"]),
+  textarea {
+    font-size: 16px !important;
+  }
+  button.h-9,
+  a.h-9,
+  [role="combobox"].h-9,
+  input.h-9 {
+    height: 44px;
+  }
+  button.size-9,
+  a.size-9,
+  [data-sidebar="close"] {
+    width: 44px;
+    height: 44px;
+  }
+  [data-sidebar="menu-button"],
+  [data-slot="input-group"],
+  .kumo-tabs-list {
+    height: 44px;
+  }
+  .cible {
+    min-height: 44px;
+  }
+}
