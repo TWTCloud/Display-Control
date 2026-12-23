@@ -25,7 +25,10 @@ copie le binaire dans l’image d’exécution Debian 13. Le digest de
    l’application acceptent sa version : le nommer dans la ligne `apt-get install`.
 5. Si la chaîne Rust change, actualiser aussi le digest de l’image de construction
    et les versions utilisées par la recette Debian et `rust/rust-toolchain.toml`.
-6. Ouvrir une PR. Sur GitHub hébergé `ubuntu-24.04`, le contrôle
+6. Si Node change, actualiser ensemble le digest de l’étape `console` du
+   `Dockerfile`, celui de la recette Debian (`packaging/public-debian/qualify.sh`),
+   `.node-version` et la version du workflow `Public source qualification`.
+7. Ouvrir une PR. Sur GitHub hébergé `ubuntu-24.04`, le contrôle
    `Public source qualification` construit l’image et exécute la qualification
    depuis ce commit. Son journal donne les versions installées.
 
@@ -41,6 +44,14 @@ La construction Docker et la recette Debian utilisent le verrou avec `--locked`.
 La CI contrôle les licences des dépendances Cargo avec
 `cargo deny --locked check licenses`. Le lecteur JavaScript reste embarqué
 depuis `display_control/reader` et conserve sa suite `node --test`.
+
+## Dépendances de la console
+
+Les versions sont exactes dans `console/package.json` et verrouillées dans
+`console/package-lock.json`. Dependabot ne suit pas cet écosystème. Après une
+mise à jour, relire `THIRD_PARTY_NOTICES.md` et, pour Kumo, les règles de
+`console/src/theme.css` qui dépendent de son code. Vérifier ensuite dans un
+navigateur que la politique de contenu ne refuse rien.
 
 ## Avant de publier une image
 
