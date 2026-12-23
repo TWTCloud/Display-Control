@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::access::{View, blocking};
+use super::account;
 use super::dashboard::{Displays, Notice};
 use super::session::secure_response;
 use super::{App, WebError};
@@ -113,15 +114,20 @@ async fn state(
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
     let worker = Arc::clone(&app);
-    let (email, displays) = blocking(move || {
+    let (user, displays) = blocking(move || {
         let user = worker
             .accounts
             .user(&principal.account)
             .map_err(WebError::internal)?;
         let displays = Displays::load(&worker, &principal.workspace_id)?;
-        Ok((user.map(|user| user.email), displays))
+        Ok((user, displays))
     })
     .await?;
+    let email = user.as_ref().map(|user| user.email.clone());
+    let account = match user.filter(|_| app.shared_password.is_none()) {
+        Some(user) => Some(account::describe(&app, &view, user).await?),
+        None => None,
+    };
     let discovery = app.discovery.as_ref().filter(|_| displays.lan);
     let discovered: Option<Vec<_>> = discovery.map(|service| {
         let found = service.snapshot();
@@ -148,6 +154,7 @@ async fn state(
         "version": crate::APPLICATION_VERSION,
         "accounts": app.shared_password.is_none(),
         "email": email.filter(|email| !email.is_empty()),
+        "account": account,
         "controller": {
             "url": app.local_url,
             "fingerprint": app.local_fingerprint,
@@ -183,6 +190,7 @@ mod tests {
     use super::super::session::Session;
     use super::super::{epoch_seconds, routes, runtime::test_app};
     use super::*;
+    use crate::auth::factors::totp_code;
     use crate::discovery::{DiscoveredDisplay, DisplayDiscovery};
     use crate::entitlements::{self, Mode};
     use crate::reader::service::ReaderPost;
@@ -196,6 +204,7 @@ mod tests {
     const SCRIPT: &str = "/app/assets/index-Ab3_d-9Z.js";
     const ADMIN: &str = "display.example.com";
     const CSRF: &str = "fixture-csrf";
+    const PASSWORD: &str = "fixture-account-password";
     const JSON: (HeaderName, &str) = (header::ACCEPT, "application/json");
     static CONSOLE: Console = Console {
         page: PAGE.as_bytes(),
@@ -367,6 +376,23 @@ mod tests {
                 )
                 .unwrap();
         }
+    }
+
+    fn with_account(app: &mut App) -> String {
+        app.shared_password = None;
+        let hash = crate::auth::password::hash_password(PASSWORD).unwrap();
+        connect(
+            &app.directory.join(DATABASE_NAME),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO workspaces (id, created_at) VALUES ('fixture',1);
+             INSERT INTO users (id,email,password_hash,created_at,workspace_id)
+             VALUES ('owner','owner@example.com','{hash}',1,'fixture');"
+        ))
+        .unwrap();
+        "owner".to_owned()
     }
 
     fn with_reader(app: &mut App) -> String {
@@ -592,6 +618,7 @@ mod tests {
                 "displays": [],
                 "quota": { "caption": null, "notices": [] },
                 "discovered": null,
+                "account": null,
             })
         );
 
@@ -606,6 +633,19 @@ mod tests {
         assert_eq!(state["language"], "fr");
         assert_eq!(state["accounts"], true);
         assert_eq!(state["email"], "owner@example.com");
+        assert_eq!(
+            state["account"],
+            json!({
+                "password_managed": false,
+                "config_managed": true,
+                "minimum_password_length": 12,
+                "recovery": null,
+                "identity": null,
+                "require_local_proof": true,
+                "can_submit_change": true,
+                "can_start_totp": true,
+            })
+        );
     }
 
     #[tokio::test]
@@ -1144,23 +1184,7 @@ mod tests {
 
     #[tokio::test]
     async fn deleting_the_account_is_not_reported_as_a_missing_session() {
-        const PASSWORD: &str = "fixture-account-password";
-        let bench = Bench::with(true, |app| {
-            app.shared_password = None;
-            let hash = crate::auth::password::hash_password(PASSWORD).unwrap();
-            connect(
-                &app.directory.join(DATABASE_NAME),
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-            )
-            .unwrap()
-            .execute_batch(&format!(
-                "INSERT INTO workspaces (id, created_at) VALUES ('fixture',1);
-                 INSERT INTO users (id,email,password_hash,created_at,workspace_id)
-                 VALUES ('owner','owner@example.com','{hash}',1,'fixture');"
-            ))
-            .unwrap();
-            "owner".to_owned()
-        });
+        let bench = Bench::with(true, with_account);
         let headers = [bench.session(), JSON];
         let refused = bench
             .post(
@@ -1181,6 +1205,233 @@ mod tests {
         assert_eq!(deleted.status, 200);
         assert_eq!(deleted.json(), json!({ "location": "/login" }));
         assert_eq!(bench.get("/app/api/state", &headers).await.status, 401);
+    }
+
+    /// Posts a form of the account and keeps the cookie of the answer, as a browser does.
+    async fn change(bench: &mut Bench, path: &str, form: &str) -> Reply {
+        let form = format!("csrf={CSRF}&{form}");
+        let reply = bench.post(path, &form, &[bench.session(), JSON]).await;
+        if let Some(cookie) = reply.header(header::SET_COOKIE).split(';').next()
+            && !cookie.is_empty()
+        {
+            bench.cookie = cookie.to_owned();
+        }
+        reply
+    }
+
+    /// The cookie and the state, where no secret may remain.
+    async fn remains(bench: &Bench) -> String {
+        let state = bench.get("/app/api/state", &[bench.session(), JSON]).await;
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, bench.cookie.parse().unwrap());
+        let session = Session::read(&bench.app, &headers);
+        assert!(session.sid().is_some());
+        let stored = ["totp_setup", "recovery_codes_once", "password_changed"]
+            .map(|key| session.get(key).cloned());
+        format!("{} {}", state.body, json!(stored))
+    }
+
+    #[tokio::test]
+    async fn the_password_changes_in_json() {
+        const NEXT: &str = "fixture-next-password";
+        let mut bench = Bench::with(true, with_account);
+        for (form, status, error, message) in [
+            (
+                format!("current=wrong&password={NEXT}&confirmation={NEXT}"),
+                401,
+                "incorrect_password",
+                "Mot de passe actuel incorrect.",
+            ),
+            (
+                format!("current={PASSWORD}&password={NEXT}&confirmation=other"),
+                400,
+                "invalid_password",
+                "Les deux mots de passe ne correspondent pas.",
+            ),
+            (
+                format!("current={PASSWORD}&password=short&confirmation=short"),
+                400,
+                "invalid_password",
+                "Le mot de passe doit comporter au moins 12 caractères.",
+            ),
+        ] {
+            let refused = change(&mut bench, "/account/password", &form).await;
+            assert_eq!(refused.status, status, "{error}");
+            assert_eq!(
+                refused.json(),
+                json!({ "error": error, "message": message, "place": "" })
+            );
+        }
+        let form = format!("current={PASSWORD}&password={NEXT}&confirmation={NEXT}");
+        let expired = bench
+            .post("/account/password", &form, &[bench.session(), JSON])
+            .await;
+        assert_eq!(expired.status, 403);
+        assert_eq!(expired.json()["error"], "session_expired");
+        let changed = change(&mut bench, "/account/password", &form).await;
+        assert_eq!(changed.status, 200);
+        assert_eq!(
+            changed.json(),
+            json!({ "message": "Mot de passe modifié.", "place": "" })
+        );
+        assert!(remains(&bench).await.ends_with("[null,null,null]"));
+
+        for _ in 0..10 {
+            bench.app.limiter.record_failure("192.0.2.20", None);
+        }
+        let blocked = change(&mut bench, "/account/password", &form).await;
+        assert_eq!(blocked.status, 429);
+        assert_eq!(blocked.json()["error"], "too_many_attempts");
+        assert!(blocked.headers.contains_key(header::RETRY_AFTER));
+    }
+
+    #[tokio::test]
+    async fn the_second_factor_is_set_up_in_json_and_its_secrets_are_given_once() {
+        let mut bench = Bench::with(true, with_account);
+        let stale = change(&mut bench, "/account/totp/enable", "code=123456").await;
+        assert_eq!(stale.status, 409);
+        assert_eq!(stale.json()["error"], "setup_expired");
+
+        let started = change(&mut bench, "/account/totp/start", "").await;
+        assert_eq!(started.status, 200);
+        let setup = started.json();
+        let secret = setup["secret"].as_str().unwrap();
+        let qr = setup["qr"].as_str().unwrap();
+        assert!(qr.starts_with("data:image/svg+xml;base64,"));
+        assert!(!remains(&bench).await.contains(secret));
+
+        let refused = change(&mut bench, "/account/totp/enable", "code=abcdef").await;
+        assert_eq!(refused.status, 400);
+        assert_eq!(refused.json()["error"], "incorrect_code");
+        let code = totp_code(secret, epoch_seconds());
+        let form = format!("code={code}");
+        let enabled = change(&mut bench, "/account/totp/enable", &form).await;
+        assert_eq!(enabled.status, 200);
+        let first = enabled.json();
+        assert!(first["message"].as_str().unwrap().contains("qu’une fois"));
+        let first = first["codes"].as_array().unwrap().clone();
+        assert_eq!(first.len(), 10);
+        let left = remains(&bench).await;
+        assert!(left.ends_with("[null,null,null]"));
+        assert!(left.contains("10 codes de secours disponibles."));
+        assert!(
+            first
+                .iter()
+                .all(|code| !left.contains(code.as_str().unwrap()))
+        );
+        let again = change(&mut bench, "/account/totp/start", "").await;
+        assert_eq!(again.status, 409);
+
+        const CODES: &str = "/account/recovery-codes";
+        let wrong = format!("password=wrong&code={}", first[0].as_str().unwrap());
+        let refused = change(&mut bench, CODES, &wrong).await;
+        assert_eq!(refused.status, 401);
+        assert_eq!(refused.json()["error"], "incorrect_credentials");
+        let form = format!("password={PASSWORD}&code={}", first[0].as_str().unwrap());
+        let renewed = change(&mut bench, CODES, &form).await;
+        assert_eq!(renewed.status, 200);
+        let second = renewed.json()["codes"].as_array().unwrap().clone();
+        assert_eq!(second.len(), 10);
+        assert!(second.iter().all(|code| !first.contains(code)));
+        assert!(remains(&bench).await.ends_with("[null,null,null]"));
+
+        let form = format!("password={PASSWORD}&code={}", second[0].as_str().unwrap());
+        let disabled = change(&mut bench, "/account/totp/disable", &form).await;
+        assert_eq!(disabled.status, 200);
+        assert_eq!(
+            disabled.json(),
+            json!({ "message": "Le second facteur est désactivé.", "place": "" })
+        );
+        let state = bench.get("/app/api/state", &[bench.session()]).await.json();
+        assert_eq!(state["account"]["recovery"], Value::Null);
+        assert_eq!(change(&mut bench, CODES, &form).await.status, 404);
+    }
+
+    #[tokio::test]
+    async fn an_external_session_proves_the_identity_before_a_change_in_json() {
+        let mut bench = Bench::with(true, with_account);
+        bench
+            .database()
+            .execute_batch(
+                "INSERT INTO user_identities VALUES ('owner','https://issuer.example.test','one',1);
+                 INSERT INTO auth_external_sessions
+                 SELECT id_hash,'company-idp','https://issuer.example.test','one',NULL FROM auth_sessions;",
+            )
+            .unwrap();
+        let account = |state: Reply| state.json()["account"].clone();
+        let state = account(bench.get("/app/api/state", &[bench.session()]).await);
+        assert_eq!(state["identity"]["provider"], "company-idp");
+        assert_eq!(state["identity"]["confirmed"], false);
+        assert_eq!(state["require_local_proof"], true);
+        assert_eq!(state["can_submit_change"], true);
+        assert_eq!(state["can_start_totp"], false);
+        const NEXT: &str = "password=fixture-next-password&confirmation=fixture-next-password";
+        for (path, form) in [
+            ("/account/totp/start", ""),
+            ("/account/password", NEXT),
+            ("/account/delete", ""),
+        ] {
+            let refused = change(&mut bench, path, form).await;
+            assert_eq!(refused.status, 403, "{path}");
+            assert_eq!(refused.json()["error"], "identity_proof_required", "{path}");
+        }
+
+        bench
+            .database()
+            .execute(
+                "UPDATE auth_external_sessions SET confirmed_at=?",
+                [epoch_seconds()],
+            )
+            .unwrap();
+        let state = account(bench.get("/app/api/state", &[bench.session()]).await);
+        assert_eq!(state["identity"]["confirmed"], true);
+        assert_eq!(state["require_local_proof"], false);
+        assert_eq!(state["can_start_totp"], true);
+        let changed = change(&mut bench, "/account/password", NEXT).await;
+        assert_eq!(changed.status, 200);
+        let state = account(bench.get("/app/api/state", &[bench.session()]).await);
+        assert_eq!(state["identity"]["confirmed"], false);
+    }
+
+    #[tokio::test]
+    async fn what_the_configuration_manages_is_refused_in_json() {
+        let mut bench = Bench::with(true, |app| {
+            app.shared_password = None;
+            let owner = app
+                .accounts
+                .sync_admin("owner@example.com", PASSWORD, 1)
+                .unwrap()
+                .account_id;
+            app.configured_account = Some(owner.clone());
+            owner
+        });
+        let state = bench.get("/app/api/state", &[bench.session()]).await.json();
+        assert_eq!(state["account"]["password_managed"], true);
+        assert_eq!(state["account"]["config_managed"], true);
+        let form = format!("current={PASSWORD}&password={PASSWORD}&confirmation={PASSWORD}");
+        for path in ["/account/password", "/account/delete"] {
+            let refused = change(&mut bench, path, &form).await;
+            assert_eq!(refused.status, 404, "{path}");
+            assert_eq!(refused.json()["error"], "not_found", "{path}");
+        }
+
+        let mut shared = Bench::new(true);
+        let refused = change(&mut shared, "/account/totp/start", "").await;
+        assert_eq!(refused.status, 404);
+        assert_eq!(refused.json()["error"], "not_found");
+    }
+
+    #[tokio::test]
+    async fn a_disabled_console_keeps_the_account_page_and_its_secrets() {
+        let mut bench = Bench::with(false, with_account);
+        let started = change(&mut bench, "/account/totp/start", "").await;
+        assert_eq!(started.status, 302);
+        assert_eq!(started.header(header::LOCATION), "/account");
+        let page = bench.get("/account", &[bench.session(), JSON]).await;
+        assert!(page.body.contains("class=\"totp-qr\""));
+        let refused = change(&mut bench, "/account/password", "current=wrong").await;
+        assert_eq!(refused.status, 401);
+        assert!(refused.body.contains("Mot de passe actuel incorrect."));
     }
 
     #[test]

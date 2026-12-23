@@ -86,6 +86,12 @@ fn totp(secret: &str) -> Option<Totp> {
         .ok()
 }
 
+#[cfg(test)]
+pub(crate) fn totp_code(secret: &str, now: i64) -> String {
+    let now = u64::try_from(now).unwrap();
+    totp(secret).unwrap().generate(now).to_string()
+}
+
 pub fn totp_uri(secret: &str, email: &str) -> String {
     let issuer = utf8_percent_encode(TOTP_ISSUER, URI_VALUE);
     let account = utf8_percent_encode(email, URI_ACCOUNT);
