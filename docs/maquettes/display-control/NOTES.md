@@ -30,6 +30,10 @@ La police est Hanken Grotesk partout, pages de l’appareil comprises. Dans la c
 adresses complètes, codes à recopier, commandes. Sur l’appareil, le code d’installation et l’empreinte du certificat
 gardent la police à chasse fixe du système.
 
+Les badges et étiquettes d’état ne sont pas en pilule : coins à 2 px, contour fin, fond transparent, texte en
+12,5 px et 500, marge intérieure de 2 px sur 8 px, point de couleur pour les états. Cette puce est commune aux
+maquettes des différents produits. Les points, les interrupteurs, les cases et les compteurs gardent leur forme.
+
 ### Composants
 
 Kumo partout, sauf : le schéma de la fiche, l’état d’un écran, les étapes numérotées, les commandes à copier et les

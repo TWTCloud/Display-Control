@@ -102,6 +102,18 @@
   }
 }
 
+/*
+ * Puce commune aux maquettes, à la place de la pilule de Kumo : coins à 2 px et fond transparent.
+ * Les points de couleur et les compteurs restent ronds. Hors couche : passe devant les utilitaires.
+ */
+[data-kumo-component="Badge"] {
+  border-radius: 2px;
+  padding: 2px 8px;
+  background-color: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
 /* Tableaux : filets fins entre les lignes, pas de rayures. */
 .tableau tbody tr {
   background: transparent;
