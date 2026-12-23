@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { InlineCopyText, cn } from "@cloudflare/kumo";
-import type { ReactNode } from "react";
+import { Badge, Banner, Button, Collapsible, InlineCopyText, LayerDialog, Loader, Tooltip, cn } from "@cloudflare/kumo";
+import { BrowserIcon, CaretRightIcon, GlobeHemisphereWestIcon, NetworkIcon, QuestionIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
+import { useState, type ReactNode } from "react";
+import { tonDe, type Ecran } from "./ecrans.ts";
 import { t } from "./langue.ts";
 
 export function Marque() {
@@ -22,8 +24,8 @@ export function Mention({ version }: { version: string }) {
   );
 }
 
-export function Page({ children }: { children: ReactNode }) {
-  return <div className="mx-auto w-full max-w-[1200px] px-4 py-6 md:px-8 md:py-8">{children}</div>;
+export function Page({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("mx-auto w-full max-w-[1200px] px-4 py-6 md:px-8 md:py-8", className)}>{children}</div>;
 }
 
 export function EnTete({ titre, texte, actions }: { titre: ReactNode; texte?: ReactNode; actions?: ReactNode }) {
@@ -55,10 +57,10 @@ export function Touche({ children }: { children: ReactNode }) {
   return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-kumo-line bg-kumo-base px-1.5 font-sans text-xs text-kumo-subtle">{children}</kbd>;
 }
 
-export function Copiable({ valeur }: { valeur: string }) {
+export function Copiable({ valeur, montre = valeur }: { valeur: string; montre?: string }) {
   return (
     <InlineCopyText variant="mono" className="donnee" value={valeur} labels={{ copyAction: t(`Copier ${valeur}`, `Copy ${valeur}`), copied: t("Copié", "Copied") }}>
-      {valeur}
+      {montre}
     </InlineCopyText>
   );
 }
@@ -66,4 +68,129 @@ export function Copiable({ valeur }: { valeur: string }) {
 /** Une empreinte se compare par morceaux : on la découpe en groupes de quatre. */
 export function Empreinte({ valeur }: { valeur: string }) {
   return <span className="donnee block leading-6 break-words">{valeur.match(/.{1,4}/g)?.join(" ")}</span>;
+}
+
+/** Une ligne de réglage : intitulé et explication à gauche, commande à droite. */
+export function Ligne({ titre, texte, children }: { titre: ReactNode; texte: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4">
+      <div className="min-w-0 flex-1 basis-72">
+        <div className="text-base font-medium text-kumo-default">{titre}</div>
+        <div className="mt-0.5 text-sm text-pretty text-kumo-subtle">{texte}</div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function Depliable({ titre, children }: { titre: string; children: ReactNode }) {
+  const [ouvert, setOuvert] = useState(false);
+  return (
+    <Collapsible.Root open={ouvert} onOpenChange={setOuvert}>
+      <Collapsible.Trigger
+        render={
+          <Button variant="ghost" size="sm" className="cible -ml-2.5 h-auto min-h-7 py-1 text-left whitespace-normal">
+            <CaretRightIcon size={12} className={cn("shrink-0 transition-transform duration-200", ouvert && "rotate-90")} />
+            {titre}
+          </Button>
+        }
+      />
+      <Collapsible.Panel>
+        <div className="flex flex-col gap-4 pt-3 pb-1">{children}</div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
+export function Aide({ children, sujet }: { children: ReactNode; sujet: string }) {
+  return (
+    <Tooltip
+      content={<span className="block max-w-64 text-pretty">{children}</span>}
+      render={
+        <button type="button" aria-label={t(`Aide : ${sujet}`, `Help: ${sujet}`)} className="inline-flex size-6 shrink-0 cursor-help items-center justify-center rounded text-kumo-subtle hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
+          <QuestionIcon size={15} />
+        </button>
+      }
+    />
+  );
+}
+
+/** Pictogramme encadré, comme en tête de chaque ligne de liste. */
+export function Cadre({ children }: { children: ReactNode }) {
+  return <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-kumo-base text-kumo-subtle ring ring-kumo-hairline">{children}</span>;
+}
+
+export function Etape({ numero, titre, children }: { numero: number; titre: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex gap-3.5">
+      <span className="chiffres mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium text-kumo-subtle ring ring-kumo-line">{numero}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-base font-medium text-kumo-default">{titre}</div>
+        <div className="mt-0.5 text-sm text-pretty text-kumo-subtle">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+// Kumo garde les actions à droite du texte, qui devient une colonne illisible sur un téléphone.
+const EMPILEE = "max-sm:[&>div]:flex-col max-sm:[&>div]:items-start max-sm:[&>div]:gap-3";
+
+export function Message({ ton, titre, texte, action }: { ton: "alert" | "error"; titre?: string; texte: ReactNode; action?: ReactNode }) {
+  return (
+    <div role={ton === "error" ? "alert" : "status"}>
+      <Banner className={EMPILEE} variant={ton} icon={<WarningCircleIcon size={18} weight="fill" />} {...(titre ? { title: titre } : {})} description={texte} action={action} />
+    </div>
+  );
+}
+
+export const ICONES: Record<Ecran["transport"], Icon> = { lan: NetworkIcon, remote: GlobeHemisphereWestIcon, web: BrowserIcon };
+
+export function BadgeEtat({ ecran }: { ecran: Ecran }) {
+  const { code, label } = ecran.status;
+  if (code === "waiting")
+    return (
+      <Badge variant="outline" className="whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5">
+          <Loader size={11} aria-hidden="true" />
+          {label}
+        </span>
+      </Badge>
+    );
+  return (
+    <Badge variant={tonDe(ecran)} appearance="dot" className="whitespace-nowrap">
+      {label}
+    </Badge>
+  );
+}
+
+/** L’action peut être refusée : la fenêtre reste alors ouverte, avec la raison. `surAction` la rend, ou `null`. */
+export function Confirmation({ ouvert, fermer, titre, texte, action, surAction }: { ouvert: boolean; fermer: () => void; titre: string; texte: ReactNode; action: string; surAction: () => Promise<string | null> }) {
+  const [enCours, setEnCours] = useState(false);
+  const [refus, setRefus] = useState<string | null>(null);
+  const agir = async () => {
+    setEnCours(true);
+    setRefus(null);
+    const raison = await surAction();
+    setEnCours(false);
+    if (raison === null) fermer();
+    else setRefus(raison);
+  };
+  return (
+    <LayerDialog.Alert open={ouvert} dismissDisabled={enCours} onOpenChange={(o) => !o && fermer()}>
+      <LayerDialog.Content>
+        <LayerDialog.Title>{titre}</LayerDialog.Title>
+        <LayerDialog.Body>
+          <div className="flex flex-col gap-5">
+            {refus && <Message ton="error" texte={refus} />}
+            <div className="text-base text-pretty text-kumo-default">{texte}</div>
+          </div>
+        </LayerDialog.Body>
+        <LayerDialog.Actions>
+          <LayerDialog.Action variant="destructive" loading={enCours} onClick={() => void agir()}>
+            {refus ? t("Réessayer", "Try again") : action}
+          </LayerDialog.Action>
+        </LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Alert>
+  );
 }

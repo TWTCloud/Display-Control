@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Button, KumoLocaleProvider, LinkButton, Loader, TooltipProvider } from "@cloudflare/kumo";
+import { Button, KumoLocaleProvider, LinkButton, Loader, Toasty, TooltipProvider } from "@cloudflare/kumo";
 import { chargerEtat, useChargement, type Etat } from "./api/etat.ts";
 import { EnTete, Page } from "./composants.tsx";
 import { Coquille } from "./coquille.tsx";
 import { t } from "./langue.ts";
-import { CompteAVenir, EcransAVenir, RessourcesAVenir } from "./pages/a-venir.tsx";
-import { lien, useSegments } from "./route.ts";
+import { messages } from "./messages.ts";
+import { CompteAVenir, RessourcesAVenir } from "./pages/a-venir.tsx";
+import { EcranIntrouvable, Fiche } from "./pages/fiche.tsx";
+import { Ecrans } from "./pages/ecrans.tsx";
+import { lien, trouverEcran, useSegments } from "./route.ts";
 
 export function App() {
   const chargement = useChargement();
@@ -18,13 +21,15 @@ export function App() {
       }}
     >
       <TooltipProvider>
-        {chargement.phase === "pret" && <Coquille etat={chargement.etat}><Section etat={chargement.etat} /></Coquille>}
-        {chargement.phase === "attente" && (
-          <main className="flex h-full items-center justify-center">
-            <Loader aria-label={t("Chargement", "Loading")} />
-          </main>
-        )}
-        {chargement.phase === "echec" && <Echec message={chargement.message} />}
+        <Toasty toastManager={messages}>
+          {chargement.phase === "pret" && <Coquille etat={chargement.etat} coupure={chargement.coupure}><Section etat={chargement.etat} /></Coquille>}
+          {chargement.phase === "attente" && (
+            <main className="flex h-full items-center justify-center">
+              <Loader aria-label={t("Chargement", "Loading")} />
+            </main>
+          )}
+          {chargement.phase === "echec" && <Echec message={chargement.message} />}
+        </Toasty>
       </TooltipProvider>
     </KumoLocaleProvider>
   );
@@ -32,7 +37,11 @@ export function App() {
 
 function Section({ etat }: { etat: Etat }) {
   const segments = useSegments();
-  if (segments.length === 0) return <EcransAVenir etat={etat} />;
+  if (segments.length === 0) return <Ecrans etat={etat} />;
+  if (segments.length === 2 && segments[0] === "ecrans") {
+    const ecran = trouverEcran(etat.displays, segments);
+    return ecran ? <Fiche e={ecran} /> : <EcranIntrouvable />;
+  }
   if (segments.length === 1 && segments[0] === "ressources" && etat.features.relay) return <RessourcesAVenir />;
   if (segments.length === 1 && segments[0] === "compte" && etat.accounts) return <CompteAVenir />;
   return (

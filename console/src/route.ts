@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useSyncExternalStore } from "react";
+import { cheminEcran, type Ecran } from "./ecrans.ts";
 
 /** Navigation par ancre : `#/compte` donne `["compte"]`. */
 export const analyser = (ancre: string): string[] => ancre.replace(/^#/, "").split("/").filter(Boolean);
@@ -12,3 +13,10 @@ function abonner(prevenir: () => void) {
 export const useSegments = (): string[] => analyser(useSyncExternalStore(abonner, () => window.location.hash));
 
 export const lien = (chemin: string): string => `#${chemin}`;
+
+export const aller = (chemin: string): void => {
+  window.location.hash = chemin;
+};
+
+export const trouverEcran = (ecrans: readonly Ecran[], segments: string[]): Ecran | undefined =>
+  ecrans.find((ecran) => cheminEcran(ecran) === `/${segments.join("/")}`);

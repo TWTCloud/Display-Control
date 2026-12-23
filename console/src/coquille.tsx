@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Button, DropdownMenu, LayerDialog, Sidebar, useSidebar } from "@cloudflare/kumo";
+import { Breadcrumbs, Button, DropdownMenu, LayerDialog, Sidebar, useSidebar } from "@cloudflare/kumo";
 import {
-  ArrowUUpLeftIcon, BookOpenIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MonitorIcon, MoonIcon,
+  ArrowUUpLeftIcon, BookOpenIcon, CaretUpDownIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MonitorIcon, MoonIcon,
   PlugsConnectedIcon, ShareNetworkIcon, SignOutIcon, SunIcon, UserCircleIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Etat } from "./api/etat.ts";
-import { Copiable, Details, Empreinte, Marque, Mention, Touche } from "./composants.tsx";
+import { Copiable, Details, Empreinte, ICONES, Marque, Mention, Message, Touche } from "./composants.tsx";
+import { cheminEcran } from "./ecrans.ts";
 import { t } from "./langue.ts";
-import { lien, useSegments } from "./route.ts";
+import { aller, lien, trouverEcran, useSegments } from "./route.ts";
 import { choisirTheme, useTheme, type ChoixTheme } from "./theme.ts";
 
 const DOCUMENTATION = "https://github.com/TWTCloud/Display-Control/tree/main/docs";
@@ -49,7 +50,7 @@ function MenuLateral({ etat }: { etat: Etat }) {
       <Sidebar.Content>
         <Sidebar.Group>
           <Sidebar.Menu>
-            <Sidebar.MenuButton icon={MonitorIcon} tooltip={ecrans} href={lien("/")} onClick={fermerVolet} active={!section}>{ecrans}</Sidebar.MenuButton>
+            <Sidebar.MenuButton icon={MonitorIcon} tooltip={ecrans} href={lien("/")} onClick={fermerVolet} active={!section || section === "ecrans"}>{ecrans}</Sidebar.MenuButton>
             {etat.features.relay && (
               <Sidebar.MenuButton icon={ShareNetworkIcon} tooltip={ressources} href={lien("/ressources")} onClick={fermerVolet} active={section === "ressources"}>{ressources}</Sidebar.MenuButton>
             )}
@@ -216,10 +217,42 @@ function APropos({ etat, ...cadre }: Cadre & { etat: Etat }) {
   );
 }
 
+function FilAriane({ etat }: { etat: Etat }) {
+  const segments = useSegments();
+  const [section] = segments;
+  const titres: Record<string, string> = { ressources: t("Ressources partagées", "Shared resources"), compte: t("Compte et accès", "Account and access") };
+  const ecran = trouverEcran(etat.displays, segments);
+  if (!ecran)
+    return <span className="min-w-0 flex-1 truncate text-sm font-medium text-kumo-default">{section && section !== "ecrans" ? (titres[section] ?? t("Page introuvable", "Page not found")) : t("Écrans", "Displays")}</span>;
+  return (
+    <div className="min-w-0 flex-1 overflow-hidden">
+      <Breadcrumbs>
+        <span className="contents max-md:hidden">
+          <Breadcrumbs.Link href={lien("/")}>{t("Écrans", "Displays")}</Breadcrumbs.Link>
+          <Breadcrumbs.Separator />
+        </span>
+        <span className="flex min-w-0 items-center gap-0.5">
+          <Breadcrumbs.Current>{ecran.label}</Breadcrumbs.Current>
+          {etat.displays.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenu.Trigger render={<Button variant="ghost" size="xs" shape="square" className="max-sm:h-11 max-sm:w-8" icon={CaretUpDownIcon} aria-label={t("Changer d’écran", "Switch display")} />} />
+              <DropdownMenu.Content align="start" className="max-h-96 min-w-60 overflow-y-auto">
+                {etat.displays.map((e) => (
+                  <DropdownMenu.Item key={e.id} icon={ICONES[e.transport]} selected={e === ecran} onClick={() => aller(cheminEcran(e))}>
+                    {e.label}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu>
+          )}
+        </span>
+      </Breadcrumbs>
+    </div>
+  );
+}
+
 function BarreHaut({ etat }: { etat: Etat }) {
   const { isMobile, setOpenMobile } = useSidebar();
-  const [section] = useSegments();
-  const titres: Record<string, string> = { ressources: t("Ressources partagées", "Shared resources"), compte: t("Compte et accès", "Account and access") };
   return (
     <div className="flex h-[58px] shrink-0 items-center gap-2 border-b border-kumo-hairline bg-kumo-base pr-3 pl-4 md:pr-5 md:pl-8">
       {isMobile && (
@@ -227,7 +260,7 @@ function BarreHaut({ etat }: { etat: Etat }) {
           <ListIcon size={18} />
         </Button>
       )}
-      <span className="min-w-0 flex-1 truncate text-sm font-medium text-kumo-default">{section ? (titres[section] ?? t("Page introuvable", "Page not found")) : t("Écrans", "Displays")}</span>
+      <FilAriane etat={etat} />
       <MenuAide etat={etat} />
       <MenuCompte etat={etat} />
     </div>
@@ -236,8 +269,9 @@ function BarreHaut({ etat }: { etat: Etat }) {
 
 /* ------------------------------------------------------------------------ Coquille */
 
-export function Coquille({ etat, children }: { etat: Etat; children: ReactNode }) {
+export function Coquille({ etat, coupure, children }: { etat: Etat; coupure: string | null; children: ReactNode }) {
   const contenu = useRef<HTMLElement>(null);
+  const segments = useSegments();
   return (
     <Sidebar.Provider defaultOpen collapsible="icon" className="h-dvh min-h-0!">
       {/* Un bouton, pas un lien : l’ancre de l’adresse désigne déjà la section affichée. */}
@@ -247,7 +281,13 @@ export function Coquille({ etat, children }: { etat: Etat; children: ReactNode }
       <MenuLateral etat={etat} />
       <div className="flex min-w-0 flex-1 flex-col">
         <BarreHaut etat={etat} />
-        <main ref={contenu} id="contenu" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto outline-none">
+        {coupure && (
+          <div className="shrink-0 px-4 pt-3 md:px-8">
+            <Message ton="alert" titre={coupure} texte={t("Les informations affichées datent de la dernière réponse. Une nouvelle tentative a lieu toutes les quelques secondes.", "The information shown is from the last response. A new attempt is made every few seconds.")} />
+          </div>
+        )}
+        {/* Une autre page est un autre contenu : il repart du haut, sans la saisie de la précédente. */}
+        <main key={segments.join("/")} ref={contenu} id="contenu" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto outline-none">
           {children}
           <footer className="mt-auto flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-kumo-hairline px-4 py-2 text-sm text-kumo-subtle md:px-8">
             <Mention version={etat.version} />
