@@ -37,7 +37,7 @@ maquettes des différents produits. Les points, les interrupteurs, les cases et 
 ### Pied de page
 
 Chaque écran de l’interface web se termine par « Display Control <version> · Édité par TWT Cloud », « TWT Cloud »
-menant à https://twtcloud.com dans un nouvel onglet : console, connexion et comptes, ajout d’un écran, page ouverte sur
+menant à https://www.twtcloud.com dans un nouvel onglet : console, connexion et comptes, ajout d’un écran, page ouverte sur
 le téléphone après le QR code. Ce format est commun à nos outils, sans interrupteur, logo ni entrée de menu. Les pages
 affichées par les écrans eux-mêmes ne le portent pas : installation, connexion au contrôleur, appairage et écran prêt.
 La version 1.4.0 est un exemple. Dans le produit, la mention sera à ajouter aux gabarits rendus par le serveur.

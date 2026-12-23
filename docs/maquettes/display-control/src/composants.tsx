@@ -21,7 +21,7 @@ export function Mention() {
   return (
     <span>
       Display Control {CONTROLEUR.version} · Édité par{" "}
-      <a href="https://twtcloud.com" target="_blank" rel="noopener noreferrer" className="text-kumo-subtle underline underline-offset-2 hover:text-kumo-default">TWT Cloud</a>
+      <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer" className="text-kumo-subtle underline underline-offset-2 hover:text-kumo-default">TWT Cloud</a>
     </span>
   );
 }
