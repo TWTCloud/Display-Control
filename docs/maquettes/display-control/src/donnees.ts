@@ -3,7 +3,7 @@
 export const CONTROLEUR = {
   adresse: "https://display.example.com",
   empreinte: "3f1c9a7e5b2d4860c1e7f93ab5d2046e8fa1b7c36d5e9042f7ab1c8d3e60594b",
-  version: "0.1.0-dev",
+  version: "1.4.0",
 };
 export const LECTEUR = "https://lecteur.example.com";
 export const COURRIEL = "alex@example.com";

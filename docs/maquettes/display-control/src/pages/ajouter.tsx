@@ -2,7 +2,7 @@
 import { Badge, Button, ClipboardText, Input, LinkButton, Loader, cn } from "@cloudflare/kumo";
 import { ArrowLeftIcon, BrowserIcon, CheckCircleIcon, CheckIcon, GlobeHemisphereWestIcon, MonitorIcon, NetworkIcon, QrCodeIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Cadre, Choix, Commande, Depliable, Details, Etape, Marque, Message, SaisieCode } from "../composants.tsx";
+import { Cadre, Choix, Commande, Depliable, Details, Etape, Marque, Mention, Message, SaisieCode } from "../composants.tsx";
 import { CONTROLEUR, LECTEUR, type Ecran } from "../donnees.ts";
 import { ajouterEcran, annoncer, attendre, majEcran, useMaquette, useSituation } from "../magasin.ts";
 import { Outils } from "../plan.tsx";
@@ -75,7 +75,10 @@ function Cadrage({ voie, etape, retour, titre, texte, children, pied }: { voie?:
           )}
         </div>
       </main>
-      <div className="relative flex shrink-0 justify-end px-4 pb-3 md:px-7"><Outils /></div>
+      <footer className="relative flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 text-sm text-kumo-subtle md:px-7">
+        <Mention />
+        <span className="ml-auto"><Outils /></span>
+      </footer>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { Badge, Banner, Button, Collapsible, InlineCopyText, Input, LayerCard, LayerDialog, Loader, Tooltip, cn } from "@cloudflare/kumo";
 import { BrowserIcon, CaretRightIcon, CheckIcon, GlobeHemisphereWestIcon, NetworkIcon, QuestionIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
-import type { Ecran, Voie } from "./donnees.ts";
+import { CONTROLEUR, type Ecran, type Voie } from "./donnees.ts";
 import { accesPerdu, type Echec } from "./magasin.ts";
 
 /* ---------------------------------------------------------------------------- Marque */
@@ -13,6 +13,16 @@ export function Marque({ className }: { className?: string }) {
       <rect x="3" y="5" width="26" height="19" rx="5" />
       <path d="M11 28h10" />
     </svg>
+  );
+}
+
+/** Nom, version et éditeur, au bas de chaque écran de l’interface : format commun à nos outils. */
+export function Mention() {
+  return (
+    <span>
+      Display Control {CONTROLEUR.version} · Édité par{" "}
+      <a href="https://twtcloud.com" target="_blank" rel="noopener noreferrer" className="text-kumo-subtle underline underline-offset-2 hover:text-kumo-default">TWT Cloud</a>
+    </span>
   );
 }
 

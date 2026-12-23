@@ -4,7 +4,7 @@ import {
   PlugsConnectedIcon, ShareNetworkIcon, SignOutIcon, SunIcon, UserCircleIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copiable, Details, Empreinte, Marque, Touche, VOIES } from "./composants.tsx";
+import { Copiable, Details, Empreinte, Marque, Mention, Touche, VOIES } from "./composants.tsx";
 import { CONTROLEUR, COURRIEL } from "./donnees.ts";
 import { annoncer, choisirTheme, modifier, useMaquette, useSituation, type ChoixTheme } from "./magasin.ts";
 import { Outils } from "./plan.tsx";
@@ -308,7 +308,7 @@ export function Coquille({ children }: { children: ReactNode }) {
         <main id="contenu" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto outline-none">
           {children}
           <footer className="mt-auto flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-kumo-hairline px-4 py-2 text-sm text-kumo-subtle md:px-8">
-            <span>Version {CONTROLEUR.version}</span>
+            <Mention />
             <span aria-hidden="true" className="h-3.5 w-px bg-kumo-line" />
             <a className="text-kumo-subtle no-underline hover:text-kumo-default hover:underline" href={lien("/")} onClick={(e) => { e.preventDefault(); annoncer("Maquette", "La documentation s’ouvrirait dans un nouvel onglet.", "info"); }}>Documentation</a>
             <span className="ml-auto"><Outils /></span>

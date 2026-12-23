@@ -5,7 +5,7 @@
 import { Button, Input, LinkButton, Loader, SensitiveInput } from "@cloudflare/kumo";
 import { ArrowRightIcon, CheckCircleIcon, EnvelopeSimpleIcon, FlaskIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Commande, Depliable, Marque, Message } from "../composants.tsx";
+import { Commande, Depliable, Marque, Mention, Message } from "../composants.tsx";
 import { COURRIEL, FOURNISSEUR } from "../donnees.ts";
 import { attendre, useMaquette, useSituation } from "../magasin.ts";
 import { Outils } from "../plan.tsx";
@@ -41,7 +41,10 @@ function Cadrage({ titre, texte, children, pied }: { titre: string; texte?: Reac
         </section>
         {pied && <div className="mt-5 text-center text-base text-kumo-subtle max-sm:[&_a]:inline-flex max-sm:[&_a]:min-h-11 max-sm:[&_a]:items-center">{pied}</div>}
       </main>
-      <div className="flex shrink-0 justify-center pb-3"><Outils /></div>
+      <footer className="flex shrink-0 flex-col items-center gap-2 pb-3 text-center text-sm text-kumo-subtle">
+        <Mention />
+        <Outils />
+      </footer>
     </div>
   );
 }

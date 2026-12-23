@@ -17,10 +17,12 @@ h1 { margin: 0; font-size: 1.45rem; line-height: 1.25; font-weight: 600; letter-
 p { margin: .4rem 0 0; color: var(--discret); text-wrap: pretty; }
 .code { margin: 1.4rem 0; padding: .9rem; border: 1px solid var(--filet); border-radius: .75rem; background: var(--fond); font-size: 2.6rem; line-height: 1.2; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .bouton { display: flex; align-items: center; justify-content: center; min-height: 3rem; border-radius: .6rem; background: var(--action); color: #fff; font-weight: 600; text-decoration: none; }
-.bouton:focus-visible, summary:focus-visible { outline: 3px solid var(--marque); outline-offset: 3px; }
+.bouton:focus-visible, summary:focus-visible, footer a:focus-visible { outline: 3px solid var(--marque); outline-offset: 3px; }
 details { margin-top: 1.2rem; padding-top: .6rem; border-top: 1px solid var(--filet); font-size: .9rem; }
 summary { min-height: 2.75rem; display: flex; align-items: center; color: var(--discret); cursor: pointer; }
 dl { margin: 0; } dt { color: var(--discret); } dd { margin: 0 0 .8rem; overflow-wrap: anywhere; font-family: ui-monospace, "Noto Sans Mono", monospace; font-size: .85rem; }
+footer { margin-top: 1.25rem; color: var(--discret); font-size: .85rem; text-align: center; }
+footer a { color: inherit; text-underline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -45,5 +47,6 @@ dl { margin: 0; } dt { color: var(--discret); } dd { margin: 0 0 .8rem; overflow
 <p>Attendez que l’écran affiche un nouveau code, puis scannez-le. Cela prend cinq minutes au plus.</p>
 </div>
 </main>
+<footer>Display Control 1.4.0 · Édité par <a href="https://twtcloud.com" target="_blank" rel="noopener noreferrer">TWT Cloud</a></footer>
 </body>
 </html>

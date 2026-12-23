@@ -34,6 +34,14 @@ Les badges et étiquettes d’état ne sont pas en pilule : coins à 8 px, conto
 12,5 px et 500, marge intérieure de 2 px sur 8 px, point de couleur pour les états. Cette puce est commune aux
 maquettes des différents produits. Les points, les interrupteurs, les cases et les compteurs gardent leur forme.
 
+### Pied de page
+
+Chaque écran de l’interface web se termine par « Display Control <version> · Édité par TWT Cloud », « TWT Cloud »
+menant à https://twtcloud.com dans un nouvel onglet : console, connexion et comptes, ajout d’un écran, page ouverte sur
+le téléphone après le QR code. Ce format est commun à nos outils, sans interrupteur, logo ni entrée de menu. Les pages
+affichées par les écrans eux-mêmes ne le portent pas : installation, connexion au contrôleur, appairage et écran prêt.
+La version 1.4.0 est un exemple. Dans le produit, la mention sera à ajouter aux gabarits rendus par le serveur.
+
 ### Composants
 
 Kumo partout, sauf : le schéma de la fiche, l’état d’un écran, les étapes numérotées, les commandes à copier et les
