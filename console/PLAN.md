@@ -32,10 +32,10 @@ en attendant, la console renvoie vers la page actuelle.
 |---|---|---|---|---|
 | Liste des écrans, états, limite d’écrans | `/` | Console | 2 | Oui |
 | Page affichée, rafraîchir, alimentation, canal, dissocier | `/displays/{id}/{action}` | Console | 2 | Oui |
-| Écrans détectés, appairage par code | `/pair/discovered` | Console | 3 | Nombre et lien |
-| Appairage par adresse, pré-rempli par QR code (`/?pair=…`) | `/pair` | Console ; le lien du QR code ouvre toujours `/` | 3 | Lien |
-| Écran distant : code et confirmation, jeton | `/remote/claim`, `/remote/tokens` | Console | 3 | Lien |
-| Lecteur web : code, confirmation, remplacement | `/claim`, `/reader/claim` | Console ; `/claim` reste | 3 | Lien |
+| Écrans détectés, appairage par code | `/pair/discovered` | Console | 3 | Oui |
+| Appairage par adresse, pré-rempli par QR code (`/?pair=…`) | `/pair` | Console ; le lien du QR code ouvre toujours `/` | 3 | Oui |
+| Écran distant : code et confirmation, jeton | `/remote/claim`, `/remote/tokens` | Console ; `/?claim=…` ouvre toujours `/` | 3 | Oui |
+| Lecteur web : code, confirmation, remplacement | `/claim`, `/reader/claim` | Console ; `/claim` reste | 3 | Oui |
 | Ressources partagées : activer, désactiver, affecter, retirer | `/relay/{resource}/{action}` | Console | 4 | Lien |
 | Mot de passe, second facteur, codes de secours, suppression | `/account/…` | Console | 4 | Lien |
 | Liaison et confirmation d’identité externe | `/account/identity/…` | Serveur (envois venus d’un autre site), ouverte depuis la console | 4 | |
