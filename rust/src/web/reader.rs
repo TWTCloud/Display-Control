@@ -250,7 +250,7 @@ fn request_host(headers: &HeaderMap) -> Option<String> {
 
 pub(super) struct ReaderSite {
     pub(super) hub: Arc<ReaderHub>,
-    origin: String,
+    pub(super) origin: String,
     reader_host: String,
     admin_hosts: Vec<String>,
     build_id: String,

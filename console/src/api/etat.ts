@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { Ecran } from "../ecrans.ts";
 import { choisirLangue, type Langue } from "../langue.ts";
 import { annoncer } from "../messages.ts";
-import { SessionTerminee, envoyer, lire } from "./client.ts";
+import { SessionTerminee, envoyer, lire, type Reponse } from "./client.ts";
 
 /** Réponse de `GET /app/api/state`, écrite par `rust/src/web/console.rs`. */
 export interface Etat {
@@ -13,15 +13,32 @@ export interface Etat {
   /** Faux quand le contrôleur n’a qu’un mot de passe partagé. */
   accounts: boolean;
   email: string | null;
-  controller: { url: string; fingerprint: string };
+  controller: {
+    url: string;
+    fingerprint: string;
+    /** Où se connecte un écran distant : l’adresse publique, ou celle du réseau local quand `public` est faux. */
+    remote_url: string;
+    public: boolean;
+    reader_url: string | null;
+  };
   features: { reader: boolean; relay: boolean; local_pairing: boolean };
   /** Laissé par le dernier formulaire d’une page actuelle, rendu une seule fois. */
   message: string | null;
   displays: Ecran[];
   quota: { caption: string | null; notices: string[] };
-  /** Écrans du réseau local qui attendent leur code. */
-  discovered: number;
+  /** `null` quand le contrôleur ne cherche pas les écrans du réseau local. */
+  discovered: Detecte[] | null;
 }
+
+export interface Detecte {
+  service: string;
+  label: string;
+  agent_url: string;
+  /** Déjà relié à un contrôleur, celui-ci ou un autre. */
+  paired: boolean;
+}
+
+export const aAppairer = (etat: Etat): Detecte[] => (etat.discovered ?? []).filter((d) => !d.paired);
 
 export type Chargement =
   | { phase: "attente" }
@@ -84,19 +101,35 @@ export function surveiller(page: Pick<Document, "hidden" | "addEventListener"> =
   programmer();
 }
 
+/** Envoie un formulaire de la session. Rejette avec la raison du refus. */
+export async function soumettre<T = Reponse>(chemin: string, champs: Record<string, string> = {}): Promise<T> {
+  const csrf = chargement.phase === "pret" ? chargement.etat.csrf : "";
+  try {
+    return await envoyer<T>(chemin, { csrf, ...champs });
+  } catch (erreur) {
+    // L’écran a pu changer, ou le jeton du formulaire être remplacé dans un autre onglet.
+    if (!(erreur instanceof SessionTerminee)) void relire();
+    throw erreur;
+  }
+}
+
 /** Rend la raison du refus, ou `null` quand le contrôleur a accepté. */
 export async function commander(ecran: Ecran, action: "url" | "refresh" | "power" | "update-channel" | "revoke", value = ""): Promise<string | null> {
-  if (chargement.phase !== "pret") return null;
   try {
-    const { message } = await envoyer(`/displays/${encodeURIComponent(ecran.id)}/${action}`, { csrf: chargement.etat.csrf, value });
+    const { message } = await soumettre(`/displays/${encodeURIComponent(ecran.id)}/${action}`, { value });
     annoncer(message);
+    void relire();
     return null;
   } catch (erreur) {
     return (erreur as Error).message;
-  } finally {
-    // Aussi après un refus : l’écran a pu changer, ou le jeton du formulaire être remplacé dans un autre onglet.
-    void relire();
   }
+}
+
+/** Rend l’identifiant de l’écran appairé, une fois qu’il est dans l’état. */
+export async function appairer(chemin: string, champs: Record<string, string>): Promise<{ id: string; message: string }> {
+  const { message, place } = await soumettre(chemin, champs);
+  await relire();
+  return { id: place.replace("display:", ""), message };
 }
 
 export const useChargement = (): Chargement =>

@@ -8,7 +8,7 @@ import { adresseCourte, tonDe, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
 import { lien } from "../route.ts";
 import { FenetreEcran, useCommandes, useFenetre } from "./actions.tsx";
-import { adresseReassociation } from "./ecrans.tsx";
+import { cheminReassociation } from "./ecrans.tsx";
 
 export function EcranIntrouvable() {
   return (
@@ -73,7 +73,7 @@ function Situation({ e, changer }: { e: Ecran; changer: (() => void) | undefined
           "Le contrôleur a été restauré depuis une sauvegarde : par sécurité, les lecteurs déjà associés ne sont plus acceptés.",
           "The controller was restored from a backup: for safety, players paired before are no longer accepted.",
         )}
-        action={e.revoke && <LinkButton size="sm" variant="secondary" className="max-sm:h-11" href={adresseReassociation(e)}>{t("Réassocier ce lecteur", "Pair this player again")}</LinkButton>}
+        action={e.revoke && <LinkButton size="sm" variant="secondary" className="max-sm:h-11" href={lien(cheminReassociation(e))}>{t("Réassocier ce lecteur", "Pair this player again")}</LinkButton>}
       />
     );
   if (e.status.code === "offline")

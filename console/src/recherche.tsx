@@ -6,7 +6,6 @@ import type { Etat } from "./api/etat.ts";
 import { ICONES, Touche } from "./composants.tsx";
 import { cheminEcran, correspond, motsDe, trier } from "./ecrans.ts";
 import { t } from "./langue.ts";
-import { adresseAjout } from "./pages/ecrans.tsx";
 import { lien } from "./route.ts";
 
 interface Resultat {
@@ -45,7 +44,7 @@ export function RechercheRapide({ etat, ouverte, changer }: { etat: Etat; ouvert
     {
       titre: t("Aller à", "Go to"),
       items: [
-        { id: "ajouter", titre: t("Ajouter un écran", "Add a display"), mots: t("appairer code nouveau", "pair code new"), adresse: adresseAjout(etat), icone: PlusIcon },
+        { id: "ajouter", titre: t("Ajouter un écran", "Add a display"), mots: t("appairer code nouveau", "pair code new"), adresse: lien("/ajouter"), icone: PlusIcon },
         { id: "liste", titre: t("Tous les écrans", "All displays"), mots: t("liste tableau de bord", "list dashboard"), adresse: lien("/"), icone: MonitorIcon },
         ...(etat.features.relay ? [{ id: "ressources", titre: t("Ressources partagées", "Shared resources"), mots: t("relais", "relay"), adresse: lien("/ressources"), icone: ShareNetworkIcon }] : []),
         ...(etat.accounts ? [{ id: "compte", titre: t("Compte et accès", "Account and access"), mots: t("mot de passe second facteur", "password second factor"), adresse: lien("/compte"), icone: LockKeyIcon }] : []),

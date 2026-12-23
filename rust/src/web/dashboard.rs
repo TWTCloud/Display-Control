@@ -637,7 +637,7 @@ async fn submit_pair(
             )
             .await;
         }
-        submission.label = format!("{} · {}", display.host_name, display.display_id);
+        submission.label = display.label();
         submission.details.agent_url = display.agent_url;
         submission.details.agent_fingerprint = display.fingerprint;
         submission.details.display_id = display.display_id;

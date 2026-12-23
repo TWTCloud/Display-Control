@@ -289,6 +289,16 @@ function BarreHaut({ etat, rechercher }: { etat: Etat; rechercher: () => void })
 
 /* ------------------------------------------------------------------------ Coquille */
 
+export function Coupure({ raison }: { raison: string | null }) {
+  return (
+    raison && (
+      <div className="shrink-0 px-4 pt-3 md:px-8">
+        <Message ton="alert" titre={raison} texte={t("Les informations affichées datent de la dernière réponse. Une nouvelle tentative a lieu toutes les quelques secondes.", "The information shown is from the last response. A new attempt is made every few seconds.")} />
+      </div>
+    )
+  );
+}
+
 export function Coquille({ etat, coupure, children }: { etat: Etat; coupure: string | null; children: ReactNode }) {
   const contenu = useRef<HTMLElement>(null);
   const segments = useSegments();
@@ -303,11 +313,7 @@ export function Coquille({ etat, coupure, children }: { etat: Etat; coupure: str
       <MenuLateral etat={etat} rechercher={rechercher} />
       <div className="flex min-w-0 flex-1 flex-col">
         <BarreHaut etat={etat} rechercher={rechercher} />
-        {coupure && (
-          <div className="shrink-0 px-4 pt-3 md:px-8">
-            <Message ton="alert" titre={coupure} texte={t("Les informations affichées datent de la dernière réponse. Une nouvelle tentative a lieu toutes les quelques secondes.", "The information shown is from the last response. A new attempt is made every few seconds.")} />
-          </div>
-        )}
+        <Coupure raison={coupure} />
         {/* Une autre page est un autre contenu : il repart du haut, sans la saisie de la précédente. */}
         <main key={segments.join("/")} ref={contenu} id="contenu" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto outline-none">
           {children}

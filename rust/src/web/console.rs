@@ -122,14 +122,19 @@ async fn state(
         Ok((user.map(|user| user.email), displays))
     })
     .await?;
-    let discovered = app
-        .discovery
-        .as_ref()
-        .filter(|_| displays.lan)
-        .map_or(0, |service| {
-            let found = service.snapshot();
-            found.iter().filter(|display| !display.paired).count()
+    let discovery = app.discovery.as_ref().filter(|_| displays.lan);
+    let discovered: Option<Vec<_>> = discovery.map(|service| {
+        let found = service.snapshot();
+        let rows = found.iter().map(|display| {
+            json!({
+                "service": display.key,
+                "label": display.label(),
+                "agent_url": display.agent_url,
+                "paired": display.paired,
+            })
         });
+        rows.collect()
+    });
     // Left for the next page, as on the dashboard. A background read leaves it there.
     let message = if query.background {
         None
@@ -143,7 +148,13 @@ async fn state(
         "version": crate::APPLICATION_VERSION,
         "accounts": app.shared_password.is_none(),
         "email": email.filter(|email| !email.is_empty()),
-        "controller": { "url": app.local_url, "fingerprint": app.local_fingerprint },
+        "controller": {
+            "url": app.local_url,
+            "fingerprint": app.local_fingerprint,
+            "remote_url": app.remote.public_url,
+            "public": !app.public_url.is_empty(),
+            "reader_url": app.reader.as_ref().map(|reader| reader.origin.as_str()),
+        },
         "features": {
             "reader": app.reader.is_some(),
             "relay": app.relay.is_some(),
@@ -172,6 +183,7 @@ mod tests {
     use super::super::session::Session;
     use super::super::{epoch_seconds, routes, runtime::test_app};
     use super::*;
+    use crate::discovery::{DiscoveredDisplay, DisplayDiscovery};
     use crate::entitlements::{self, Mode};
     use crate::reader::service::ReaderPost;
     use crate::remote::hub::{Link, Outbox, RemoteHub};
@@ -376,6 +388,22 @@ mod tests {
         SHARED_PASSWORD_ACCOUNT.to_owned()
     }
 
+    fn with_discovery(app: &mut App) -> String {
+        let display = |host: &str, paired| DiscoveredDisplay {
+            key: format!("{host}._display-control._tcp.local."),
+            agent_url: "https://127.0.0.1:1".into(),
+            fingerprint: "ab".repeat(32),
+            display_id: "HDMI-1".into(),
+            host_name: host.into(),
+            paired,
+        };
+        app.discovery = Some(DisplayDiscovery::fixture(vec![
+            display("hall", false),
+            display("salle", true),
+        ]));
+        with_reader(app)
+    }
+
     #[tokio::test]
     async fn a_disabled_console_changes_nothing() {
         let bench = Bench::new(false);
@@ -523,6 +551,10 @@ mod tests {
         }
         let state = bench.get("/app/api/state", &[bench.session()]).await.json();
         assert_eq!(state["features"]["reader"], true);
+        assert_eq!(
+            state["controller"]["reader_url"],
+            "https://reader.example.com"
+        );
     }
 
     #[tokio::test]
@@ -551,12 +583,15 @@ mod tests {
                 "controller": {
                     "url": "https://192.0.2.10:8780",
                     "fingerprint": "FIXTURE-FINGERPRINT",
+                    "remote_url": "https://192.0.2.10:8780",
+                    "public": false,
+                    "reader_url": null,
                 },
                 "features": { "reader": false, "relay": false, "local_pairing": true },
                 "message": null,
                 "displays": [],
                 "quota": { "caption": null, "notices": [] },
-                "discovered": 0,
+                "discovered": null,
             })
         );
 
@@ -741,6 +776,48 @@ mod tests {
         let state = bench.get("/app/api/state", &headers).await.json();
         assert_eq!(state["displays"].as_array().unwrap().len(), 1);
         assert_eq!(state["message"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn discovered_displays_are_listed_and_paired_in_json() {
+        let bench = Bench::with(true, with_discovery);
+        let headers = [bench.session(), JSON];
+        let state = bench.get("/app/api/state", &headers).await.json();
+        assert_eq!(
+            state["discovered"],
+            json!([
+                {
+                    "service": "hall._display-control._tcp.local.", "label": "hall · HDMI-1",
+                    "agent_url": "https://127.0.0.1:1", "paired": false,
+                },
+                {
+                    "service": "salle._display-control._tcp.local.", "label": "salle · HDMI-1",
+                    "agent_url": "https://127.0.0.1:1", "paired": true,
+                },
+            ])
+        );
+        for (host, code, status, error) in [
+            ("hall", "123456", 503, "agent_unreachable"),
+            ("hall", "12345", 422, "invalid_pairing_details"),
+            ("salle", "123456", 409, "already_paired"),
+            ("gone", "123456", 409, "discovered_display_expired"),
+        ] {
+            let service = format!("{host}._display-control._tcp.local.");
+            let form = format!("csrf={CSRF}&service={service}&code={code}");
+            let reply = bench.post("/pair/discovered", &form, &headers).await;
+            let body = reply.json();
+            assert_eq!(
+                (reply.status, &body["error"], &body["place"]),
+                (
+                    status,
+                    &json!(error),
+                    &json!(format!("discovered:{service}"))
+                )
+            );
+            assert!(!body["message"].as_str().unwrap().is_empty());
+        }
+        let expired = bench.post("/pair/discovered", "code=123456", &headers);
+        assert_eq!(expired.await.json()["error"], "session_expired");
     }
 
     #[tokio::test]
@@ -1034,13 +1111,16 @@ mod tests {
 
     #[tokio::test]
     async fn throttled_forms_keep_their_delay_in_json() {
-        let bench = Bench::with(true, with_reader);
+        let bench = Bench::with(true, with_discovery);
         for _ in 0..10 {
             bench.app.limiter.record_failure("192.0.2.20", None);
         }
-        let form = format!("csrf={CSRF}&code=000000");
+        const SERVICE: &str = "hall._display-control._tcp.local.";
+        let form = format!("csrf={CSRF}&code=000000&service={SERVICE}");
+        let discovered = format!("discovered:{SERVICE}");
         for (path, place) in [
             ("/pair", "pair"),
+            ("/pair/discovered", discovered.as_str()),
             ("/remote/claim", ""),
             ("/remote/claim/confirm", ""),
             ("/reader/claim", ""),

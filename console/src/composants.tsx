@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Badge, Banner, Button, Collapsible, InlineCopyText, LayerDialog, Loader, Tooltip, cn } from "@cloudflare/kumo";
-import { BrowserIcon, CaretRightIcon, GlobeHemisphereWestIcon, NetworkIcon, QuestionIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
+import { Badge, Banner, Button, Collapsible, InlineCopyText, Input, LayerDialog, Loader, Tooltip, cn } from "@cloudflare/kumo";
+import { BrowserIcon, CaretRightIcon, CheckIcon, GlobeHemisphereWestIcon, NetworkIcon, QuestionIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
+import { montrerCode, nettoyerCode, type FormatCode } from "./code.ts";
 import { tonDe, type Ecran } from "./ecrans.ts";
 import { t } from "./langue.ts";
+import { lien } from "./route.ts";
 
 export function Marque() {
   return (
@@ -120,15 +122,75 @@ export function Cadre({ children }: { children: ReactNode }) {
   return <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-kumo-base text-kumo-subtle ring ring-kumo-hairline">{children}</span>;
 }
 
-export function Etape({ numero, titre, children }: { numero: number; titre: ReactNode; children: ReactNode }) {
+export function Etape({ numero, titre, children }: { numero: number; titre: ReactNode; children?: ReactNode }) {
   return (
     <li className="flex gap-3.5">
       <span className="chiffres mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium text-kumo-subtle ring ring-kumo-line">{numero}</span>
       <div className="min-w-0 flex-1">
         <div className="text-base font-medium text-kumo-default">{titre}</div>
-        <div className="mt-0.5 text-sm text-pretty text-kumo-subtle">{children}</div>
+        {children && <div className="mt-0.5 text-sm text-pretty text-kumo-subtle">{children}</div>}
       </div>
     </li>
+  );
+}
+
+/** Un choix dans une liste : toute la ligne est cliquable. Sans `vers`, il est montré mais refusé. */
+export function Choix({ icone, titre, texte, vers }: { icone: ReactNode; titre: ReactNode; texte: ReactNode; vers?: string | undefined }) {
+  const contenu = (
+    <>
+      <span className={cn("flex", !vers && "opacity-50")}><Cadre>{icone}</Cadre></span>
+      <span className="min-w-0 flex-1">
+        <span className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-medium", vers ? "text-kumo-default" : "text-kumo-subtle")}>{titre}</span>
+        <span className="mt-0.5 block text-sm text-pretty text-kumo-subtle">{texte}</span>
+      </span>
+    </>
+  );
+  const ligne = "flex w-full items-center gap-3.5 rounded-xl px-3.5 py-3 ring";
+  return (
+    <li>
+      {vers ? (
+        <a href={lien(vers)} className={cn(ligne, "group bg-kumo-base text-kumo-default no-underline ring-kumo-line transition-colors hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none")}>
+          {contenu}
+          <CaretRightIcon size={14} className="shrink-0 text-kumo-subtle transition-transform group-hover:translate-x-0.5" />
+        </a>
+      ) : (
+        <div className={cn(ligne, "bg-kumo-canvas ring-kumo-hairline")}>{contenu}</div>
+      )}
+    </li>
+  );
+}
+
+/** Lignes de configuration à recopier : elles passent à la ligne au lieu de se cacher à droite. */
+export function Commande({ texte, action }: { texte: string; action: string }) {
+  const [copie, setCopie] = useState(false);
+  return (
+    <div className="rounded-xl bg-kumo-canvas ring ring-kumo-line">
+      <pre className="m-0 px-4 py-3.5 font-mono text-[13px] leading-6 wrap-anywhere whitespace-pre-wrap text-kumo-default">{texte}</pre>
+      <div className="flex justify-end border-t border-kumo-hairline p-2">
+        <Button size="sm" variant="secondary" className="max-sm:h-11" {...(copie ? { icon: CheckIcon } : {})} onClick={() => void navigator.clipboard.writeText(texte).then(() => setCopie(true))}>
+          {copie ? t("Copié", "Copied") : action}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Code court, recopié depuis un écran : gros, espacé, sans correction automatique. */
+export function SaisieCode({ format, libelle, valeur, surChange, aide, erreur }: { format: FormatCode; libelle: string; valeur: string; surChange: (code: string) => void; aide: string; erreur: string | undefined }) {
+  return (
+    <Input
+      size="lg"
+      label={libelle}
+      value={montrerCode(valeur, format)}
+      onChange={(e) => surChange(nettoyerCode(e.target.value, format))}
+      inputMode={format === "chiffres" ? "numeric" : "text"}
+      autoComplete={format === "chiffres" ? "one-time-code" : "off"}
+      autoCapitalize="characters"
+      spellCheck={false}
+      placeholder={format === "chiffres" ? "000000" : "ABCD EFGH"}
+      className="font-mono text-lg! tracking-[0.16em]"
+      {...(erreur ? { error: erreur } : { description: aide })}
+    />
   );
 }
 

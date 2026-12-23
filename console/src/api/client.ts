@@ -66,6 +66,13 @@ async function demander<T>(chemin: string, delai: number, options: RequestInit, 
 
 export const lire = <T,>(chemin: string, avec = navigateur) => demander<T>(chemin, DELAI_LECTURE, {}, avec);
 
-/** Envoie le formulaire d’une page actuelle. Le contrôleur répond par la phrase qu’elle afficherait. */
-export const envoyer = (chemin: string, champs: Record<string, string>, avec = navigateur) =>
-  demander<{ message: string; place: string }>(chemin, DELAI_ENVOI, { method: "POST", body: new URLSearchParams(champs) }, avec);
+export interface Reponse {
+  /** La phrase que la page actuelle afficherait. */
+  message: string;
+  /** Ce qu’elle concerne : `display:<identifiant>` pour un écran. */
+  place: string;
+}
+
+/** Envoie le formulaire d’une page actuelle. */
+export const envoyer = <T = Reponse,>(chemin: string, champs: Record<string, string>, avec = navigateur) =>
+  demander<T>(chemin, DELAI_ENVOI, { method: "POST", body: new URLSearchParams(champs) }, avec);

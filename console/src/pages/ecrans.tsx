@@ -2,16 +2,15 @@
 import { Button, DropdownMenu, InputGroup, LayerCard, LinkButton, Loader, Select, Table, Toolbar, cn } from "@cloudflare/kumo";
 import { ArrowClockwiseIcon, DotsThreeIcon, EyeIcon, FunnelSimpleIcon, LinkBreakIcon, MagnifyingGlassIcon, MonitorIcon, PlusIcon, PowerIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
-import type { Etat } from "../api/etat.ts";
+import { aAppairer, type Detecte, type Etat } from "../api/etat.ts";
 import { BadgeEtat, Cadre, EnTete, Etape, ICONES, Message, Page } from "../composants.tsx";
 import { aVerifier, adresseCourte, cheminEcran, correspond, motsDe, trier, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
 import { aller, lien } from "../route.ts";
 import { FenetreEcran, useCommandes, useFenetre } from "./actions.tsx";
 
-/** L’ajout se fait encore dans l’interface actuelle. */
-export const adresseAjout = (etat: Etat): string => (etat.features.local_pairing ? "/#pair" : "/#remote");
-export const adresseReassociation = (ecran: Ecran): string => `/claim?replace=${encodeURIComponent(ecran.id)}`;
+export const cheminDetecte = (detecte: Detecte): string => `/ajouter/local/${encodeURIComponent(detecte.service)}`;
+export const cheminReassociation = (ecran: Ecran): string => `${cheminEcran(ecran)}/reassocier`;
 
 export function Ecrans({ etat }: { etat: Etat }) {
   if (etat.displays.length === 0) return <PremierEcran etat={etat} />;
@@ -20,28 +19,25 @@ export function Ecrans({ etat }: { etat: Etat }) {
       <EnTete
         titre={t("Écrans", "Displays")}
         texte={t("Choisissez la page que chaque écran affiche.", "Choose the page each display shows.")}
-        actions={
-          <>
-            {etat.features.reader && <LinkButton href="/claim" variant="secondary">{t("Ajouter un lecteur web", "Add a web player")}</LinkButton>}
-            <LinkButton href={adresseAjout(etat)} variant="primary" icon={PlusIcon}>{t("Ajouter un écran", "Add a display")}</LinkButton>
-          </>
-        }
+        actions={<LinkButton href={lien("/ajouter")} variant="primary" icon={PlusIcon}>{t("Ajouter un écran", "Add a display")}</LinkButton>}
       />
       <div className="flex flex-col gap-4">
         <Avis etat={etat} />
-        <Detectes nombre={etat.discovered} />
+        <Detectes etat={etat} />
         <Liste etat={etat} />
       </div>
     </Page>
   );
 }
 
-function Avis({ etat }: { etat: Etat }) {
+export function Avis({ etat }: { etat: Etat }) {
   return etat.quota.notices.map((avis) => <Message key={avis} ton="alert" texte={avis} />);
 }
 
-function Detectes({ nombre }: { nombre: number }) {
-  if (nombre === 0) return null;
+function Detectes({ etat }: { etat: Etat }) {
+  const [premier, ...autres] = aAppairer(etat);
+  if (!premier) return null;
+  const nombre = autres.length + 1;
   return (
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3 rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-line">
       <Cadre><MonitorIcon size={18} /></Cadre>
@@ -49,9 +45,13 @@ function Detectes({ nombre }: { nombre: number }) {
         <div className="text-base font-medium text-kumo-default">
           {nombre === 1 ? t("1 nouvel écran détecté sur votre réseau", "1 new display found on your network") : t(`${nombre} nouveaux écrans détectés sur votre réseau`, `${nombre} new displays found on your network`)}
         </div>
-        <div className="text-sm text-kumo-subtle">{t("Le code à saisir est affiché dessus.", "The code to enter is shown on it.")}</div>
+        <div className="text-sm text-kumo-subtle">
+          {nombre === 1 ? t(`${premier.label}. Le code à saisir est affiché dessus.`, `${premier.label}. The code to enter is shown on it.`) : t("Chacun affiche le code à saisir.", "Each one shows the code to enter.")}
+        </div>
       </div>
-      <LinkButton size="sm" variant="secondary" href="/#discovery-title" className="max-sm:h-11 max-sm:w-full max-sm:justify-center">{t("Saisir le code", "Enter the code")}</LinkButton>
+      <LinkButton size="sm" variant="secondary" href={lien(nombre === 1 ? cheminDetecte(premier) : "/ajouter/local")} className="max-sm:h-11 max-sm:w-full max-sm:justify-center">
+        {nombre === 1 ? t("Saisir le code", "Enter the code") : t("Choisir un écran", "Choose a display")}
+      </LinkButton>
     </div>
   );
 }
@@ -219,7 +219,7 @@ function PageAffichee({ e }: { e: Ecran }) {
 
 function ActionPrincipale({ e, changer }: { e: Ecran; changer: () => void }) {
   if (e.restore_pending)
-    return e.revoke && <LinkButton size="sm" variant="secondary" href={adresseReassociation(e)} aria-label={t(`Réassocier ${e.label}`, `Pair ${e.label} again`)} className="max-sm:h-11">{t("Réassocier", "Pair again")}</LinkButton>;
+    return e.revoke && <LinkButton size="sm" variant="secondary" href={lien(cheminReassociation(e))} aria-label={t(`Réassocier ${e.label}`, `Pair ${e.label} again`)} className="max-sm:h-11">{t("Réassocier", "Pair again")}</LinkButton>;
   if (!e.navigate) return null;
   return (
     <Button size="sm" variant="secondary" aria-label={t(`Changer la page de ${e.label}`, `Change the page on ${e.label}`)} className="max-sm:h-11" onClick={changer}>
@@ -256,7 +256,7 @@ function PremierEcran({ etat }: { etat: Etat }) {
         </p>
       </header>
       <Avis etat={etat} />
-      <Detectes nombre={etat.discovered} />
+      <Detectes etat={etat} />
       <section className="rounded-[18px] bg-kumo-canvas p-1 ring ring-kumo-hairline">
         <ol className="m-0 flex list-none flex-col gap-6 rounded-[14px] bg-kumo-base p-5 ring ring-kumo-line md:p-7">
           <Etape numero={1} titre={t("Préparez l’appareil qui servira d’écran", "Prepare the device that will act as a display")}>
@@ -269,9 +269,8 @@ function PremierEcran({ etat }: { etat: Etat }) {
           </Etape>
           <Etape numero={3} titre={t("Saisissez ce code", "Enter that code")}>
             {t("Vous choisirez ensuite la page à afficher.", "You will then choose the page to show.")}
-            <div className="mt-4 flex flex-wrap gap-2">
-              <LinkButton href={adresseAjout(etat)} variant="primary" icon={PlusIcon} className="max-sm:h-11">{t("Ajouter un écran", "Add a display")}</LinkButton>
-              {etat.features.reader && <LinkButton href="/claim" variant="secondary" className="max-sm:h-11">{t("Ajouter un lecteur web", "Add a web player")}</LinkButton>}
+            <div className="mt-4">
+              <LinkButton href={lien("/ajouter")} variant="primary" icon={PlusIcon} className="max-sm:h-11">{t("Ajouter un écran", "Add a display")}</LinkButton>
             </div>
           </Etape>
         </ol>

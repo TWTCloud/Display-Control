@@ -58,20 +58,46 @@ interface PropsFenetre {
   fermer: () => void;
 }
 
-function ChangerPage({ ecran, ouvert, fermer }: PropsFenetre) {
+/** Le champ et l’envoi de la page à afficher, dans la fenêtre comme à la fin d’un ajout. */
+export function useChoixPage(ecran: Ecran) {
   const [adresse, setAdresse] = useState(ecran.input_url);
   const [refus, setRefus] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
-  const envoyer = async () => {
+  const envoyer = async (accepte: () => void) => {
     const complete = completer(adresse);
     if (!complete) return setRefus(t("Indiquez l’adresse de la page à afficher.", "Enter the address of the page to show."));
     setEnCours(true);
     setRefus(null);
     const raison = await commander(ecran, "url", complete);
     setEnCours(false);
-    if (raison === null) fermer();
+    if (raison === null) accepte();
     else setRefus(raison);
   };
+  const champ = (
+    <Input
+      label={t("Adresse de la page", "Page address")}
+      value={adresse}
+      onChange={(e) => setAdresse(e.target.value)}
+      inputMode="url"
+      autoComplete="off"
+      autoCapitalize="none"
+      spellCheck={false}
+      placeholder="https://menu.example.com"
+      {...(refus
+        ? { error: refus }
+        : {
+            description:
+              ecran.transport === "web"
+                ? t("Elle doit commencer par https:// et accepter d’être affichée dans une autre page.", "It must start with https:// and allow being shown inside another page.")
+                : t("L’écran l’ouvre lui-même : elle doit s’ouvrir depuis son réseau, sans mot de passe.", "The display opens it itself: it must be reachable from its network, without a password."),
+          })}
+    />
+  );
+  return { champ, envoyer, enCours, action: refus ? t("Réessayer", "Try again") : t("Afficher la page", "Show page") };
+}
+
+function ChangerPage({ ecran, ouvert, fermer }: PropsFenetre) {
+  const { champ, envoyer, enCours, action } = useChoixPage(ecran);
   return (
     <LayerDialog.Root open={ouvert} dismissDisabled={enCours} onOpenChange={(o) => !o && fermer()}>
       <LayerDialog.Content>
@@ -87,32 +113,15 @@ function ChangerPage({ ecran, ouvert, fermer }: PropsFenetre) {
             noValidate
             onSubmit={(e) => {
               e.preventDefault();
-              void envoyer();
+              void envoyer(fermer);
             }}
           >
-            <Input
-              label={t("Adresse de la page", "Page address")}
-              value={adresse}
-              onChange={(e) => setAdresse(e.target.value)}
-              inputMode="url"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="https://menu.example.com"
-              {...(refus
-                ? { error: refus }
-                : {
-                    description:
-                      ecran.transport === "web"
-                        ? t("Elle doit commencer par https:// et accepter d’être affichée dans une autre page.", "It must start with https:// and allow being shown inside another page.")
-                        : t("L’écran l’ouvre lui-même : elle doit s’ouvrir depuis son réseau, sans mot de passe.", "The display opens it itself: it must be reachable from its network, without a password."),
-                  })}
-            />
+            {champ}
           </form>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={t("Annuler", "Cancel")}>
           <LayerDialog.Action type="submit" form="changer-page" loading={enCours}>
-            {refus ? t("Réessayer", "Try again") : t("Afficher la page", "Show page")}
+            {action}
           </LayerDialog.Action>
         </LayerDialog.Actions>
       </LayerDialog.Content>

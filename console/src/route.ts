@@ -18,5 +18,8 @@ export const aller = (chemin: string): void => {
   window.location.hash = chemin;
 };
 
+/** Comme `aller`, sans que « Précédent » ramène à une étape dont le code a servi. */
+export const remplacer = (chemin: string): void => window.location.replace(lien(chemin));
+
 export const trouverEcran = (ecrans: readonly Ecran[], segments: string[]): Ecran | undefined =>
   ecrans.find((ecran) => cheminEcran(ecran) === `/${segments.join("/")}`);
