@@ -132,6 +132,11 @@ redémarre explicitement. Les valeurs SMTP et autres secrets ne vont
 jamais dans le paquet. Le premier compte local utilise le code généré dans le
 répertoire privé d'état ; aucun compte ni mot de passe n'est livré.
 
+La nouvelle interface web, en cours de portage, est incluse dans l'exécutable et
+désactivée par défaut. Pour l'ajouter sous `/app/`, écrire
+`DISPLAY_CONTROL_CONSOLE_APP=1` dans `server.env` puis redémarrer le service ; les
+pages actuelles restent en place.
+
 Le client se lance explicitement dans la session X11 de l'utilisateur avec
 `display-control-client`, et récupère ses réglages d'environnement. Aucun
 autologin, autostart, écran, pare-feu, serveur graphique ou autre service n'est
