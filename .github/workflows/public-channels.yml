@@ -120,7 +120,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y skopeo
       - name: Install the OCI artifact client
-        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
         with:
           version: '1.3.6'
       - name: Recover the verified artifact by ID
