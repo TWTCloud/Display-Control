@@ -113,7 +113,7 @@ endpoint=https://127.0.0.1:8780/v1/health
 start_server() {
   env DISPLAY_ROLE=server DISPLAY_DATA_DIR="$state" DISPLAY_SERVER_PORT=8780 \
     DISPLAY_PUBLIC_HOST=127.0.0.1 DISPLAY_SIGNUP_ENABLED=false DISPLAY_MQTT_ENABLED=false \
-    display-control > "$scratch/controller.log" 2>&1 &
+    "$@" display-control > "$scratch/controller.log" 2>&1 &
   pid="$!"
   local healthy=false status=0
   for _ in {1..100}; do
@@ -143,11 +143,20 @@ start_server() {
   [[ -f "$state/controller.sqlite3" && "$(stat -c '%a' "$state")" == 700 ]]
 }
 
+console_reply() {
+  curl --noproxy '*' -sS --max-time 2 --cacert "$state/server.pem" --output /dev/null \
+    --write-out '%{http_code} %{redirect_url}' https://127.0.0.1:8780/app/
+}
+
 start_server
 certificate_before="$(sha256sum "$state/server.pem")"
+[[ "$(console_reply)" == '404 ' ]]
 stop_server
-start_server
+# The console is embedded at build time: the packaged binary has to serve it when asked.
+start_server DISPLAY_CONTROL_CONSOLE_APP=1
 [[ "$(sha256sum "$state/server.pem")" == "$certificate_before" ]]
+[[ "$(console_reply)" == '302 https://127.0.0.1:8780/login' ]]
 stop_server
 dpkg-query -W -f='${Package} ${Version} ${Architecture} ${Status}\n' display-control display-control-server
 echo 'Packaged server non-root HTTPS health and restart preserve TLS identity and the state directory.'
+echo 'Packaged server serves the embedded console only when DISPLAY_CONTROL_CONSOLE_APP=1.'

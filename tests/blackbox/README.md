@@ -3,7 +3,7 @@
 La qualification publique exécute ces scénarios depuis l'image construite par
 `scripts/public/qualify.sh`. Le pilote passe par les interfaces du produit.
 Il vérifie HTTP, les commandes, les sessions, l'appairage, WebSocket v1 et v2,
-le relais, MQTT et l'e-mail. Les trames du lecteur s'appuient sur les fixtures du
+le relais, MQTT, l'e-mail et la livraison de la console web. Les trames du lecteur s'appuient sur les fixtures du
 [contrat lecteur v2](../../contracts/reader-v2-tables.md).
 
 La commande de démarrage et celle de la CLI sont choisies par
