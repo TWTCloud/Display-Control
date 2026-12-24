@@ -50,7 +50,7 @@ et le [contrat lecteur](contracts/reader-v2-tables.md).
 Ne pas enregistrer les fichiers `.env`, les données ni les identifiants réels.
 Avant de proposer un changement, lire [CONTRIBUTING.md](CONTRIBUTING.md).
 
-La CI publique utilise des runners GitHub hébergés `ubuntu-24.04` et Rust 1.95.
+La CI publique utilise des runners GitHub hébergés `ubuntu-24.04` et Rust 1.99.
 Elle exécute ces vérifications sur le commit qualifié.
 
 ```bash

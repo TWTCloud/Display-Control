@@ -25,6 +25,9 @@ copie le binaire dans l’image d’exécution Debian 13. Le digest de
    l’application acceptent sa version : le nommer dans la ligne `apt-get install`.
 5. Si la chaîne Rust change, actualiser aussi le digest de l’image de construction
    et les versions utilisées par la recette Debian et `rust/rust-toolchain.toml`.
+   Ce dernier nomme la version exacte contenue dans l’image (`RUST_VERSION`, par
+   exemple `1.99.1`) : au moindre écart, rustup en télécharge une autre et compile
+   avec elle. Dependabot ne met à jour que le `Dockerfile`.
 6. Ouvrir une PR. Sur GitHub hébergé `ubuntu-24.04`, le contrôle
    `Public source qualification` construit l’image et exécute la qualification
    depuis ce commit. Son journal donne les versions installées.
