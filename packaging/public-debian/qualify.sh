@@ -23,7 +23,7 @@ cleanup() {
 trap cleanup EXIT
 
 cat > "$work/Builder.Dockerfile" <<'DOCKERFILE'
-FROM rust:1.95-slim-trixie@sha256:e14e87345b4d5964ddcc3491d27ee046a0f23820f340c3c1e24da6880141f7c0
+FROM rust:1.99-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential ca-certificates cmake git jq libgtk-3-dev pkg-config xz-utils \
     && rm -rf /var/lib/apt/lists/*
