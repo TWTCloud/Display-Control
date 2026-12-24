@@ -774,7 +774,9 @@ pub(super) fn prepare_setup_code_file(
     let mut random = [0; 8];
     getrandom::fill(&mut random).map_err(|_| SETUP_CODE_ERROR.to_owned())?;
     let code = random
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|group| HEXLOWER.encode(group))
         .collect::<Vec<_>>()
         .join("-");
