@@ -10,3 +10,4 @@ data
 *.key
 console/node_modules
 console/dist
+rust/target
