@@ -87,6 +87,42 @@ impl Prefill {
     }
 }
 
+/// What a QR code left in the session, taken by the page that shows it.
+pub(super) struct Arrival {
+    pair: Option<Prefill>,
+    claim: Option<String>,
+}
+
+impl Arrival {
+    pub(super) fn take(session: &mut Session) -> Self {
+        Self {
+            pair: session
+                .take("pair_prefill")
+                .and_then(|value| serde_json::from_value(value).ok()),
+            claim: session
+                .take("claim_prefill")
+                .and_then(|value| serde_json::from_value(value).ok()),
+        }
+    }
+
+    /// For the console, with the same precedence as the dashboard: the remote code first.
+    /// Read by `console/src/api/etat.ts`.
+    pub(super) fn describe(self, lan: bool) -> Value {
+        if let Some(code) = self.claim {
+            return json!({ "kind": "remote", "code": code });
+        }
+        self.pair.filter(|_| lan).map_or(Value::Null, |pair| {
+            json!({
+                "kind": "lan",
+                "agent_url": pair.agent_url,
+                "agent_fingerprint": pair.agent_fingerprint,
+                "display_id": pair.display_id,
+                "code": pair.code,
+            })
+        })
+    }
+}
+
 pub(super) struct Notice {
     place: String,
     pub(super) text: String,
@@ -134,8 +170,10 @@ async fn index(
     .into_iter()
     .any(|key| query.contains_key(key))
     {
+        let mut scanned = false;
         if let Some(prefill) = Prefill::from_query(&query) {
             view.session.insert("pair_prefill", json!(prefill));
+            scanned = true;
         }
         if let Some(code) = query
             .get("claim")
@@ -146,22 +184,27 @@ async fn index(
                 .all(|character| remote_protocol::CODE_ALPHABET.contains(character))
         {
             view.session.insert("claim_prefill", json!(code));
+            scanned = true;
+        }
+        // While the console is enabled, a QR code opens it.
+        if scanned && app.console.is_some() {
+            view.session.insert("console_return", json!(true));
         }
         return view.redirect(&app, StatusCode::SEE_OTHER, "/");
     }
     let Some(principal) = view.principal(&app).await? else {
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
+    // Signing in always leads here: send back to the console who was asking for it.
+    if app.console.is_some() && view.session.take("console_return").is_some() {
+        return view.redirect(&app, StatusCode::FOUND, "/app/");
+    }
     let notice = Notice::take(&mut view.session);
-    let prefill = view
-        .session
-        .take("pair_prefill")
-        .and_then(|value| serde_json::from_value(value).ok());
+    let Arrival {
+        pair: prefill,
+        claim: remote_code,
+    } = Arrival::take(&mut view.session);
     let prefilling = prefill.is_some();
-    let remote_code = view
-        .session
-        .take("claim_prefill")
-        .and_then(|value| serde_json::from_value::<String>(value).ok());
     dashboard(
         &app,
         view,

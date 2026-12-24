@@ -4,6 +4,7 @@ import type { Ecran } from "../ecrans.ts";
 import { choisirLangue, type Langue } from "../langue.ts";
 import { annoncer } from "../messages.ts";
 import type { Partage } from "../ressources.ts";
+import { remplacer } from "../route.ts";
 import { SessionTerminee, envoyer, lire, type Reponse } from "./client.ts";
 
 /** Réponse de `GET /app/api/state`, écrite par `rust/src/web/console.rs`. */
@@ -25,6 +26,8 @@ export interface Etat {
   features: { reader: boolean; relay: boolean; local_pairing: boolean };
   /** Laissé par le dernier formulaire d’une page actuelle, rendu une seule fois. */
   message: string | null;
+  /** Ce qu’un QR code a apporté, rendu une seule fois. */
+  scanned: Scan | null;
   displays: Ecran[];
   quota: { caption: string | null; notices: string[] };
   /** `null` quand le contrôleur ne cherche pas les écrans du réseau local. */
@@ -68,6 +71,15 @@ export interface Detecte {
   paired: boolean;
 }
 
+/** Écrit par `Arrival::describe`, dans `rust/src/web/dashboard.rs`. */
+export type Scan =
+  | { kind: "lan"; agent_url: string; agent_fingerprint: string; display_id: string; code: string }
+  | { kind: "remote"; code: string };
+
+let scan: Scan | null = null;
+/** Ce que le QR code a apporté à l’ouverture : les relectures de l’état ne le rendent plus. */
+export const dernierScan = (): Scan | null => scan;
+
 export const aAppairer = (etat: Etat): Detecte[] => (etat.discovered ?? []).filter((d) => !d.paired);
 
 export type Chargement =
@@ -90,6 +102,11 @@ export async function chargerEtat() {
   try {
     const etat = await lire<Etat>("/app/api/state");
     choisirLangue(etat.language);
+    if (etat.scanned) {
+      scan = etat.scanned;
+      // Le code reste hors de l’adresse : elle dit seulement quelle page le reçoit.
+      remplacer(scan.kind === "lan" ? "/ajouter/adresse/qr" : "/ajouter/distant/qr");
+    }
     publier({ phase: "pret", etat, coupure: null });
     if (etat.message) annoncer(etat.message);
   } catch (erreur) {

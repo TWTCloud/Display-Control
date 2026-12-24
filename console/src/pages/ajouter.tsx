@@ -8,7 +8,7 @@
 import { Badge, Button, ClipboardText, Input, LinkButton, cn } from "@cloudflare/kumo";
 import { ArrowLeftIcon, BrowserIcon, CheckCircleIcon, CheckIcon, GlobeHemisphereWestIcon, MonitorIcon, NetworkIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { aAppairer, appairer, soumettre, type Detecte, type Etat } from "../api/etat.ts";
+import { aAppairer, appairer, dernierScan, soumettre, type Detecte, type Etat } from "../api/etat.ts";
 import { LONGUEURS, montrerCode, type FormatCode } from "../code.ts";
 import { Choix, Commande, Depliable, Details, Etape, Marque, Mention, Message, SaisieCode } from "../composants.tsx";
 import { adresseCourte, cheminEcran, type Ecran } from "../ecrans.ts";
@@ -39,7 +39,7 @@ export function Ajouter({ etat, segments }: { etat: Etat; segments: string[] }) 
     if (etape) return <LocalCode key={etape} etat={etat} etape={etape} />;
     return etat.discovered ? <LocalDetectes etat={etat} detectes={etat.discovered} /> : <LocalAdresse etat={etat} />;
   }
-  if (voie === "adresse" && etat.features.local_pairing) return <LocalAdresse etat={etat} />;
+  if (voie === "adresse" && etat.features.local_pairing) return <LocalAdresse etat={etat} parQr={etape === "qr"} />;
   if (voie === "distant") return <Distant etat={etat} etape={etape} />;
   if (voie === "jeton") return <Jeton etat={etat} />;
   if (voie === "navigateur" && etat.features.reader) return <Navigateur etat={etat} etape={etape} />;
@@ -296,21 +296,40 @@ function LocalCode({ etat, etape }: { etat: Etat; etape: string }) {
   );
 }
 
-function LocalAdresse({ etat }: { etat: Etat }) {
-  const [adresse, setAdresse] = useState("");
-  const [code, setCode] = useState("");
+function LocalAdresse({ etat, parQr = false }: { etat: Etat; parQr?: boolean }) {
+  const [scan] = useState(() => {
+    const lu = parQr ? dernierScan() : null;
+    return lu?.kind === "lan" ? lu : null;
+  });
+  const [adresse, setAdresse] = useState(scan?.agent_url ?? "");
+  const [code, setCode] = useState(scan?.code ?? "");
   const [essaye, setEssaye] = useState(false);
   const { enCours, refus, envoyer } = useEnvoi();
   const ajouter = () => {
     setEssaye(true);
     if (!adresse.trim() || incomplet(code, "chiffres")) return;
     void envoyer(async () => {
-      const { id } = await appairer("/pair", { agent_url: adresse, code });
+      const champs: Record<string, string> = { agent_url: adresse, code };
+      // Comme sur la page actuelle : le certificat annoncé par le QR code reste exigé.
+      if (scan) Object.assign(champs, { agent_fingerprint: scan.agent_fingerprint, display_id: scan.display_id });
+      const { id } = await appairer("/pair", champs);
       remplacer(cheminTermine(id));
     });
   };
   return (
-    <Cadrage etat={etat} voie="lan" rang={2} retour={etat.discovered ? "/ajouter/local" : "/ajouter"} titre={t("Adresse et code de l’écran", "Address and code of the display")} texte={t("Les deux sont affichés sur l’écran à ajouter.", "Both are shown on the display to add.")} pied={<SansCode />}>
+    <Cadrage
+      etat={etat}
+      voie="lan"
+      rang={2}
+      retour={etat.discovered ? "/ajouter/local" : "/ajouter"}
+      titre={scan ? t("Dernière étape", "Last step") : t("Adresse et code de l’écran", "Address and code of the display")}
+      texte={
+        scan
+          ? t("Les informations viennent du QR code. Vérifiez que ce sont bien celles de l’écran, puis confirmez.", "This information comes from the QR code. Check that it matches the display, then confirm.")
+          : t("Les deux sont affichés sur l’écran à ajouter.", "Both are shown on the display to add.")
+      }
+      pied={<SansCode />}
+    >
       <Formulaire action={t("Ajouter l’écran", "Add the display")} enCours={enCours} refus={refus} surEnvoi={ajouter}>
         <Input
           label={t("Adresse de l’écran", "Display address")}
@@ -344,7 +363,11 @@ const ligneAge = (age: string) => ({ libelle: t("Demande faite", "Requested"), v
 const ligneCode = (code: string) => ({ libelle: "Code", valeur: <span className="donnee">{montrerCode(code, "lettres")}</span> });
 
 function Distant({ etat, etape }: { etat: Etat; etape: string | undefined }) {
-  const [code, setCode] = useState("");
+  const [scan] = useState(() => {
+    const lu = etape === "qr" ? dernierScan() : null;
+    return lu?.kind === "remote" ? lu : null;
+  });
+  const [code, setCode] = useState(scan?.code ?? "");
   const [essaye, setEssaye] = useState(false);
   const [demande, setDemande] = useState<DemandeDistante | null>(null);
   const { enCours, refus, envoyer } = useEnvoi();
@@ -385,7 +408,11 @@ function Distant({ etat, etape }: { etat: Etat; etape: string | undefined }) {
       rang={1}
       retour="/ajouter"
       titre={t("Quel code affiche l’écran ?", "What code does the display show?")}
-      texte={t("Demandez-le à une personne sur place si vous n’êtes pas devant.", "Ask someone on site if you are not in front of it.")}
+      texte={
+        scan
+          ? t("Le code vient du QR code. Vérifiez que c’est bien celui de l’écran.", "The code comes from the QR code. Check that it matches the display.")
+          : t("Demandez-le à une personne sur place si vous n’êtes pas devant.", "Ask someone on site if you are not in front of it.")
+      }
       pied={
         <div className="flex flex-col items-start gap-1">
           <div className="w-full min-w-0">

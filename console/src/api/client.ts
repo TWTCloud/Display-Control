@@ -58,7 +58,8 @@ async function demander<T>(chemin: string, delai: number, options: RequestInit, 
   const { error, message } = corps as { error?: string; message?: string };
   // Le code, pas le statut : un mot de passe refusé répond aussi 401, sans que la session soit finie.
   if (error === "login_required") {
-    quitter("/login");
+    // La console renvoie à la connexion, et le contrôleur retient d’où l’on venait.
+    quitter("/app/");
     throw new SessionTerminee(t("Votre session est terminée.", "Your session has ended."));
   }
   throw new ErreurApi(message ?? t("La demande a échoué.", "The request failed."), reponse.status, error);

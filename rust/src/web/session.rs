@@ -97,7 +97,10 @@ impl Session {
 
     pub(super) fn fresh(&mut self) {
         self.values.retain(|key, _| {
-            matches!(key.as_str(), "pair_prefill" | "claim_prefill" | "web_claim")
+            matches!(
+                key.as_str(),
+                "pair_prefill" | "claim_prefill" | "web_claim" | "console_return"
+            )
         });
         self.mark_modified();
     }
@@ -356,6 +359,7 @@ mod tests {
         session.open("fixture-sid".to_owned());
         session.insert("csrf", json!("fixture-csrf"));
         session.insert("web_claim", json!({"code": "fixture"}));
+        session.insert("console_return", json!(true));
         assert!(session.csrf_valid("fixture-csrf"));
         session.begin_challenge("fixture-challenge".to_owned());
 
@@ -363,6 +367,7 @@ mod tests {
         assert_eq!(session.sid(), None);
         assert!(!session.csrf_valid("fixture-csrf"));
         assert_eq!(session.get("web_claim"), Some(&json!({"code": "fixture"})));
+        assert_eq!(session.get("console_return"), Some(&json!(true)));
         let mut headers = HeaderMap::new();
         assert!(session.apply_at(KEY, 0, TTL, &mut headers).is_ok());
         let (_, attributes) = headers[SET_COOKIE]

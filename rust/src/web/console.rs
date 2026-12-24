@@ -9,11 +9,11 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Router, routing::get};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::access::{View, blocking};
 use super::account;
-use super::dashboard::{Displays, Notice};
+use super::dashboard::{Arrival, Displays, Notice};
 use super::session::secure_response;
 use super::{App, WebError};
 
@@ -55,8 +55,9 @@ async fn page(
     app: Arc<App>,
     headers: HeaderMap,
 ) -> Result<Response, WebError> {
-    let view = View::new(&app, &headers)?;
+    let mut view = View::new(&app, &headers)?;
     if view.principal(&app).await?.is_none() {
+        view.session.insert("console_return", json!(true));
         return view.redirect(&app, StatusCode::FOUND, "/login");
     }
     let mut response = (
@@ -141,11 +142,14 @@ async fn state(
         });
         rows.collect()
     });
-    // Left for the next page, as on the dashboard. A background read leaves it there.
-    let message = if query.background {
-        None
+    // Left for the next page, as on the dashboard. A background read leaves them there.
+    let (message, scanned) = if query.background {
+        (None, Value::Null)
     } else {
-        Notice::take(&mut view.session).map(|notice| notice.text)
+        (
+            Notice::take(&mut view.session).map(|notice| notice.text),
+            Arrival::take(&mut view.session).describe(displays.lan),
+        )
     };
     let (cards, quota) = displays.describe(&app, view.locale());
     let body = json!({
@@ -168,6 +172,7 @@ async fn state(
             "local_pairing": displays.lan,
         },
         "message": message,
+        "scanned": scanned,
         "displays": cards,
         "quota": quota,
         "discovered": discovered,
@@ -636,6 +641,7 @@ mod tests {
                 },
                 "features": { "reader": false, "relay": false, "local_pairing": true },
                 "message": null,
+                "scanned": null,
                 "displays": [],
                 "quota": { "caption": null, "notices": [] },
                 "discovered": null,
@@ -1239,6 +1245,85 @@ mod tests {
             bench.cookie = cookie.to_owned();
         }
         reply
+    }
+
+    /// Follows the answers as a browser does: the last cookie given goes with the next request.
+    async fn browse(bench: &mut Bench, path: &str, form: Option<&str>) -> Reply {
+        let reply = bench.send(ADMIN, path, form, &[bench.session()]).await;
+        if let Some(cookie) = reply.header(header::SET_COOKIE).split(';').next()
+            && !cookie.is_empty()
+        {
+            bench.cookie = cookie.to_owned();
+        }
+        reply
+    }
+
+    #[tokio::test]
+    async fn a_qr_code_opens_the_console_with_what_it_carries() {
+        let fingerprint = "ab".repeat(32);
+        let local = format!(
+            "/?pair=482915&agent_url=https%3A%2F%2F192.0.2.11%3A8781\
+             &agent_fingerprint={fingerprint}&display_id=HDMI-1"
+        );
+        for (link, scanned) in [
+            (
+                "/?claim=abcd-2345",
+                json!({ "kind": "remote", "code": "ABCD2345" }),
+            ),
+            (
+                local.as_str(),
+                json!({
+                    "kind": "lan",
+                    "agent_url": "https://192.0.2.11:8781",
+                    "agent_fingerprint": fingerprint,
+                    "display_id": "HDMI-1",
+                    "code": "482915",
+                }),
+            ),
+        ] {
+            let mut bench = Bench::new(true);
+            let kept = browse(&mut bench, link, None).await;
+            assert_eq!((kept.status, kept.header(header::LOCATION)), (303, "/"));
+            let sent = browse(&mut bench, "/", None).await;
+            assert_eq!((sent.status, sent.header(header::LOCATION)), (302, "/app/"));
+
+            let unattended = browse(&mut bench, "/app/api/state?background=true", None).await;
+            assert_eq!(unattended.json()["scanned"], Value::Null);
+            let opened = browse(&mut bench, "/app/api/state", None).await;
+            assert_eq!(opened.json()["scanned"], scanned, "{link}");
+            let again = browse(&mut bench, "/app/api/state", None).await;
+            assert_eq!(again.json()["scanned"], Value::Null);
+            assert_eq!(browse(&mut bench, "/", None).await.status, 200);
+        }
+
+        let mut disabled = Bench::new(false);
+        browse(&mut disabled, "/?claim=ABCD2345", None).await;
+        let dashboard = browse(&mut disabled, "/", None).await;
+        assert_eq!(dashboard.status, 200);
+        assert!(dashboard.body.contains("value=\"ABCD2345\""));
+    }
+
+    #[tokio::test]
+    async fn signing_in_leads_back_to_whoever_asked_for_the_console() {
+        for (asked, then) in [("/app/", None), ("/?claim=ABCD2345", Some("/"))] {
+            let mut bench = Bench::new(true);
+            bench.cookie = "__Host-session=".to_owned();
+            let mut reply = browse(&mut bench, asked, None).await;
+            if let Some(path) = then {
+                reply = browse(&mut bench, path, None).await;
+            }
+            assert_eq!(reply.header(header::LOCATION), "/login", "{asked}");
+
+            let page = browse(&mut bench, "/login", None).await;
+            let (_, rest) = page.body.split_once("name=\"csrf\" value=\"").unwrap();
+            let (csrf, _) = rest.split_once('"').unwrap();
+            let form = format!("csrf={csrf}&password=fixture-shared-password");
+            let signed = browse(&mut bench, "/login", Some(&form)).await;
+            assert_eq!((signed.status, signed.header(header::LOCATION)), (302, "/"));
+            let sent = browse(&mut bench, "/", None).await;
+            assert_eq!(sent.header(header::LOCATION), "/app/", "{asked}");
+            assert_eq!(browse(&mut bench, "/", None).await.status, 200);
+        }
     }
 
     /// The cookie and the state, where no secret may remain.
