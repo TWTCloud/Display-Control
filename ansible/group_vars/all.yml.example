@@ -1,0 +1,10 @@
+---
+# Valeurs de site communes à tous les hôtes, à copier dans group_vars/all.yml
+# (ignoré par Git) ou à garder dans un dépôt d'exploitation privé. Adresses de
+# documentation (RFC 5737) : à remplacer par celles de votre réseau.
+display_control_user: display
+display_control_public_host: 192.0.2.10
+display_control_controller_ip: 192.0.2.10
+display_control_admin_cidr: 192.0.2.0/24
+display_control_discovery_cidr: 192.0.2.0/24
+display_control_mqtt_hosts: 'screen-1=192.0.2.11,screen-2=192.0.2.12,controller=192.0.2.10'
