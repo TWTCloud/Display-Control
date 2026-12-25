@@ -519,6 +519,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_wrong_method_or_a_failure_has_a_page_to_come_back_from() {
+        for enabled in [false, true] {
+            let bench = Bench::new(enabled);
+            let wrong_method = bench.get("/pair", &[]).await;
+            bench
+                .database()
+                .execute_batch("DROP TABLE displays;")
+                .unwrap();
+            let failure = bench.get("/", &[bench.session()]).await;
+            for (reply, status, heading) in [
+                (&wrong_method, 405, "Page introuvable"),
+                (&failure, 500, "Une erreur est survenue"),
+            ] {
+                assert_eq!(reply.status, status);
+                assert!(reply.body.contains(heading), "{status}");
+                assert!(reply.body.contains("Retour au contrôleur"), "{status}");
+                assert!(reply.body.contains("<html lang=\"fr\""), "{status}");
+                assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
+                assert!(reply.headers.contains_key(header::CONTENT_SECURITY_POLICY));
+            }
+            assert_eq!(wrong_method.header(header::ALLOW), "POST");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_method_or_a_failure_answers_the_console_in_json() {
+        let bench = Bench::new(true);
+        let headers = [bench.session(), JSON];
+        let wrong_method = bench.get("/pair", &headers).await;
+        assert_eq!(wrong_method.status, 405);
+        assert_eq!(wrong_method.json()["error"], "not_found");
+        bench
+            .database()
+            .execute_batch("DROP TABLE displays;")
+            .unwrap();
+        let failure = bench.get("/app/api/state", &headers).await;
+        assert_eq!(failure.status, 500);
+        assert_eq!(failure.json()["error"], "internal_error");
+    }
+
+    #[tokio::test]
+    async fn machines_and_the_reader_host_keep_their_bare_errors() {
+        let bench = Bench::with(true, with_reader);
+        let health = bench.post("/v1/health", "", &[]).await;
+        assert_eq!((health.status, health.body.as_str()), (405, ""));
+        for path in ["/pairing/success/unknown", "/v2/reader/session"] {
+            let reader = bench.send("reader.example.com", path, Some(""), &[]).await;
+            assert_eq!((reader.status, reader.body.as_str()), (405, ""), "{path}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_page_and_its_state_require_a_session() {
         let bench = Bench::new(true);
         let unknown = (header::COOKIE, "__Host-session=unknown");

@@ -9,7 +9,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router, routing::get};
+use axum::{Extension, Json, Router, routing::get};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ipnet::IpNet;
 use serde_json::json;
@@ -179,11 +179,19 @@ async fn secure_controller_response(
     } else {
         request.headers().get(header::COOKIE).cloned()
     };
+    let path = request.uri().path();
+    let machine = path.starts_with("/v1/") || path.starts_with("/v2/");
+    let visitor = (!restricted && !reader_host && !machine).then(|| request.headers().clone());
     let mut response = if restricted {
         StatusCode::NOT_FOUND.into_response()
     } else {
         next.run(request).await
     };
+    if let Some(headers) = visitor
+        && let Some(page) = readable_error(&app, &headers, &response)
+    {
+        response = page;
+    }
     if reader_api {
         response.headers_mut().insert(
             header::CACHE_CONTROL,
@@ -202,6 +210,21 @@ async fn secure_controller_response(
         }
     }
     Ok(response)
+}
+
+/// A wrong method or a failure has no page of its own: a visitor would get a blank or bare answer.
+fn readable_error(app: &App, headers: &HeaderMap, response: &Response) -> Option<Response> {
+    let status = response.status();
+    if status != StatusCode::METHOD_NOT_ALLOWED && response.extensions().get::<Bare>().is_none() {
+        return None;
+    }
+    let mut page = access::View::new(app, headers)
+        .and_then(|view| view.error(app, status, None))
+        .ok()?;
+    if let Some(allow) = response.headers().get(header::ALLOW) {
+        page.headers_mut().insert(header::ALLOW, allow.clone());
+    }
+    Some(page)
 }
 
 fn metrics(app: Arc<App>) -> Router {
@@ -235,6 +258,10 @@ fn token<const N: usize>() -> Result<String, WebError> {
 
 struct WebError(StatusCode);
 
+/// Marks the answer of a `WebError`, which only knows its status.
+#[derive(Clone)]
+struct Bare;
+
 impl WebError {
     fn internal(_: impl std::fmt::Display) -> Self {
         Self(StatusCode::INTERNAL_SERVER_ERROR)
@@ -248,6 +275,6 @@ impl IntoResponse for WebError {
             StatusCode::FORBIDDEN => "La demande est refusée.",
             _ => "L’opération n’a pas pu aboutir. Veuillez réessayer.",
         };
-        (self.0, label).into_response()
+        (self.0, Extension(Bare), label).into_response()
     }
 }
