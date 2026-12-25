@@ -27,6 +27,7 @@ use crate::storage::sessions::SessionStore;
 
 mod access;
 mod account;
+mod api_tokens;
 mod console;
 mod dashboard;
 mod email;
@@ -134,6 +135,7 @@ fn routes(app: Arc<App>) -> Router {
         .map_or_else(Router::new, console::router)
         .merge(access::router())
         .merge(account::router())
+        .merge(api_tokens::router())
         .merge(email::router())
         .merge(identity::router())
         .merge(dashboard::router())
@@ -146,6 +148,10 @@ fn routes(app: Arc<App>) -> Router {
             "/v1/health",
             get(|| async { Json(json!({"ok": true, "api_version": 1})) }),
         )
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&app),
+            api_tokens::guard,
+        ))
         .layer(middleware::from_fn_with_state(
             Arc::clone(&app),
             secure_controller_response,

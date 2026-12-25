@@ -7,6 +7,7 @@ use rusqlite::{Connection, Error, OpenFlags};
 
 pub mod account_commands;
 pub mod accounts;
+pub mod api_tokens;
 pub mod audit;
 mod backup;
 pub mod displays;
