@@ -50,8 +50,8 @@ en attendant, la console renvoie vers la page actuelle.
 | Alerte « Réseaux élargis » sur chaque ressource, sans ouvrir son détail | `/` | Console | 6 | Codé, à essayer |
 | Titre d’onglet propre à chaque page | toutes | Console | 6 | Codé, à essayer |
 | Adresse de page mal écrite refusée avant l’envoi, comme le champ `url` actuel | `/displays/{id}/url` | Console | 6 | Codé, à essayer |
-| Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Codé, à essayer |
 | Remettre à zéro la page : l’écran revient à celle affichée juste après son ajout, sans page choisie | `/displays/{id}/reset` (nouvelle) | Console, sur la fiche ; pas de bouton sur la page actuelle | 6 | Codé, à essayer |
+| Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Codé, à essayer |
 | Horloge de l’en-tête, au fuseau du contrôleur | `/` | Non portée : absente de la maquette | | Non |
 | Étiquette « BETA » de l’en-tête | toutes | Non portée : la console affiche la version en pied de page | | Non |
 
@@ -107,6 +107,6 @@ création et jamais journalisé, annulation confirmée, copie possible en HTTP s
 
 ## Hors périmètre
 
-Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, sessions
-ouvertes) n’est pas développé. Faire de la console la page d’accueil par défaut reste une
-décision à prendre.
+Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, remise à
+zéro d’une page, sessions ouvertes) n’est développé que si une ligne des tableaux ci-dessus le dit. Faire de la
+console la page d’accueil par défaut reste une décision à prendre.
