@@ -52,8 +52,6 @@ en attendant, la console renvoie vers la page actuelle.
 | Adresse de page mal écrite refusée avant l’envoi, comme le champ `url` actuel | `/displays/{id}/url` | Console | 6 | Codé, à essayer |
 | Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Codé, à essayer |
 | Jetons d’API personnels : créer, lister, révoquer (nouveau, sans page serveur) | `/account/api-tokens`, `/account/api-tokens/revoke` | Console | 7 | Codé, à essayer |
-| Sessions ouvertes du compte : appareil, dernière activité, en fermer une ou toutes les autres | `/app/api/sessions…` | Console seule : la page actuelle ne les montre pas | 6 | Codé, à essayer |
-| Bouton des messages lu « Fermer » au lieu de « Close » | toutes | Console | 6 | Codé, à essayer |
 | Horloge de l’en-tête, au fuseau du contrôleur | `/` | Non portée : absente de la maquette | | Non |
 | Étiquette « BETA » de l’en-tête | toutes | Non portée : la console affiche la version en pied de page | | Non |
 
@@ -69,20 +67,6 @@ sans serveur. Trois familles, tests à l’appui :
 | Affichées par un écran | Installation, appairage, connexion au contrôleur, reconnexion, écran prêt | Aucun | Sombre |
 
 L’étiquette « BETA » de l’en-tête suit la même règle : la version n’y figure que si la session est ouverte.
-
-## Sessions ouvertes
-
-Le contrôleur ne garde que l’empreinte du jeton de session. La liste donne à chaque session une référence dérivée de
-cette empreinte : elle sert à la désigner, jamais à l’ouvrir.
-
-- **Appareil** : navigateur et système, retenus à la première page ouverte avec la session (migration 12, table
-  `auth_session_devices`). Rien d’autre n’est gardé : ni en-tête complet, ni adresse IP. Une session ouverte avant la
-  mise à jour reçoit son nom à sa prochaine visite ; d’ici là, elle s’affiche « Appareil inconnu ».
-- **Dernière activité** : déduite de l’échéance, à la minute près. Les relectures automatiques ne comptent pas. Changer
-  la durée des sessions décale ce qui est affiché jusqu’à la prochaine visite de chacune.
-- **Fermer** : même jeton CSRF, même preuve (mot de passe et code, ou identité confirmée) et même limite d’essais que
-  les autres changements du compte. La session en cours se ferme par la déconnexion.
-- Sans la console ou avec un mot de passe partagé, ces routes répondent 404.
 
 ## Priorité 1 de l’audit de décembre 2026
 
@@ -123,6 +107,6 @@ création et jamais journalisé, annulation confirmée, copie possible en HTTP s
 
 ## Hors périmètre
 
-Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, remise à
-zéro d’une page, sessions ouvertes) n’est développé que si une ligne des tableaux ci-dessus le dit. Faire de la
-console la page d’accueil par défaut reste une décision à prendre.
+Ce que la maquette liste comme absent du code (invitations, rôles, noms d’écrans détectés, remise à
+zéro d’une page, sessions ouvertes) n’est pas développé. Faire de la console la page d’accueil par défaut reste une
+décision à prendre.

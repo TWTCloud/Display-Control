@@ -27,7 +27,6 @@ use crate::storage::sessions::SessionStore;
 
 mod access;
 mod account;
-mod account_sessions;
 mod api_tokens;
 mod console;
 mod dashboard;

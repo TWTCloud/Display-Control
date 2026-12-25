@@ -41,7 +41,7 @@ interface Service {
   label: string;
 }
 
-/** `children` : les blocs du compte qui ont leur propre fichier, placés sous la connexion. */
+/** `children` : les réglages du compte qui ont leur propre fichier. */
 export function PageCompte({ etat, compte, children }: { etat: Etat; compte: Compte; children?: ReactNode }) {
   const [fenetre, setFenetre] = useState<Fenetre | null>(null);
   const [demarrage, setDemarrage] = useState(false);

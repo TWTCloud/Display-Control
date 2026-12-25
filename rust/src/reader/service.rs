@@ -275,7 +275,7 @@ fn identifier() -> Result<String, ReaderError> {
         .to_string())
 }
 
-pub(crate) fn browser_family(user_agent: &str) -> &'static str {
+fn browser_family(user_agent: &str) -> &'static str {
     let agent = user_agent
         .chars()
         .take(2048)

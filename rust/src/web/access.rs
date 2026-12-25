@@ -17,10 +17,9 @@ use crate::APPLICATION_VERSION;
 use crate::auth::challenge::{ChallengeAuth, ChallengeOutcome};
 use crate::auth::local::{LocalAuth, LoginMode, LoginOutcome};
 use crate::auth::ui::{self, Locale, LoginFields, ProviderButton};
-use crate::storage::account_sessions::Device;
 
 use super::session::{Principal, Session, principal_for_sid, secure_response};
-use super::{App, WebError, account_sessions, api_tokens, epoch_seconds, setup, token};
+use super::{App, WebError, api_tokens, epoch_seconds, setup, token};
 
 pub(super) fn router() -> Router<Arc<App>> {
     Router::new()
@@ -37,7 +36,6 @@ pub(super) struct View {
     nonce: String,
     public_origin: bool,
     json: bool,
-    device: Device,
     version: OnceLock<&'static str>,
 }
 
@@ -55,7 +53,6 @@ impl View {
             nonce: token::<16>()?,
             public_origin: public_origin_matches(&app.public_url, headers),
             json: app.console.is_some() && json,
-            device: account_sessions::device(headers),
             version: OnceLock::new(),
         })
     }
@@ -83,24 +80,9 @@ impl View {
         let api_token = self.session.api_token.clone();
         let sid = self.session.sid().map(str::to_owned);
         let background = self.session.background;
-        let device = self.device;
-        let principal = blocking(move || {
-            if let Some(token) = api_token {
-                return api_tokens::principal(&app, &token);
-            }
-            let principal = principal_for_sid(&app, sid.as_deref(), background)?;
-            // Only the console shows it, and only to a named account.
-            if principal.is_some()
-                && !background
-                && app.console.is_some()
-                && app.shared_password.is_none()
-                && let Some(sid) = &sid
-            {
-                app.sessions
-                    .remember_device(sid, device)
-                    .map_err(WebError::internal)?;
-            }
-            Ok(principal)
+        let principal = blocking(move || match api_token {
+            Some(token) => api_tokens::principal(&app, &token),
+            None => principal_for_sid(&app, sid.as_deref(), background),
         })
         .await?;
         if principal.is_some() {
