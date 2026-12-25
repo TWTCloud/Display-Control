@@ -17,6 +17,8 @@ use mdns_sd::{
 };
 use thiserror::Error;
 
+use crate::relay::dashboard_ui::clean_display_text;
+
 pub(crate) const SERVICE_TYPE: &str = "_display-control._tcp.local.";
 const DAEMON_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -273,13 +275,16 @@ fn read_service(service: &ResolvedService, network: IpNet, port: u16) -> Option<
     }
     let display_id = property(service, "display_id")?;
     let fingerprint = property(service, "fingerprint")?;
-    let host_name = property(service, "host_name")?;
+    // Anyone on the LAN can announce a name: it is only shown, never used to identify a display.
+    let host_name = clean_display_text(property(service, "host_name")?);
+    let host_name = host_name.trim();
     let paired = match property(service, "paired")? {
         "true" => true,
         "false" => false,
         _ => return None,
     };
     if !(1..=100).contains(&display_id.chars().count())
+        || clean_display_text(display_id) != display_id
         || !(1..=100).contains(&host_name.chars().count())
         || fingerprint.len() != 64
         || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
