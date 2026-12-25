@@ -168,6 +168,16 @@ async function rebindInstance(forceNew = false) {
   }
 }
 
+// CSS alone cannot tell a zoomed window from a narrow one: only the outer width ignores zoom.
+// Rounding hides window borders and scrollbars, so that 100% stays exactly 1.
+function followBrowserZoom() {
+  const root = document.documentElement;
+  if (!window.outerWidth || !root.clientWidth) return;
+  root.style.setProperty("--zoom", String(Math.round(window.outerWidth / root.clientWidth * 20) / 20));
+}
+
+followBrowserZoom();
+window.addEventListener("resize", followBrowserZoom);
 player.bindControls();
 document.getElementById("pairing-retry").addEventListener("click", () => pairing.retry());
 for (const button of document.querySelectorAll(".restart-pairing")) {
