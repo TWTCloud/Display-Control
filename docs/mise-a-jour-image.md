@@ -25,6 +25,9 @@ copie le binaire dans l’image d’exécution Debian 13. Le digest de
    l’application acceptent sa version : le nommer dans la ligne `apt-get install`.
 5. Si la chaîne Rust change, actualiser aussi le digest de l’image de construction
    et les versions utilisées par la recette Debian et `rust/rust-toolchain.toml`.
+   Ce dernier nomme la version exacte contenue dans l’image (`RUST_VERSION`, par
+   exemple `1.99.1`) : au moindre écart, rustup en télécharge une autre et compile
+   avec elle. Dependabot ne met à jour que le `Dockerfile`.
 6. Si Node change, actualiser ensemble le digest de l’étape `console` du
    `Dockerfile`, celui de la recette Debian (`packaging/public-debian/qualify.sh`),
    `.node-version` et la version du workflow `Public source qualification`.

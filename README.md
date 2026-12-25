@@ -54,7 +54,7 @@ La nouvelle interface web est dans `console` (React). Cargo l’embarque quand
 `console/dist` existe, et se passe de Node sinon. Elle n’est servie sous `/app/`
 qu’avec `DISPLAY_CONTROL_CONSOLE_APP=1`.
 
-La CI publique utilise des runners GitHub hébergés `ubuntu-24.04`, Rust 1.95 et Node 26.
+La CI publique utilise des runners GitHub hébergés `ubuntu-24.04`, Rust 1.99 et Node 26.
 Elle exécute ces vérifications sur le commit qualifié.
 
 ```bash
