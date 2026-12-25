@@ -49,6 +49,8 @@ en attendant, la console renvoie vers la page actuelle.
 | Retour à la console après une connexion demandée depuis elle | `/app/`, `/login` | Console | 6 | Codé, à essayer |
 | Alerte « Réseaux élargis » sur chaque ressource, sans ouvrir son détail | `/` | Console | 6 | Codé, à essayer |
 | Titre d’onglet propre à chaque page | toutes | Console | 6 | Codé, à essayer |
+| Adresse de page mal écrite refusée avant l’envoi, comme le champ `url` actuel | `/displays/{id}/url` | Console | 6 | Codé, à essayer |
+| Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Codé, à essayer |
 | Horloge de l’en-tête, au fuseau du contrôleur | `/` | Non portée : absente de la maquette | | Non |
 | Étiquette « BETA » de l’en-tête | toutes | Non portée : la console affiche la version en pied de page | | Non |
 
@@ -64,6 +66,20 @@ sans serveur. Trois familles, tests à l’appui :
 | Affichées par un écran | Installation, appairage, connexion au contrôleur, reconnexion, écran prêt | Aucun | Sombre |
 
 L’étiquette « BETA » de l’en-tête suit la même règle : la version n’y figure que si la session est ouverte.
+
+## Priorité 1 de l’audit de décembre 2026
+
+État dans la console des points C01 à C06 de `docs/audit-ui-2026-12.md`. Relu dans le code et couvert par les tests
+cités ; rien n’a été essayé sur un vrai téléphone.
+
+| Point | Dans la console |
+|---|---|
+| C01 Adresse d’écran mal écrite | Refusée par le contrôleur avec un message ; la saisie reste dans le formulaire |
+| C02 Activation du compte par e-mail | Page du serveur : le formulaire garde le lien et explique le refus |
+| C03 État des écrans | Un état par écran, donné par le contrôleur ; vert seulement pour un écran joint |
+| C04 Erreurs sans mise en page | Page d’erreur avec retour, ou message JSON, aussi pour 405 et 500 (`rust/src/web/mod.rs`) |
+| C05 Téléphone | Sous 700 px : champs à 16 px, textes à 12 px au moins, cibles de 44 px (`console/src/theme.css`) |
+| C06 Contrastes | Textes à 4,5:1 et contours à 3:1 au moins, dans les deux thèmes |
 
 ## Hors périmètre
 
