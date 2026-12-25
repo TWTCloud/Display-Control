@@ -491,7 +491,7 @@ mod tests {
         let directory = tempdir().unwrap();
         let path = directory.path().join("controller.sqlite3");
         let mut db = open(&path);
-        apply_steps(&mut db, 0, &STEPS[..STEPS.len() - 1], NOW).unwrap();
+        apply_steps(&mut db, 0, &STEPS[..9], NOW).unwrap();
         db.execute_batch(
             "INSERT INTO displays
                 (id,agent_url,agent_fingerprint,display_id,label,ticket,state,revision,workspace_id)
