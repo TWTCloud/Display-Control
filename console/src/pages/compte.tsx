@@ -41,7 +41,8 @@ interface Service {
   label: string;
 }
 
-export function PageCompte({ etat, compte }: { etat: Etat; compte: Compte }) {
+/** `children` : les blocs qui ont leur propre fichier, placés sous la connexion. */
+export function PageCompte({ etat, compte, children }: { etat: Etat; compte: Compte; children?: ReactNode }) {
   const [fenetre, setFenetre] = useState<Fenetre | null>(null);
   const [demarrage, setDemarrage] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
@@ -125,6 +126,8 @@ export function PageCompte({ etat, compte }: { etat: Etat; compte: Compte }) {
           )}
         </Bloc>
 
+        {children}
+
         <Bloc titre={t("Autres personnes", "Other people")}>
           <div className="px-4 py-4">
             <p className="m-0 max-w-[640px] text-base text-pretty text-kumo-default">{t("Les comptes sont indépendants : chacun ajoute et voit seulement ses propres écrans.", "Accounts are independent: each one adds and sees only its own displays.")}</p>
@@ -163,7 +166,7 @@ export function PageCompte({ etat, compte }: { etat: Etat; compte: Compte }) {
   );
 }
 
-function Bloc({ titre, children }: { titre: string; children: ReactNode }) {
+export function Bloc({ titre, children }: { titre: string; children: ReactNode }) {
   return (
     <LayerCard>
       <LayerCard.Secondary className="flex min-h-[48px] items-center py-3"><h2 className="m-0 text-sm font-medium text-kumo-subtle">{titre}</h2></LayerCard.Secondary>
@@ -237,7 +240,7 @@ interface Champ {
 }
 
 /** Ce que le contrôleur demande avant un changement sensible. */
-const preuve = ({ require_local_proof, recovery }: Compte): Champ[] =>
+export const preuve = ({ require_local_proof, recovery }: Compte): Champ[] =>
   require_local_proof
     ? [
         { nom: "password", libelle: t("Mot de passe actuel", "Current password"), saisie: "current-password" },
@@ -257,7 +260,7 @@ interface PropsFormulaire<T> extends PropsFenetre {
   accepte?: (reponse: T) => void;
 }
 
-function Formulaire<T = Reponse>({ etat, ouvert, fermer, oublier, chemin, champs, titre, texte, action, danger, children, accepte }: PropsFormulaire<T>) {
+export function Formulaire<T = Reponse>({ etat, ouvert, fermer, oublier, chemin, champs, titre, texte, action, danger, children, accepte }: PropsFormulaire<T>) {
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const [vides, setVides] = useState<string[]>([]);
@@ -312,7 +315,7 @@ function Formulaire<T = Reponse>({ etat, ouvert, fermer, oublier, chemin, champs
 }
 
 /** Referme la fenêtre après un changement, et le dit. */
-const conclure = (fermer: () => void) => ({ message }: Reponse) => {
+export const conclure = (fermer: () => void) => ({ message }: Reponse) => {
   annoncer(message);
   fermer();
   void relire();

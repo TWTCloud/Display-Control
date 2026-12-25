@@ -27,6 +27,7 @@ use crate::storage::sessions::SessionStore;
 
 mod access;
 mod account;
+mod account_sessions;
 mod console;
 mod dashboard;
 mod email;

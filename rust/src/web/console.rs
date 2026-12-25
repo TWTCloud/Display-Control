@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::access::{View, blocking};
 use super::account;
+use super::account_sessions;
 use super::dashboard::{Arrival, Displays, Notice};
 use super::session::secure_response;
 use super::{App, WebError};
@@ -48,6 +49,7 @@ pub(super) fn router(console: &'static Console) -> Router<Arc<App>> {
             get(move |State(app), headers, Path(name)| asset(console, app, headers, name)),
         )
         .route("/app/api/state", get(state))
+        .merge(account_sessions::router())
 }
 
 async fn page(
@@ -183,6 +185,8 @@ async fn state(
 
 #[cfg(test)]
 mod tests {
+    mod account_sessions;
+
     use std::net::SocketAddr;
 
     use axum::body::{Body, to_bytes};

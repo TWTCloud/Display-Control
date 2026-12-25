@@ -6,6 +6,7 @@ use std::time::Duration;
 use rusqlite::{Connection, Error, OpenFlags};
 
 pub mod account_commands;
+pub mod account_sessions;
 pub mod accounts;
 pub mod audit;
 mod backup;
