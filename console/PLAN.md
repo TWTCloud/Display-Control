@@ -107,6 +107,6 @@ création et jamais journalisé, annulation confirmée, copie possible en HTTP s
 
 ## Hors périmètre
 
-Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, remise à
-zéro d’une page, sessions ouvertes) n’est pas développé. Faire de la console la page d’accueil par défaut reste une
-décision à prendre.
+Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, remise à
+zéro d’une page, sessions ouvertes) n’est développé que si une ligne des tableaux ci-dessus le dit. Faire de la
+console la page d’accueil par défaut reste une décision à prendre.
