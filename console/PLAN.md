@@ -82,6 +82,29 @@ cités ; rien n’a été essayé sur un vrai téléphone.
 | C05 Téléphone | Sous 700 px : champs à 16 px, textes à 12 px au moins, cibles de 44 px (`console/src/theme.css`) |
 | C06 Contrastes | Textes à 4,5:1 et contours à 3:1 au moins, dans les deux thèmes |
 
+## Invitations
+
+Demandées pour la console le 25 décembre 2026, non développées : le contrôleur n’en a aucune. Les pages actuelles n’en
+proposent pas non plus, il n’y a donc rien à porter.
+
+| Besoin | Dans le contrôleur aujourd’hui |
+|---|---|
+| Lister, créer, annuler une invitation | Aucune route, aucune table ; `email_tokens` n’accepte que `signup` et `recovery` |
+| Copier un lien | Aucun lien à montrer. Celui de `/join` confirme une inscription demandée par la personne elle-même : envoyé par e-mail, valable 24 heures, une seule fois |
+| Rejoindre l’espace d’un autre compte | Impossible : l’index unique `users_workspace` limite chaque espace à un compte |
+| Droit d’inviter | Aucun rôle. Le compte défini par `DISPLAY_ADMIN_EMAIL` ne peut rien sur les autres comptes |
+| Obtenir un compte sans invitation | Inscription par e-mail si elle est ouverte, fournisseur externe pour les domaines autorisés, ou `create-account` sur la machine |
+
+À décider avant de coder, car le serveur en dépend :
+
+- **Inviter à créer un compte séparé** : la personne reçoit son propre espace, vide. Le modèle actuel suffit, mais il
+  faut dire qui a le droit d’inviter.
+- **Inviter dans son espace** : il faut plusieurs comptes par espace et des rôles. `docs/specs/lot-5-comptes.md` (§1.4)
+  l’écarte ; à faire après le lot des rôles.
+
+Dans les deux cas : droits contrôlés par le serveur, seule l’empreinte du lien gardée, lien montré une fois à sa
+création et jamais journalisé, annulation confirmée, copie possible en HTTP sur le réseau local.
+
 ## Hors périmètre
 
 Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, sessions
