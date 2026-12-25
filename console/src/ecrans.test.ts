@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
-import { aVerifier, completer, correspond, tonDe, trier, type Ecran } from "./ecrans.ts";
+import { aVerifier, completer, correspond, estAdresse, tonDe, trier, type Ecran } from "./ecrans.ts";
 
 const ecran = (label: string, code: Ecran["status"]["code"]): Ecran => ({
   id: label,
@@ -57,4 +57,9 @@ test("une adresse sans protocole est complétée, le reste est laissé au contr�
   expect(completer("http://menu.example.com")).toBe("http://menu.example.com");
   expect(completer("ftp://menu.example.com")).toBe("ftp://menu.example.com");
   expect(completer("  ")).toBe("");
+});
+
+test("une saisie qui n’est pas une adresse est refusée avant l’envoi", () => {
+  for (const saisie of ["menu.example.com/a b", "écran.example", "192.0.2.10:8080", "http://localhost"]) expect(estAdresse(completer(saisie)), saisie).toBe(true);
+  for (const saisie of ["mon écran", "192.0.2.10:99999", "https://"]) expect(estAdresse(completer(saisie)), saisie).toBe(false);
 });

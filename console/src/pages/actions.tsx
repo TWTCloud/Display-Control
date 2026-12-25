@@ -4,7 +4,7 @@ import { Input, LayerDialog } from "@cloudflare/kumo";
 import { useState } from "react";
 import { commander } from "../api/etat.ts";
 import { Confirmation } from "../composants.tsx";
-import { completer, type Ecran } from "../ecrans.ts";
+import { completer, estAdresse, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
 import { aller } from "../route.ts";
 
@@ -66,6 +66,7 @@ export function useChoixPage(ecran: Ecran) {
   const envoyer = async (accepte: () => void) => {
     const complete = completer(adresse);
     if (!complete) return setRefus(t("Indiquez l’adresse de la page à afficher.", "Enter the address of the page to show."));
+    if (!estAdresse(complete)) return setRefus(t("Cette adresse n’est pas valide. Exemple : https://menu.example.com.", "This address is not valid. Example: https://menu.example.com."));
     setEnCours(true);
     setRefus(null);
     const raison = await commander(ecran, "url", complete);

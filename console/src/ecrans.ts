@@ -61,11 +61,14 @@ export const correspond = (texte: string, recherche: string): boolean => {
 
 export const motsDe = (e: Ecran): string => `${e.label} ${e.url} ${e.kind} ${e.status.label} ${e.agent_url}`;
 
-/** « menu.example.com » devient « https://menu.example.com ». Le reste est vérifié par le contrôleur. */
+/** « menu.example.com » devient « https://menu.example.com ». Le reste est laissé tel quel. */
 export const completer = (saisie: string): string => {
   const adresse = saisie.trim();
   return !adresse || /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(adresse) ? adresse : `https://${adresse}`;
 };
+
+/** « mon écran », une fois complété, passerait pour une adresse : le contrôleur ne vérifie que le protocole. */
+export const estAdresse = (adresse: string): boolean => URL.canParse(adresse);
 
 /** L’adresse vient parfois de l’agent, qui peut annoncer n’importe quel protocole : seule une page web s’ouvre d’un clic. */
 export const estPageWeb = (adresse: string): boolean => /^https?:\/\//i.test(adresse);
