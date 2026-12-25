@@ -990,6 +990,10 @@ fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> Strin
             format!("Page envoyée à « {label} »."),
             format!("Page sent to “{label}”."),
         ),
+        "reset" => view.text(
+            format!("Retour à la page de départ demandé pour « {label} »."),
+            format!("Return to the start page requested for “{label}”."),
+        ),
         "refresh" => view.text(
             format!("Rafraîchissement demandé pour « {label} »."),
             format!("Refresh requested for “{label}”."),
