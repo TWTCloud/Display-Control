@@ -303,13 +303,14 @@ function LocalAdresse({ etat, parQr = false }: { etat: Etat; parQr?: boolean }) 
   });
   const [adresse, setAdresse] = useState(scan?.agent_url ?? "");
   const [code, setCode] = useState(scan?.code ?? "");
+  const [nom, setNom] = useState("");
   const [essaye, setEssaye] = useState(false);
   const { enCours, refus, envoyer } = useEnvoi();
   const ajouter = () => {
     setEssaye(true);
     if (!adresse.trim() || incomplet(code, "chiffres")) return;
     void envoyer(async () => {
-      const champs: Record<string, string> = { agent_url: adresse, code };
+      const champs: Record<string, string> = { agent_url: adresse, code, label: nom.trim() };
       // Comme sur la page actuelle : le certificat annoncé par le QR code reste exigé.
       if (scan) Object.assign(champs, { agent_fingerprint: scan.agent_fingerprint, display_id: scan.display_id });
       const { id } = await appairer("/pair", champs);
@@ -343,6 +344,16 @@ function LocalAdresse({ etat, parQr = false }: { etat: Etat; parQr?: boolean }) 
           {...(essaye && !adresse.trim() ? { error: t("Recopiez l’adresse affichée sur l’écran.", "Copy the address shown on the display.") } : { description: t("Affichée en bas de l’écran.", "Shown at the bottom of the display.") })}
         />
         <SaisieCode format="chiffres" libelle={libelleCodeLocal()} valeur={code} surChange={setCode} aide={aideCodeLocal()} erreur={essaye ? incomplet(code, "chiffres") : undefined} />
+        <Input
+          label={t("Nom", "Name")}
+          required={false}
+          placeholder={t("Écran du hall", "Lobby display")}
+          maxLength={100}
+          autoComplete="off"
+          value={nom}
+          onChange={(e) => setNom(e.target.value)}
+          description={t("Pour le reconnaître dans votre liste. Sans nom, son adresse y figure.", "To recognise it in your list. Without a name, its address is shown there.")}
+        />
       </Formulaire>
     </Cadrage>
   );
