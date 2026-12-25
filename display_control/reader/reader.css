@@ -75,10 +75,17 @@ h1 { font-size: clamp(40px, 5.2vw, 96px); line-height: 1.12; letter-spacing: -.0
 .reader-frame.next { visibility: hidden; pointer-events: none; }
 body[data-screen="ready"] .frame-stage, body[data-screen="reconnecting"] .frame-stage, body[data-screen="offline"] .frame-stage { display: block; }
 body[data-screen="ready"] .reader-header, body[data-screen="ready"] .reader-footer, body[data-screen="reconnecting"] .reader-header, body[data-screen="reconnecting"] .reader-footer, body[data-screen="offline"] .reader-header, body[data-screen="offline"] .reader-footer { display: none; }
-.player-controls { position: fixed; z-index: 3; right: 24px; bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: min(calc(100% - 48px), 520px); opacity: .24; transition: opacity .2s ease; }
+.player-controls { position: fixed; z-index: 3; right: 24px; bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: min(calc(100% - 48px), 520px); opacity: .85; transition: opacity .2s ease; }
 .player-controls:hover, .player-controls:focus-within { opacity: 1; }
+/* Le délai laisse un geste en cours sur le contenu annuler le masquage avant qu'il se voie. */
+.player-controls.idle { opacity: 0; transition: opacity .4s ease .6s; }
+/* Les gestes faits sur l'iframe n'arrivent pas au lecteur : ce voile capte le premier. */
+.player-controls.idle::before { content: ""; position: fixed; inset: 0; }
+.player-controls.idle.content-active::before { position: absolute; }
 .button-overlay { min-height: 44px; background: #101924e6; border-color: #60728a; font-size: 14px; }
-.action-message { width: 100%; color: #fff; font-size: 13px; text-align: right; text-shadow: 0 1px 6px #000; }
+.button-overlay:focus-visible { box-shadow: 0 0 0 7px #101924; }
+.action-message { width: 100%; color: #fff; font-size: 13px; text-align: right; }
+.action-message:not(:empty) { padding: 8px 12px; border-radius: 12px; background: #101924e6; }
 .connection-banner { position: fixed; z-index: 3; left: 24px; right: 24px; bottom: 24px; width: fit-content; max-width: calc(100% - 48px); display: flex; align-items: flex-start; gap: 14px; padding: 16px 20px; border: 1px solid #536781; border-radius: 16px; background: #101924f2; box-shadow: 0 14px 40px #0006; font-size: 16px; line-height: 1.4; }
 .connection-banner strong { font-size: 1em; font-weight: 600; }
 .connection-banner p { color: #c0cbdc; font-size: .85em; margin-top: 4px; }
@@ -90,7 +97,7 @@ body[data-screen="ready"] .reader-header, body[data-screen="ready"] .reader-foot
 @keyframes breathe { 50% { opacity: .45; transform: translateY(-4px); } }
 @keyframes reveal-help { to { opacity: 1; } }
 @media (max-width: 1000px) { .pair-layout { grid-template-columns: 1fr; width: min(100%, 680px); gap: 30px; } .instructions { max-width: none; } .pair-card { width: min(100%, 490px); margin-inline: auto; } .pair-code { font-size: clamp(42px, 7vw, 68px); } }
-@media (hover: none) { .player-controls { opacity: .85; } }
+@media (hover: none) { .player-controls { opacity: 1; } }
 @media (max-width: 700px) { .reader-shell { padding: 24px; } .brand { font-size: 20px; } h1 { font-size: clamp(34px, 9vw, 52px); } .state-panel { padding: 30px 0; } .state-icon { width: 68px; height: 68px; margin-bottom: 18px; font-size: 42px; } .steps { gap: 10px; margin-top: 20px; } .pair-layout { gap: 24px; } .pair-card { border-radius: 18px; } .pair-code { font-size: clamp(34px, 8vw, 54px); } .pair-qr { width: min(100%, 240px); } .reader-footer { align-items: flex-start; } .footer-identity { max-width: 50%; } .player-controls { right: 12px; bottom: 12px; max-width: calc(100% - 24px); } .connection-banner { left: 12px; right: 12px; bottom: 12px; max-width: calc(100% - 24px); } }
 @media (min-width: 701px) and (max-height: 680px) { .reader-shell { gap: 14px; padding-block: 16px; } .steps { display: none; } .pair-layout { gap: 30px; } .pair-card { padding: 16px 22px; } .pair-qr { width: min(100%, 200px); margin-top: 10px; } h1 { font-size: clamp(36px, 4vw, 60px); } .state-icon { width: 62px; height: 62px; margin-bottom: 14px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } .loading-help { opacity: 1; } }
