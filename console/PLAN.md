@@ -32,8 +32,9 @@ en attendant, la console renvoie vers la page actuelle.
 |---|---|---|---|---|
 | Liste des écrans, états, limite d’écrans | `/` | Console | 2 | Oui |
 | Page affichée, rafraîchir, alimentation, canal, dissocier | `/displays/{id}/{action}` | Console | 2 | Oui |
-| Écrans détectés, appairage par code | `/pair/discovered` | Console | 3 | Oui |
+| Écrans détectés, sous le nom qu’ils annoncent (100 caractères au plus, caractères invisibles retirés), appairage par code | `/pair/discovered` | Console | 3 | Oui ; nettoyage du nom codé, à essayer |
 | Appairage par adresse, pré-rempli par QR code (`/?pair=…`) | `/pair` | Console ; le lien du QR code ouvre `/`, qui renvoie à la console quand elle est activée | 3 | Oui |
+| Nom facultatif donné à l’ajout par adresse et code (constat C18, sauf le changement de nom ensuite) | `/pair` | Console et serveur | 3 | Codé, à essayer |
 | Écran distant : code et confirmation, jeton | `/remote/claim`, `/remote/tokens` | Console ; `/?claim=…` suit la même règle | 3 | Oui |
 | Lecteur web : code, confirmation, remplacement | `/claim`, `/reader/claim` | Console ; `/claim` reste | 3 | Oui |
 | Ressources partagées : activer, désactiver, affecter, retirer | `/relay/{resource}/{action}` | Console | 4 | Oui |
@@ -83,6 +84,6 @@ cités ; rien n’a été essayé sur un vrai téléphone.
 
 ## Hors périmètre
 
-Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, remise à
+Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, remise à
 zéro d’une page, sessions ouvertes) n’est pas développé. Faire de la console la page d’accueil par défaut reste une
 décision à prendre.
