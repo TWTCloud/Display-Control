@@ -13,7 +13,7 @@ kiosk = ["dep:gtk", "dep:rcgen"]
 
 [dependencies]
 askama = { version = "0.16", default-features = false, features = ["derive", "std"] }
-axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "matched-path", "query", "tokio", "ws"] }
 axum-server = { version = "0.9", features = ["tls-rustls"] }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

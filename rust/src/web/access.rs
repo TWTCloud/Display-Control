@@ -19,7 +19,7 @@ use crate::auth::local::{LocalAuth, LoginMode, LoginOutcome};
 use crate::auth::ui::{self, Locale, LoginFields, ProviderButton};
 
 use super::session::{Principal, Session, principal_for_sid, secure_response};
-use super::{App, WebError, epoch_seconds, setup, token};
+use super::{App, WebError, api_tokens, epoch_seconds, setup, token};
 
 pub(super) fn router() -> Router<Arc<App>> {
     Router::new()
@@ -45,12 +45,14 @@ impl View {
             .get(header::ACCEPT_LANGUAGE)
             .and_then(|header| header.to_str().ok())
             .map_or(Locale::French, Locale::from_accept_language);
+        let session = Session::read(app, headers);
+        let json = accepts_json(headers) || session.api_token.is_some();
         Ok(Self {
-            session: Session::read(app, headers),
+            session,
             locale,
             nonce: token::<16>()?,
             public_origin: public_origin_matches(&app.public_url, headers),
-            json: app.console.is_some() && accepts_json(headers),
+            json: app.console.is_some() && json,
             version: OnceLock::new(),
         })
     }
@@ -75,10 +77,14 @@ impl View {
 
     pub(super) async fn principal(&self, app: &Arc<App>) -> Result<Option<Principal>, WebError> {
         let app = Arc::clone(app);
+        let api_token = self.session.api_token.clone();
         let sid = self.session.sid().map(str::to_owned);
         let background = self.session.background;
-        let principal =
-            blocking(move || principal_for_sid(&app, sid.as_deref(), background)).await?;
+        let principal = blocking(move || match api_token {
+            Some(token) => api_tokens::principal(&app, &token),
+            None => principal_for_sid(&app, sid.as_deref(), background),
+        })
+        .await?;
         if principal.is_some() {
             self.tell_version();
         }
