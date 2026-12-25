@@ -9,6 +9,7 @@ import { Ajouter, Navigateur } from "./pages/ajouter.tsx";
 import { PageCompte } from "./pages/compte.tsx";
 import { EcranIntrouvable, Fiche } from "./pages/fiche.tsx";
 import { Ecrans } from "./pages/ecrans.tsx";
+import { Jetons } from "./pages/jetons.tsx";
 import { Ressources } from "./pages/ressources.tsx";
 import { lien, trouverEcran, useSegments } from "./route.ts";
 
@@ -62,7 +63,8 @@ function Section({ etat, segments }: { etat: Etat; segments: string[] }) {
     return ecran ? <Fiche e={ecran} /> : <EcranIntrouvable />;
   }
   if (segments.length <= 2 && segments[0] === "ressources" && etat.relay) return <Ressources etat={etat} partage={etat.relay} segments={segments} />;
-  if (segments.length === 1 && segments[0] === "compte" && etat.account) return <PageCompte etat={etat} compte={etat.account} />;
+  if (segments.length === 1 && segments[0] === "compte" && etat.account)
+    return <PageCompte etat={etat} compte={etat.account}><Jetons etat={etat} compte={etat.account} /></PageCompte>;
   return (
     <Page>
       <EnTete
