@@ -103,6 +103,7 @@ export function isAllowedTarget(raw, adminOrigin, readerOrigin) {
 }
 
 const FRAME_TIMEOUT_MS = 12000;
+const CONTROLS_IDLE_MS = 5000;
 const CHALLENGE_TYPE = "display-control.render.challenge";
 const READY_TYPE = "display-control.render.ready";
 const REVISION_KEY = "display-control.reader.applied-revisions.v2";
@@ -161,6 +162,7 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
   let renderReporter = null;
   let activeProof = null;
   let navigationPending = false;
+  let wakeControls = () => {};
   const cooperativeReporting = !!win?.addEventListener && typeof makeNonce === "function" &&
     (makeNonce !== randomNonce || typeof globalThis.crypto?.getRandomValues === "function");
 
@@ -324,7 +326,10 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
       screens.show("waiting");
       return { status: "applied", render: "unknown" };
     }
-    if (!currentFrame) screens.show("ready");
+    if (!currentFrame) {
+      screens.show("ready");
+      wakeControls();
+    }
     const accepted = await navigate(url, state.generation, state.revision);
     if (!accepted) return null;
     appliedRevision = state.revision;
@@ -356,7 +361,40 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
     return accepted;
   }
 
+  function bindControlsVisibility() {
+    const controls = doc.querySelector(".player-controls");
+    const isIdle = () => controls.classList.contains("idle");
+    let idleTimer = null;
+    wakeControls = () => {
+      clearTimeout(idleTimer);
+      controls.classList.remove("idle");
+      idleTimer = setTimeout(() => {
+        // Once the content itself is in use, only the controls' corner may intercept a tap.
+        controls.classList.toggle("content-active", !!currentFrame && doc.activeElement === currentFrame);
+        controls.classList.add("idle");
+      }, CONTROLS_IDLE_MS);
+    };
+    doc.addEventListener("mousemove", (event) => {
+      // Browsers emit a motionless mousemove when the idle veil appears under a still cursor.
+      if (event.movementX || event.movementY) wakeControls();
+    });
+    for (const type of ["mousedown", "wheel", "focusin"]) {
+      doc.addEventListener(type, () => wakeControls(), { passive: true });
+    }
+    // The gesture that reveals the controls must not also press a button nobody could see.
+    controls.addEventListener("touchstart", (event) => {
+      if (isIdle()) event.preventDefault();
+      wakeControls();
+    }, { passive: false });
+    doc.addEventListener("keydown", (event) => {
+      if (isIdle() && event.key !== "Tab" && controls.contains(event.target)) event.preventDefault();
+      wakeControls();
+    });
+    wakeControls();
+  }
+
   function bindControls() {
+    bindControlsVisibility();
     doc.getElementById("fullscreen-button").addEventListener("click", async () => {
       try {
         if (!stage.requestFullscreen) throw new Error("unavailable");
@@ -374,7 +412,10 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
     doc.addEventListener("visibilitychange", async () => {
       if (doc.visibilityState !== "visible" || !wakeLock || !wakeLock.released) return;
       try { wakeLock = await navigator.wakeLock.request("screen"); }
-      catch { screens.actionMessage("Le maintien de l’écran actif s’est arrêté."); }
+      catch {
+        screens.actionMessage("Le maintien de l’écran actif s’est arrêté.");
+        wakeControls();
+      }
     });
   }
 
