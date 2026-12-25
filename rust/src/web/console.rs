@@ -124,10 +124,10 @@ async fn state(
         Ok((user, displays))
     })
     .await?;
+    // An API token drives the displays, and learns nothing of the account, not even its address.
+    let user = user.filter(|_| view.session.api_token.is_none());
     let email = user.as_ref().map(|user| user.email.clone());
-    // An API token drives the displays, and learns nothing of the settings of the account.
-    let described = app.shared_password.is_none() && view.session.api_token.is_none();
-    let account = match user.filter(|_| described) {
+    let account = match user.filter(|_| app.shared_password.is_none()) {
         Some(user) => Some(account::describe(&app, &view, user).await?),
         None => None,
     };

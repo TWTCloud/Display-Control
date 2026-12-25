@@ -184,6 +184,8 @@ async fn a_token_drives_the_displays_of_its_owner_only() {
     assert_eq!(displays.len(), 1);
     assert_eq!(displays[0]["id"], "hall");
     assert_eq!(state["account"], Value::Null);
+    assert_eq!(state["email"], Value::Null);
+    assert!(!reply.body.contains("owner@example.com"));
     assert!(listed(&bench).await[0]["last_used_at"].is_i64());
 
     let page = "value=https://menu.example.com/";
