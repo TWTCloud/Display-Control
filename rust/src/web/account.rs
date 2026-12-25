@@ -24,7 +24,7 @@ use crate::storage::account_commands::DeletionResult;
 use crate::storage::accounts::{Account, MIN_EMAIL_MODE_PASSWORD};
 
 use super::access::{View, blocking, form_or_default};
-use super::{App, WebError, epoch_seconds, runtime};
+use super::{App, WebError, api_tokens, epoch_seconds, runtime};
 
 pub(super) fn router() -> Router<Arc<App>> {
     Router::new()
@@ -191,6 +191,7 @@ pub(super) async fn describe(
     let permissions = Permissions::new(identity.as_ref());
     let password_managed = app.configured_account.as_deref() == Some(account.id.as_str());
     let config_managed = account.config_managed;
+    let api_tokens = api_tokens::describe(app, account.id.clone()).await?;
     let worker = Arc::clone(app);
     let remaining = blocking(move || {
         account
@@ -228,6 +229,7 @@ pub(super) async fn describe(
         "require_local_proof": permissions.require_local_proof,
         "can_submit_change": permissions.can_submit_change,
         "can_start_totp": permissions.can_start_totp,
+        "api_tokens": api_tokens,
     }))
 }
 

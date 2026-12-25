@@ -51,6 +51,7 @@ en attendant, la console renvoie vers la page actuelle.
 | Titre d’onglet propre à chaque page | toutes | Console | 6 | Codé, à essayer |
 | Adresse de page mal écrite refusée avant l’envoi, comme le champ `url` actuel | `/displays/{id}/url` | Console | 6 | Codé, à essayer |
 | Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Codé, à essayer |
+| Jetons d’API personnels : créer, lister, révoquer (nouveau, sans page serveur) | `/account/api-tokens`, `/account/api-tokens/revoke` | Console | 7 | Codé, à essayer |
 | Sessions ouvertes du compte : appareil, dernière activité, en fermer une ou toutes les autres | `/app/api/sessions…` | Console seule : la page actuelle ne les montre pas | 6 | Codé, à essayer |
 | Bouton des messages lu « Fermer » au lieu de « Close » | toutes | Console | 6 | Codé, à essayer |
 | Horloge de l’en-tête, au fuseau du contrôleur | `/` | Non portée : absente de la maquette | | Non |
@@ -74,7 +75,7 @@ L’étiquette « BETA » de l’en-tête suit la même règle : la version n’
 Le contrôleur ne garde que l’empreinte du jeton de session. La liste donne à chaque session une référence dérivée de
 cette empreinte : elle sert à la désigner, jamais à l’ouvrir.
 
-- **Appareil** : navigateur et système, retenus à la première page ouverte avec la session (migration 11, table
+- **Appareil** : navigateur et système, retenus à la première page ouverte avec la session (migration 12, table
   `auth_session_devices`). Rien d’autre n’est gardé : ni en-tête complet, ni adresse IP. Une session ouverte avant la
   mise à jour reçoit son nom à sa prochaine visite ; d’ici là, elle s’affiche « Appareil inconnu ».
 - **Dernière activité** : déduite de l’échéance, à la minute près. Les relectures automatiques ne comptent pas. Changer
@@ -123,4 +124,5 @@ création et jamais journalisé, annulation confirmée, copie possible en HTTP s
 ## Hors périmètre
 
 Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, remise à
-zéro d’une page) n’est pas développé. Faire de la console la page d’accueil par défaut reste une décision à prendre.
+zéro d’une page, sessions ouvertes) n’est développé que si une ligne des tableaux ci-dessus le dit. Faire de la
+console la page d’accueil par défaut reste une décision à prendre.

@@ -41,7 +41,7 @@ interface Service {
   label: string;
 }
 
-/** `children` : les blocs qui ont leur propre fichier, placés sous la connexion. */
+/** `children` : les blocs du compte qui ont leur propre fichier, placés sous la connexion. */
 export function PageCompte({ etat, compte, children }: { etat: Etat; compte: Compte; children?: ReactNode }) {
   const [fenetre, setFenetre] = useState<Fenetre | null>(null);
   const [demarrage, setDemarrage] = useState(false);
@@ -220,7 +220,7 @@ function Identite({ csrf, compte, identite, lier }: { csrf: string; compte: Comp
 
 /* ------------------------------------------------------------------------ Fenêtres */
 
-interface PropsFenetre {
+export interface PropsFenetre {
   etat: Etat;
   compte: Compte;
   ouvert: boolean;

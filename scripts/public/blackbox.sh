@@ -9,7 +9,7 @@ arguments=()
 case "${GITHUB_WORKFLOW_REF:-}" in
   "${GITHUB_REPOSITORY:?}/.github/workflows/public-ci.yml@"*)
     [[ $# == 1 ]]
-    options+=(--env DISPLAY_CONTROL_EXPECTED_SCHEMA=10)
+    options+=(--env DISPLAY_CONTROL_EXPECTED_SCHEMA=12)
     ;;
   "$GITHUB_REPOSITORY/.github/workflows/rust-ci.yml@"*)
     if [[ $# == 3 && "$2" == --controller ]]; then

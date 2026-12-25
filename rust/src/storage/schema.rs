@@ -10,11 +10,11 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::{
-    account_sessions, backup, connect, entitlement_schema, reader_schema, relay_schema,
+    account_sessions, api_tokens, backup, connect, entitlement_schema, reader_schema, relay_schema,
     restore_schema, version,
 };
 
-pub const LATEST: i64 = 11;
+pub const LATEST: i64 = 12;
 
 type Step = fn(&Connection, i64) -> rusqlite::Result<()>;
 
@@ -29,6 +29,7 @@ const STEPS: [Step; LATEST as usize] = [
     relay_schema::migrate,
     federation,
     display_update_channels,
+    api_tokens::migrate,
     account_sessions::migrate,
 ];
 
