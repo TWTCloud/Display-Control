@@ -2,7 +2,7 @@
 import { Button, KumoLocaleProvider, LinkButton, Loader, Toasty, TooltipProvider } from "@cloudflare/kumo";
 import { chargerEtat, useChargement, type Etat } from "./api/etat.ts";
 import { EnTete, Page } from "./composants.tsx";
-import { Coquille, Coupure } from "./coquille.tsx";
+import { Coquille, Coupure, nomDePage } from "./coquille.tsx";
 import { t } from "./langue.ts";
 import { messages } from "./messages.ts";
 import { Ajouter, Navigateur } from "./pages/ajouter.tsx";
@@ -14,6 +14,7 @@ import { lien, trouverEcran, useSegments } from "./route.ts";
 
 export function App() {
   const chargement = useChargement();
+  const segments = useSegments();
   return (
     <KumoLocaleProvider
       translations={{
@@ -22,6 +23,8 @@ export function App() {
         label: { optional: t("facultatif", "optional"), tooltip: t("Aide", "Help") },
       }}
     >
+      {/* React place ce titre dans l’en-tête du document. */}
+      <title>{chargement.phase === "pret" ? `${nomDePage(chargement.etat, segments)} · Display Control` : "Display Control"}</title>
       <TooltipProvider>
         <Toasty toastManager={messages}>
           {chargement.phase === "pret" && <Console etat={chargement.etat} coupure={chargement.coupure} />}

@@ -232,16 +232,25 @@ function APropos({ etat, ...cadre }: Cadre & { etat: Etat }) {
   );
 }
 
-function FilAriane({ etat }: { etat: Etat }) {
-  const segments = useSegments();
+/** Le nom de la page affichée, pour l’onglet du navigateur et la barre du haut. */
+export function nomDePage(etat: Etat, segments: string[]): string {
   const [section] = segments;
+  const ecran = section === "ecrans" ? trouverEcran(etat.displays, segments.slice(0, 2)) : undefined;
+  if (ecran) return ecran.label;
+  if (!section || section === "ecrans") return t("Écrans", "Displays");
   const titres: Record<string, string> = {
+    ajouter: t("Ajouter un écran", "Add a display"),
     ...(etat.relay && { ressources: t("Ressources partagées", "Shared resources") }),
     ...(etat.account && { compte: t("Compte et accès", "Account and access") }),
   };
+  return titres[section] ?? t("Page introuvable", "Page not found");
+}
+
+function FilAriane({ etat }: { etat: Etat }) {
+  const segments = useSegments();
   const ecran = trouverEcran(etat.displays, segments);
   if (!ecran)
-    return <span className="min-w-0 flex-1 truncate text-sm font-medium text-kumo-default">{section && section !== "ecrans" ? (titres[section] ?? t("Page introuvable", "Page not found")) : t("Écrans", "Displays")}</span>;
+    return <span className="min-w-0 flex-1 truncate text-sm font-medium text-kumo-default">{nomDePage(etat, segments)}</span>;
   return (
     <div className="min-w-0 flex-1 overflow-hidden">
       <Breadcrumbs>

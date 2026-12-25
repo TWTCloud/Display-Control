@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Ressources partagées : ce que l’agent d’un lieu propose, et ce que l’espace en accepte. Rien ne se crée ici. */
 import { Badge, Button, DropdownMenu, LayerCard, LayerDialog, LinkButton, Select } from "@cloudflare/kumo";
-import { DotsThreeIcon, InfoIcon, MonitorIcon, ProhibitIcon, ShareNetworkIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, InfoIcon, MonitorIcon, ProhibitIcon, ShareNetworkIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { executer, type Etat } from "../api/etat.ts";
 import { Cadre, Commande, Confirmation, Depliable, Details, Empreinte, EnTete, Etape, Message, Page } from "../composants.tsx";
@@ -107,6 +107,13 @@ function LigneRessource({ etat, partage, r }: { etat: Etat; partage: Partage; r:
           </DropdownMenu>
         </div>
       </div>
+
+      {r.broader_networks && (
+        <p className="m-0 mt-2 flex items-start gap-1.5 text-sm text-pretty text-kumo-subtle sm:ml-[50px]">
+          <WarningCircleIcon size={16} weight="fill" className="mt-0.5 shrink-0 text-kumo-warning" />
+          {t("Réseaux élargis : cette ressource autorise des réseaux en dehors des plages privées habituelles.", "Expanded networks: this resource allows networks outside the usual private ranges.")}
+        </p>
+      )}
 
       {r.grants.length > 0 && (
         <ul aria-label={t(`Écrans autorisés pour ${r.label}`, `Displays allowed for ${r.label}`)} className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0 sm:ml-[50px]">

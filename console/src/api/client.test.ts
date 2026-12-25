@@ -32,7 +32,7 @@ test("envoie le formulaire d’une page et rend sa réponse", async () => {
 test("retourne à la connexion quand la session est finie", async () => {
   const { navigateur, quitter } = avec(Response.json({ error: "login_required" }, { status: 401 }));
   await expect(lire("/app/api/state", navigateur)).rejects.toBeInstanceOf(SessionTerminee);
-  expect(quitter).toHaveBeenCalledWith("/login");
+  expect(quitter).toHaveBeenCalledWith("/app/");
 });
 
 test("reste sur la page quand un mot de passe est refusé", async () => {

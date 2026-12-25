@@ -33,8 +33,8 @@ en attendant, la console renvoie vers la page actuelle.
 | Liste des écrans, états, limite d’écrans | `/` | Console | 2 | Oui |
 | Page affichée, rafraîchir, alimentation, canal, dissocier | `/displays/{id}/{action}` | Console | 2 | Oui |
 | Écrans détectés, appairage par code | `/pair/discovered` | Console | 3 | Oui |
-| Appairage par adresse, pré-rempli par QR code (`/?pair=…`) | `/pair` | Console ; le lien du QR code ouvre toujours `/` | 3 | Oui |
-| Écran distant : code et confirmation, jeton | `/remote/claim`, `/remote/tokens` | Console ; `/?claim=…` ouvre toujours `/` | 3 | Oui |
+| Appairage par adresse, pré-rempli par QR code (`/?pair=…`) | `/pair` | Console ; le lien du QR code ouvre `/`, qui renvoie à la console quand elle est activée | 3 | Oui |
+| Écran distant : code et confirmation, jeton | `/remote/claim`, `/remote/tokens` | Console ; `/?claim=…` suit la même règle | 3 | Oui |
 | Lecteur web : code, confirmation, remplacement | `/claim`, `/reader/claim` | Console ; `/claim` reste | 3 | Oui |
 | Ressources partagées : activer, désactiver, affecter, retirer | `/relay/{resource}/{action}` | Console | 4 | Oui |
 | Mot de passe, second facteur, codes de secours, suppression | `/account/…` | Console | 4 | Oui |
@@ -45,6 +45,12 @@ en attendant, la console renvoie vers la page actuelle.
 | Écran prêt, erreurs | `/pairing/success/{ticket}` | Serveur, restylée | 5 | Oui |
 | Agent : appairage, état, lien du QR code | agent | Serveur, restylée | 5 | Oui |
 | Lecteur web affiché sur l’écran | `/reader/…` | Inchangé | | |
+| Code du QR repris par la console, sans le mettre dans son adresse | `/?pair=…`, `/?claim=…` | Console | 6 | Codé, à essayer |
+| Retour à la console après une connexion demandée depuis elle | `/app/`, `/login` | Console | 6 | Codé, à essayer |
+| Alerte « Réseaux élargis » sur chaque ressource, sans ouvrir son détail | `/` | Console | 6 | Codé, à essayer |
+| Titre d’onglet propre à chaque page | toutes | Console | 6 | Codé, à essayer |
+| Horloge de l’en-tête, au fuseau du contrôleur | `/` | Non portée : absente de la maquette | | Non |
+| Étiquette « BETA » de l’en-tête | toutes | Non portée : la console affiche la version en pied de page | | Non |
 
 ## Pages rendues par le serveur
 
