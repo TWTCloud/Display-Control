@@ -104,7 +104,7 @@ function Liste({ etat }: { etat: Etat }) {
           {nombreAVerifier > 0 && (
             <>
               <span aria-hidden="true">·</span>
-              <button type="button" aria-pressed={filtre === "verifier"} onClick={() => setFiltre(filtre === "verifier" ? "tous" : "verifier")} className={cn("chiffres cursor-pointer rounded max-sm:py-2.5 hover:text-kumo-default hover:underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none", filtre === "verifier" && "font-medium text-kumo-default underline")}>
+              <button type="button" aria-pressed={filtre === "verifier"} onClick={() => setFiltre(filtre === "verifier" ? "tous" : "verifier")} className={cn("chiffres cible cursor-pointer rounded hover:text-kumo-default hover:underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none", filtre === "verifier" && "font-medium text-kumo-default underline")}>
                 {t(`${nombreAVerifier} à vérifier`, nombreAVerifier === 1 ? "1 needs attention" : `${nombreAVerifier} need attention`)}
               </button>
             </>
@@ -196,10 +196,10 @@ function Refus({ raison }: { raison: string | null }) {
 function NomEcran({ e }: { e: Ecran }) {
   const Icone = ICONES[e.transport];
   return (
-    <div className="flex min-w-0 items-center gap-3.5">
+    <div className="relative flex min-w-0 items-center gap-3.5">
       <Cadre><Icone size={18} /></Cadre>
       <div className="min-w-0">
-        <a href={lien(cheminEcran(e))} className="block truncate rounded text-base font-medium text-kumo-default no-underline max-sm:py-1 hover:underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">{e.label}</a>
+        <a href={lien(cheminEcran(e))} className="block truncate rounded text-base font-medium text-kumo-default no-underline after:absolute after:inset-0 hover:underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">{e.label}</a>
         <span className="block text-sm text-kumo-subtle">{e.kind}</span>
       </div>
     </div>

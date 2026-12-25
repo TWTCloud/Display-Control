@@ -193,20 +193,21 @@
   text-wrap: balance;
 }
 
+/* Petite commande dont la zone touchée dépasse le dessin au téléphone, sans déplacer ce qui l’entoure. */
+.cible-etendue {
+  position: relative;
+}
+
 /* Téléphone : cibles de 44 px, et champs à 16 px pour que Safari ne zoome pas à la saisie. */
-@media (max-width: 639px) {
+@media (max-width: 699px) {
   input:not([type="checkbox"], [type="radio"]),
   textarea {
     font-size: 16px !important;
   }
-  button.h-9,
-  a.h-9,
-  [role="combobox"].h-9,
-  input.h-9 {
+  :is(button, a, input, [role="combobox"]):is(.h-5, .h-6\.5, .h-9, .h-10) {
     height: 44px;
   }
-  button.size-9,
-  a.size-9,
+  :is(button, a):is(.size-6\.5, .size-9, .size-10),
   [data-sidebar="close"] {
     width: 44px;
     height: 44px;
@@ -216,7 +217,19 @@
   .kumo-tabs-list {
     height: 44px;
   }
-  .cible {
+  .cible,
+  [data-kumo-component="DropdownMenu"]:is([data-kumo-part="item"], [data-kumo-part="link-item"]),
+  [data-kumo-component="Select"][data-kumo-part="option"] {
     min-height: 44px;
+  }
+  .cible-etendue::after,
+  button[data-kumo-part="close"]::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
   }
 }

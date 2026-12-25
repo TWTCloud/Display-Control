@@ -81,7 +81,7 @@ export function RechercheRapide({ etat, ouverte, changer }: { etat: Etat; ouvert
               <CommandPalette.GroupLabel>{g.titre}</CommandPalette.GroupLabel>
               <CommandPalette.Items>
                 {(r: Resultat) => (
-                  <CommandPalette.Item key={r.id} value={r} onClick={() => choisir(r)}>
+                  <CommandPalette.Item key={r.id} value={r} className="cible" onClick={() => choisir(r)}>
                     <span className="flex w-full items-center gap-3">
                       <r.icone size={16} className="shrink-0 text-kumo-subtle" />
                       <span className="min-w-0 flex-1 truncate">{r.titre}</span>

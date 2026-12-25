@@ -122,7 +122,7 @@ function LigneRessource({ etat, partage, r }: { etat: Etat; partage: Partage; r:
             return (
               <li key={autorise.id} className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-kumo-tint px-3 py-1.5 text-sm">
                 <MonitorIcon size={16} className="shrink-0 text-kumo-subtle" />
-                {ecran ? <a href={lien(cheminEcran(ecran))} className="font-medium text-kumo-default no-underline hover:underline">{autorise.label}</a> : <span className="font-medium text-kumo-default">{autorise.label}</span>}
+                {ecran ? <a href={lien(cheminEcran(ecran))} className="cible inline-flex items-center font-medium text-kumo-default no-underline hover:underline">{autorise.label}</a> : <span className="font-medium text-kumo-default">{autorise.label}</span>}
                 <span className="min-w-0 flex-1 truncate text-kumo-subtle">{ecran?.url ? t(`page demandée : ${ecran.url}`, `requested page: ${ecran.url}`) : t("accès autorisé", "access allowed")}</span>
                 <Button size="xs" variant="ghost" className="max-sm:h-11" aria-label={t(`Retirer l’accès de ${autorise.label} à ${r.label}`, `Remove access for ${autorise.label} to ${r.label}`)} onClick={() => setDemande((d) => ({ nom: "retirer", ecran: autorise, ...suivant(d) }))}>{t("Retirer l’accès", "Remove access")}</Button>
               </li>

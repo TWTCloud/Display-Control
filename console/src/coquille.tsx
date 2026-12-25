@@ -43,7 +43,7 @@ function MenuLateral({ etat, rechercher }: { etat: Etat; rechercher: () => void 
   return (
     <Sidebar aria-label={t("Menu principal", "Main menu")}>
       <Sidebar.Header>
-        <a href={lien("/")} onClick={fermerVolet} aria-label={t("Display Control, vos écrans", "Display Control, your displays")} className="flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
+        <a href={lien("/")} onClick={fermerVolet} aria-label={t("Display Control, vos écrans", "Display Control, your displays")} className="cible flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
           <Marque />
           <span className="truncate text-[15px] font-semibold tracking-[-0.01em] transition-opacity duration-(--sidebar-animation-duration) group-data-[state=collapsed]/sidebar:opacity-0">Display Control</span>
         </a>
@@ -262,7 +262,7 @@ function FilAriane({ etat }: { etat: Etat }) {
           <Breadcrumbs.Current>{ecran.label}</Breadcrumbs.Current>
           {etat.displays.length > 1 && (
             <DropdownMenu>
-              <DropdownMenu.Trigger render={<Button variant="ghost" size="xs" shape="square" className="max-sm:h-11 max-sm:w-8" icon={CaretUpDownIcon} aria-label={t("Changer d’écran", "Switch display")} />} />
+              <DropdownMenu.Trigger render={<Button variant="ghost" size="xs" shape="square" className="max-[700px]:h-11 max-[700px]:w-8" icon={CaretUpDownIcon} aria-label={t("Changer d’écran", "Switch display")} />} />
               <DropdownMenu.Content align="start" className="max-h-96 min-w-60 overflow-y-auto">
                 {etat.displays.map((e) => (
                   <DropdownMenu.Item key={e.id} icon={ICONES[e.transport]} selected={e === ecran} onClick={() => aller(cheminEcran(e))}>
@@ -332,7 +332,7 @@ export function Coquille({ etat, coupure, children }: { etat: Etat; coupure: str
           <footer className="mt-auto flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-kumo-hairline px-4 py-2 text-sm text-kumo-subtle md:px-8">
             <Mention version={etat.version} />
             <span aria-hidden="true" className="h-3.5 w-px bg-kumo-line max-sm:hidden" />
-            <a className="text-kumo-subtle no-underline hover:text-kumo-default hover:underline" href={DOCUMENTATION} target="_blank" rel="noopener noreferrer">Documentation</a>
+            <a className="cible inline-flex items-center text-kumo-subtle no-underline hover:text-kumo-default hover:underline" href={DOCUMENTATION} target="_blank" rel="noopener noreferrer">Documentation</a>
           </footer>
         </main>
       </div>

@@ -21,7 +21,7 @@ export function Mention({ version }: { version: string }) {
   return (
     <span>
       Display Control {version} · {t("Édité par", "Published by")}{" "}
-      <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer" className="text-kumo-subtle underline underline-offset-2 hover:text-kumo-default">TWT Cloud</a>
+      <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer" className="cible inline-flex items-center text-kumo-subtle underline underline-offset-2 hover:text-kumo-default">TWT Cloud</a>
     </span>
   );
 }
@@ -61,7 +61,7 @@ export function Touche({ children }: { children: ReactNode }) {
 
 export function Copiable({ valeur, montre = valeur }: { valeur: string; montre?: string }) {
   return (
-    <InlineCopyText variant="mono" className="donnee" value={valeur} labels={{ copyAction: t(`Copier ${valeur}`, `Copy ${valeur}`), copied: t("Copié", "Copied") }}>
+    <InlineCopyText variant="mono" className="donnee cible-etendue" value={valeur} labels={{ copyAction: t(`Copier ${valeur}`, `Copy ${valeur}`), copied: t("Copié", "Copied") }}>
       {montre}
     </InlineCopyText>
   );
@@ -112,7 +112,7 @@ export function Aide({ children, sujet }: { children: ReactNode; sujet: string }
     <Tooltip
       content={<span className="block max-w-64 text-pretty">{children}</span>}
       render={
-        <button type="button" aria-label={t(`Aide : ${sujet}`, `Help: ${sujet}`)} className="inline-flex size-6 shrink-0 cursor-help items-center justify-center rounded text-kumo-subtle hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
+        <button type="button" aria-label={t(`Aide : ${sujet}`, `Help: ${sujet}`)} className="cible-etendue inline-flex size-6 shrink-0 cursor-help items-center justify-center rounded text-kumo-subtle hover:text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
           <QuestionIcon size={15} />
         </button>
       }

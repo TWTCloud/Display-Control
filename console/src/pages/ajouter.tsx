@@ -69,7 +69,7 @@ function Cadrage({ etat, voie, rang, retour, titre, texte, children, pied }: Pro
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto">
       <header className="relative z-1 flex h-[58px] shrink-0 items-center justify-between px-4 md:px-7">
-        <a href={lien("/")} aria-label={t("Display Control, vos écrans", "Display Control, your displays")} className="flex items-center gap-2.5 rounded-lg py-2 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
+        <a href={lien("/")} aria-label={t("Display Control, vos écrans", "Display Control, your displays")} className="cible flex items-center gap-2.5 rounded-lg py-2 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
           <Marque />
           <span className="text-[15px] font-semibold tracking-[-0.01em]">Display Control</span>
         </a>
@@ -114,7 +114,7 @@ function Cadrage({ etat, voie, rang, retour, titre, texte, children, pied }: Pro
       </main>
       <footer className="relative flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 bg-kumo-canvas px-4 py-3 text-sm text-kumo-subtle md:px-7">
         <Mention version={etat.version} />
-        <a href="/" className="text-kumo-subtle no-underline hover:text-kumo-default hover:underline">{t("Interface actuelle", "Current interface")}</a>
+        <a href="/" className="cible inline-flex items-center text-kumo-subtle no-underline hover:text-kumo-default hover:underline">{t("Interface actuelle", "Current interface")}</a>
       </footer>
     </div>
   );
@@ -224,7 +224,7 @@ function Emplacement({ etat }: { etat: Etat }) {
 
 /* -------------------------------------------------------------------- Réseau local */
 
-const LienGuide = () => <a className="text-kumo-link" href={GUIDE} target="_blank" rel="noopener noreferrer">{t("Suivre le guide d’installation", "Follow the installation guide (in French)")}</a>;
+const LienGuide = () => <a className="cible-etendue inline-block text-kumo-link" href={GUIDE} target="_blank" rel="noopener noreferrer">{t("Suivre le guide d’installation", "Follow the installation guide (in French)")}</a>;
 
 function SansCode() {
   return (
@@ -584,7 +584,7 @@ export function Navigateur({ etat, etape, ancien }: { etat: Etat; etape: string 
       }
     >
       <Formulaire action={t("Continuer", "Continue")} enCours={enCours} refus={refus} surEnvoi={continuer}>
-        <ClipboardText size="base" text={etat.controller.reader_url ?? ""} className="w-full" labels={{ copyAction: t("Copier l’adresse du lecteur", "Copy the player’s address") }} tooltip={{ text: t("Copier", "Copy"), copiedText: t("Copié", "Copied") }} />
+        <ClipboardText size="base" text={etat.controller.reader_url ?? ""} className="cible w-full" labels={{ copyAction: t("Copier l’adresse du lecteur", "Copy the player’s address") }} tooltip={{ text: t("Copier", "Copy"), copiedText: t("Copié", "Copied") }} />
         {!ancien && <Avis etat={etat} />}
         <SaisieCode format="lettres" libelle={t("Code affiché par le lecteur", "Code shown by the player")} valeur={code} surChange={setCode} aide={t("Il change toutes les cinq minutes.", "It changes every five minutes.")} erreur={essaye ? incomplet(code, "lettres") : undefined} />
         {!ancien && (
