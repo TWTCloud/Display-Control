@@ -9,6 +9,7 @@ import { t } from "../langue.ts";
 import { lien } from "../route.ts";
 import { FenetreEcran, useCommandes, useFenetre } from "./actions.tsx";
 import { cheminReassociation } from "./ecrans.tsx";
+import { RemiseAZero } from "./remise-a-zero.tsx";
 
 export function EcranIntrouvable() {
   return (
@@ -48,6 +49,7 @@ export function Fiche({ e }: { e: Ecran }) {
         <Situation e={e} changer={changer} />
         <Schema e={e} />
         <Avance e={e} />
+        {e.navigate && <RemiseAZero e={e} />}
         {e.revoke && (
           <section className="rounded-xl bg-kumo-base ring ring-kumo-line">
             <Ligne titre={t("Dissocier cet écran", "Unpair this display")} texte={t("Le retire de votre liste. L’appareil affiche alors un nouveau code.", "Removes it from your list. The device then shows a new code.")}>

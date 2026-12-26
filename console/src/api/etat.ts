@@ -163,7 +163,7 @@ export async function soumettre<T = Reponse>(chemin: string, champs: Record<stri
   }
 }
 
-export const commander = (ecran: Ecran, action: "url" | "refresh" | "power" | "update-channel" | "revoke", value = "") =>
+export const commander = (ecran: Ecran, action: "url" | "reset" | "refresh" | "power" | "update-channel" | "revoke", value = "") =>
   executer(`/displays/${encodeURIComponent(ecran.id)}/${action}`, { value });
 
 /** Rend la raison du refus, ou `null` quand le contrôleur a accepté. */

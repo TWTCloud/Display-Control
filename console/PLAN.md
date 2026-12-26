@@ -50,6 +50,7 @@ en attendant, la console renvoie vers la page actuelle.
 | Alerte « Réseaux élargis » sur chaque ressource, sans ouvrir son détail | `/` | Console | 6 | Codé, à essayer |
 | Titre d’onglet propre à chaque page | toutes | Console | 6 | Codé, à essayer |
 | Adresse de page mal écrite refusée avant l’envoi, comme le champ `url` actuel | `/displays/{id}/url` | Console | 6 | Codé, à essayer |
+| Remettre à zéro la page : l’écran revient à celle affichée juste après son ajout, sans page choisie | `/displays/{id}/reset` (nouvelle) | Console, sur la fiche ; pas de bouton sur la page actuelle | 6 | Codé, à essayer |
 | Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Codé, à essayer |
 | Jetons d’API personnels : créer, lister, révoquer (nouveau, sans page serveur) | `/account/api-tokens`, `/account/api-tokens/revoke` | Console | 7 | Codé, à essayer |
 | Sessions ouvertes du compte : appareil, dernière activité, en fermer une ou toutes les autres | `/app/api/sessions…` | Console seule : la page actuelle ne les montre pas | 6 | Codé, à essayer |

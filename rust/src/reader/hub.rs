@@ -738,7 +738,7 @@ impl ReaderHub {
             }
             return Ok(value);
         }
-        if action != "url"
+        if !matches!(action, "url" | "reset")
             || !capabilities
                 .iter()
                 .any(|capability| capability == "content.navigate")
@@ -751,11 +751,15 @@ impl ReaderHub {
         {
             return Err(SurfaceError::new("stale_revision", 409));
         }
-        row.url = normalize_web_url(
-            input.value.unwrap_or_default(),
-            &[&self.reader_origin, &self.admin_origin],
-        )?
-        .to_owned();
+        row.url = if action == "reset" {
+            String::new()
+        } else {
+            normalize_web_url(
+                input.value.unwrap_or_default(),
+                &[&self.reader_origin, &self.admin_origin],
+            )?
+            .to_owned()
+        };
         row.revision = row
             .revision
             .checked_add(1)
