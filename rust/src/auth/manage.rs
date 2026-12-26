@@ -192,7 +192,7 @@ impl<'a> ManageAuth<'a> {
         })
     }
 
-    fn take_confirmation(
+    pub(crate) fn take_confirmation(
         tx: &Transaction<'_>,
         account_id: &str,
         sid: &str,

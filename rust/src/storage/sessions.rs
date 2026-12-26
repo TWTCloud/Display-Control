@@ -51,7 +51,7 @@ impl SessionStore {
         Self { path }
     }
 
-    fn connection(&self) -> Result<Connection, SessionError> {
+    pub(super) fn connection(&self) -> Result<Connection, SessionError> {
         Ok(connect(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?)
     }
 
