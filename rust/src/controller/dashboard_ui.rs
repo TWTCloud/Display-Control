@@ -41,6 +41,7 @@ pub struct PairForm<'a> {
     pub agent_fingerprint: &'a str,
     pub display_id: &'a str,
     pub code: &'a str,
+    pub label: &'a str,
     pub prefilled: bool,
 }
 

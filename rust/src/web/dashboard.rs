@@ -50,6 +50,9 @@ struct Prefill {
     agent_fingerprint: String,
     display_id: String,
     code: String,
+    /// Typed in the form only: a QR code never carries it.
+    #[serde(skip_serializing)]
+    label: String,
 }
 
 impl Prefill {
@@ -73,6 +76,7 @@ impl Prefill {
             agent_fingerprint: fingerprint.clone(),
             display_id: display_id.clone(),
             code: code.clone(),
+            label: String::new(),
         })
     }
 
@@ -82,6 +86,7 @@ impl Prefill {
             agent_fingerprint: &self.agent_fingerprint,
             display_id: &self.display_id,
             code: &self.code,
+            label: &self.label,
             prefilled,
         }
     }
@@ -570,7 +575,6 @@ struct PairSubmission {
     csrf: String,
     #[serde(flatten)]
     details: Prefill,
-    label: String,
     service: String,
 }
 
@@ -680,7 +684,7 @@ async fn submit_pair(
             )
             .await;
         }
-        submission.label = display.label();
+        submission.details.label = display.label();
         submission.details.agent_url = display.agent_url;
         submission.details.agent_fingerprint = display.fingerprint;
         submission.details.display_id = display.display_id;
@@ -722,7 +726,7 @@ async fn submit_pair(
                     agent_fingerprint: &details.agent_fingerprint,
                     display_id: &details.display_id,
                     code: &details.code,
-                    label: &submission.label,
+                    label: &details.label,
                 },
             )
             .await;
