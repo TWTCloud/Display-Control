@@ -22,6 +22,10 @@ use super::federation::{Federation, FederationError, timestamp};
 use super::password::{PasswordError, hash_password, verify_password};
 use super::secrets::Secrets;
 
+mod api_tokens;
+
+pub use api_tokens::Proof;
+
 const DISCLOSURE_LIMIT: usize = 100;
 const DISCLOSURE_TTL_SECONDS: i64 = 300;
 
@@ -188,7 +192,7 @@ impl<'a> ManageAuth<'a> {
         })
     }
 
-    fn take_confirmation(
+    pub(crate) fn take_confirmation(
         tx: &Transaction<'_>,
         account_id: &str,
         sid: &str,

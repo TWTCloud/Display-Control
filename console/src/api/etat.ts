@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useSyncExternalStore } from "react";
 import type { Ecran } from "../ecrans.ts";
+import type { JetonApi } from "../jetons.ts";
 import { choisirLangue, type Langue } from "../langue.ts";
 import { annoncer } from "../messages.ts";
 import type { Partage } from "../ressources.ts";
@@ -61,6 +62,8 @@ export interface Compte {
   require_local_proof: boolean;
   can_submit_change: boolean;
   can_start_totp: boolean;
+  /** Du plus récent au plus ancien. Le jeton lui-même n’y est jamais. */
+  api_tokens: JetonApi[];
 }
 
 export interface Detecte {
