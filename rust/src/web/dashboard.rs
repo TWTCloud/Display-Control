@@ -14,19 +14,24 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::auth::ui::Locale;
 use crate::controller::dashboard_ui::{
-    DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus,
-    RemoteControls, Transport, WebControls, render_dashboard, render_status,
+    DashboardFields, DiscoveredCard, DisplayCard, Feedback, PairForm, PairingStatus, QuotaTexts,
+    RemoteControls, Transport, WebControls, describe_display, render_dashboard, render_status,
 };
 use crate::controller::displays::{DisplayError, PairInput};
-use crate::reader::hub::UserAction;
+use crate::entitlements::Snapshot;
+use crate::reader::hub::{Observation, UserAction};
+use crate::relay::dashboard_ui::RelaySection;
+use crate::relay::service::ServiceError;
 use crate::remote::{
     enrolment_ui::RemoteForm, protocol as remote_protocol, store::StoreError as RemoteError,
 };
-use crate::storage::displays::UpdateChannel;
+use crate::storage::displays::{Display, UpdateChannel};
 use crate::surfaces::SurfaceError;
 
 use super::access::{View, blocking, form_or_default};
+use super::session::Session;
 use super::{App, WebError, epoch_seconds};
 
 pub(super) fn router() -> Router<Arc<App>> {
@@ -82,13 +87,55 @@ impl Prefill {
     }
 }
 
-struct Notice {
+/// What a QR code left in the session, taken by the page that shows it.
+pub(super) struct Arrival {
+    pair: Option<Prefill>,
+    claim: Option<String>,
+}
+
+impl Arrival {
+    pub(super) fn take(session: &mut Session) -> Self {
+        Self {
+            pair: session
+                .take("pair_prefill")
+                .and_then(|value| serde_json::from_value(value).ok()),
+            claim: session
+                .take("claim_prefill")
+                .and_then(|value| serde_json::from_value(value).ok()),
+        }
+    }
+
+    /// For the console, with the same precedence as the dashboard: the remote code first.
+    /// Read by `console/src/api/etat.ts`.
+    pub(super) fn describe(self, lan: bool) -> Value {
+        if let Some(code) = self.claim {
+            return json!({ "kind": "remote", "code": code });
+        }
+        self.pair.filter(|_| lan).map_or(Value::Null, |pair| {
+            json!({
+                "kind": "lan",
+                "agent_url": pair.agent_url,
+                "agent_fingerprint": pair.agent_fingerprint,
+                "display_id": pair.display_id,
+                "code": pair.code,
+            })
+        })
+    }
+}
+
+pub(super) struct Notice {
     place: String,
-    text: String,
-    error: bool,
+    pub(super) text: String,
+    /// Set when the message reports an error.
+    code: Option<String>,
 }
 
 impl Notice {
+    /// The message left in the session by the last form.
+    pub(super) fn take(session: &mut Session) -> Option<Self> {
+        session.take("feedback").and_then(Self::from_cookie)
+    }
+
     fn from_cookie(value: Value) -> Option<Self> {
         let items = value.get(" t").unwrap_or(&value).as_array()?;
         let [place, text] = items.as_slice() else {
@@ -97,7 +144,7 @@ impl Notice {
         Some(Self {
             place: place.as_str()?.to_owned(),
             text: text.as_str()?.to_owned(),
-            error: false,
+            code: None,
         })
     }
 }
@@ -123,8 +170,10 @@ async fn index(
     .into_iter()
     .any(|key| query.contains_key(key))
     {
+        let mut scanned = false;
         if let Some(prefill) = Prefill::from_query(&query) {
             view.session.insert("pair_prefill", json!(prefill));
+            scanned = true;
         }
         if let Some(code) = query
             .get("claim")
@@ -135,22 +184,27 @@ async fn index(
                 .all(|character| remote_protocol::CODE_ALPHABET.contains(character))
         {
             view.session.insert("claim_prefill", json!(code));
+            scanned = true;
+        }
+        // While the console is enabled, a QR code opens it.
+        if scanned && app.console.is_some() {
+            view.session.insert("console_return", json!(true));
         }
         return view.redirect(&app, StatusCode::SEE_OTHER, "/");
     }
     let Some(principal) = view.principal(&app).await? else {
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
-    let notice = view.session.take("feedback").and_then(Notice::from_cookie);
-    let prefill = view
-        .session
-        .take("pair_prefill")
-        .and_then(|value| serde_json::from_value(value).ok());
+    // Signing in always leads here: send back to the console who was asking for it.
+    if app.console.is_some() && view.session.take("console_return").is_some() {
+        return view.redirect(&app, StatusCode::FOUND, "/app/");
+    }
+    let notice = Notice::take(&mut view.session);
+    let Arrival {
+        pair: prefill,
+        claim: remote_code,
+    } = Arrival::take(&mut view.session);
     let prefilling = prefill.is_some();
-    let remote_code = view
-        .session
-        .take("claim_prefill")
-        .and_then(|value| serde_json::from_value::<String>(value).ok());
     dashboard(
         &app,
         view,
@@ -205,37 +259,41 @@ struct PageState {
     retry_after: Option<u64>,
 }
 
-async fn dashboard(
-    app: &Arc<App>,
-    view: View,
-    workspace: String,
-    state: PageState,
-) -> Result<Response, WebError> {
-    let worker = Arc::clone(app);
-    let now = epoch_seconds();
-    let (rows, lan, relay, quota) = blocking(move || {
-        let rows = worker
+/// The displays of a workspace and their limit, for the dashboard and for the console.
+pub(super) struct Displays {
+    rows: Vec<(Display, Option<Observation>, Option<String>)>,
+    pub(super) lan: bool,
+    pub(super) relay: Option<RelaySection>,
+    quota: Option<Snapshot>,
+    quota_unavailable: bool,
+    now: i64,
+}
+
+impl Displays {
+    pub(super) fn load(app: &App, workspace: &str) -> Result<Self, WebError> {
+        let now = epoch_seconds();
+        let rows = app
             .displays
             .store()
-            .list(&workspace)
+            .list(workspace)
             .map_err(WebError::internal)?;
-        let lan = worker
+        let lan = app
             .accounts
-            .lan_access(&workspace)
+            .lan_access(workspace)
             .map_err(WebError::internal)?;
-        let relay = worker
+        let relay = app
             .relay
             .as_ref()
-            .map(|relay| relay.service.dashboard(&workspace, &rows))
+            .map(|relay| relay.service.dashboard(workspace, &rows))
             .transpose()
             .map_err(WebError::internal)?;
-        let quota = worker.remote.store.quota(&workspace, now);
+        let quota = app.remote.store.quota(workspace, now);
         let mut observed_rows = Vec::with_capacity(rows.len());
         for row in rows {
             let observation = if row.transport == "web"
-                && let Some(reader) = &worker.reader
+                && let Some(reader) = &app.reader
             {
-                match reader.hub.observation(&workspace, &row.id, now) {
+                match reader.hub.observation(workspace, &row.id, now) {
                     Ok(observation) => Some(observation),
                     Err(error) if error.code == "unknown_display" => continue,
                     Err(error) => return Err(WebError::internal(error)),
@@ -244,11 +302,7 @@ async fn dashboard(
                 None
             };
             let refresh_status = if row.transport == "remote" {
-                match worker
-                    .remote
-                    .store
-                    .last_refresh_at(&workspace, &row.id, now)
-                {
+                match app.remote.store.last_refresh_at(workspace, &row.id, now) {
                     Ok(result) => result.map(|refresh| refresh.status),
                     Err(error) if error.code == "unknown_display" => continue,
                     Err(error) => return Err(WebError::internal(error)),
@@ -258,16 +312,153 @@ async fn dashboard(
             };
             observed_rows.push((row, observation, refresh_status));
         }
-        Ok((observed_rows, lan, relay, quota))
-    })
-    .await?;
+        Ok(Self {
+            rows: observed_rows,
+            lan,
+            relay,
+            quota_unavailable: quota.is_err(),
+            quota: quota.ok().flatten(),
+            now,
+        })
+    }
+
+    fn limit_reached(&self) -> bool {
+        self.quota
+            .is_some_and(|quota| quota.limit.is_some_and(|limit| quota.used >= limit))
+    }
+
+    /// `display_url` is the refused address to show again in the form of one display.
+    fn cards<'a>(
+        &'a self,
+        app: &App,
+        display_url: Option<&'a (String, String)>,
+    ) -> Vec<DisplayCard<'a>> {
+        self.rows
+            .iter()
+            .filter_map(|(row, observation, refresh_status)| {
+                let transport = match row.transport.as_str() {
+                    "lan" => Transport::Lan,
+                    "remote" => Transport::Remote,
+                    "web" => Transport::Web,
+                    _ => return None,
+                };
+                let remote = (transport == Transport::Remote).then(|| {
+                    let capabilities = row
+                        .capabilities
+                        .as_deref()
+                        .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
+                        .unwrap_or_default();
+                    let supports = |capability: &str| {
+                        row.protocol_major != Some(2)
+                            || capabilities.iter().any(|name| name == capability)
+                    };
+                    RemoteControls {
+                        online: app.remote.online(&row.id),
+                        waiting: row.revision > row.applied_revision,
+                        navigate: supports("content.navigate"),
+                        refresh: supports("content.reload"),
+                        power: supports(if row.power == "on" {
+                            "display.power.off"
+                        } else {
+                            "display.power.on"
+                        }),
+                        refresh_status: refresh_status.as_deref(),
+                    }
+                });
+                Some(DisplayCard {
+                    id: &row.id,
+                    display_id: &row.display_id,
+                    label: &row.label,
+                    agent_url: &row.agent_url,
+                    url: &row.url,
+                    power: &row.power,
+                    transport,
+                    offline_for: remote
+                        .map(|_| self.now.saturating_sub(row.last_seen.unwrap_or_default())),
+                    render_status: if transport == Transport::Web {
+                        observation
+                            .as_ref()
+                            .map(|state| state.render_status.as_str())
+                    } else if transport == Transport::Remote && row.protocol_major == Some(2) {
+                        Some(row.render_status.as_str())
+                    } else {
+                        None
+                    },
+                    restore_pending: row.restore_pending,
+                    update_channel: (transport != Transport::Web && row.state == "paired")
+                        .then_some(row.update_channel),
+                    remote,
+                    web: observation.as_ref().map(|state| {
+                        let supports = |capability: &str| {
+                            row.protocol_major != Some(2)
+                                || state
+                                    .capabilities
+                                    .iter()
+                                    .any(|supported| supported.as_str() == capability)
+                        };
+                        WebControls {
+                            online: state.presence == "online",
+                            navigate: supports("content.navigate"),
+                            refresh: supports("content.reload"),
+                        }
+                    }),
+                    input_url: display_url
+                        .filter(|(id, _)| id == &row.id)
+                        .map(|(_, url)| url.as_str()),
+                })
+            })
+            .collect()
+    }
+
+    /// Read by `console/src/api/etat.ts`.
+    pub(super) fn describe(&self, app: &App, locale: Locale) -> (Value, Value) {
+        let displays = self
+            .cards(app, None)
+            .iter()
+            .map(|card| describe_display(card, locale, self.relay.as_ref()))
+            .collect();
+        let quota = QuotaTexts::new(
+            locale,
+            self.quota,
+            self.quota_unavailable,
+            self.limit_reached(),
+        );
+        let notices: Vec<_> = [quota.period_notice, quota.limit_notice]
+            .into_iter()
+            .flatten()
+            .collect();
+        (
+            displays,
+            json!({ "caption": quota.caption, "notices": notices }),
+        )
+    }
+}
+
+async fn dashboard(
+    app: &Arc<App>,
+    view: View,
+    workspace: String,
+    state: PageState,
+) -> Result<Response, WebError> {
+    if view.wants_json()
+        && let Some(Notice {
+            place,
+            text,
+            code: Some(code),
+        }) = &state.notice
+    {
+        let response = view.json_error(app, state.status, code, text, place)?;
+        return Ok(with_retry_after(response, state.retry_after));
+    }
+    let worker = Arc::clone(app);
+    let displays = blocking(move || Displays::load(&worker, &workspace)).await?;
     let discovered = app
         .discovery
         .as_ref()
-        .filter(|_| lan)
+        .filter(|_| displays.lan)
         .map(|service| service.snapshot());
-    let discovered_cards: Option<Vec<_>> = discovered.as_ref().map(|displays| {
-        displays
+    let discovered_cards: Option<Vec<_>> = discovered.as_ref().map(|found| {
+        found
             .iter()
             .map(|display| DiscoveredCard {
                 key: &display.key,
@@ -282,109 +473,31 @@ async fn dashboard(
             })
             .collect()
     });
-    let cards: Vec<_> = rows
-        .iter()
-        .filter_map(|(row, observation, refresh_status)| {
-            let transport = match row.transport.as_str() {
-                "lan" => Transport::Lan,
-                "remote" => Transport::Remote,
-                "web" => Transport::Web,
-                _ => return None,
-            };
-            let remote = (transport == Transport::Remote).then(|| {
-                let capabilities = row
-                    .capabilities
-                    .as_deref()
-                    .and_then(|value| serde_json::from_str::<Vec<String>>(value).ok())
-                    .unwrap_or_default();
-                let supports = |capability: &str| {
-                    row.protocol_major != Some(2)
-                        || capabilities.iter().any(|name| name == capability)
-                };
-                RemoteControls {
-                    online: app.remote.online(&row.id),
-                    waiting: row.revision > row.applied_revision,
-                    navigate: supports("content.navigate"),
-                    refresh: supports("content.reload"),
-                    power: supports(if row.power == "on" {
-                        "display.power.off"
-                    } else {
-                        "display.power.on"
-                    }),
-                    refresh_status: refresh_status.as_deref(),
-                }
-            });
-            Some(DisplayCard {
-                id: &row.id,
-                display_id: &row.display_id,
-                label: &row.label,
-                agent_url: &row.agent_url,
-                url: &row.url,
-                power: &row.power,
-                transport,
-                offline_for: remote.map(|_| now.saturating_sub(row.last_seen.unwrap_or_default())),
-                render_status: if transport == Transport::Web {
-                    observation
-                        .as_ref()
-                        .map(|state| state.render_status.as_str())
-                } else if transport == Transport::Remote && row.protocol_major == Some(2) {
-                    Some(row.render_status.as_str())
-                } else {
-                    None
-                },
-                restore_pending: row.restore_pending,
-                update_channel: (transport != Transport::Web && row.state == "paired")
-                    .then_some(row.update_channel),
-                remote,
-                web: observation.as_ref().map(|state| {
-                    let supports = |capability: &str| {
-                        row.protocol_major != Some(2)
-                            || state
-                                .capabilities
-                                .iter()
-                                .any(|supported| supported.as_str() == capability)
-                    };
-                    WebControls {
-                        online: state.presence == "online",
-                        navigate: supports("content.navigate"),
-                        refresh: supports("content.reload"),
-                    }
-                }),
-                input_url: state
-                    .display_url
-                    .as_ref()
-                    .filter(|(id, _)| id == &row.id)
-                    .map(|(_, url)| url.as_str()),
-            })
-        })
-        .collect();
+    let cards = displays.cards(app, state.display_url.as_ref());
     let feedback = state.notice.as_ref().map(|notice| Feedback {
         place: &notice.place,
         text: &notice.text,
-        error: notice.error,
+        error: notice.code.is_some(),
     });
-    let mut response = view.html(app, state.status, |screen, session| {
+    let response = view.html(app, state.status, |screen, session| {
         render_dashboard(
             screen,
             DashboardFields {
                 csrf: session.csrf()?,
                 show_account: app.shared_password.is_none(),
+                show_console: app.console.is_some(),
                 controller_url: &app.local_url,
                 fingerprint: &app.local_fingerprint,
                 reader_enabled: app.reader.is_some(),
-                relay: relay.as_ref(),
-                pairing: lan.then(|| state.prefill.form(state.prefilling)),
+                relay: displays.relay.as_ref(),
+                pairing: displays.lan.then(|| state.prefill.form(state.prefilling)),
                 remote: RemoteForm {
                     code: &state.remote_code,
                     prefilled: state.remote_prefilling,
-                    limit_reached: quota.as_ref().is_ok_and(|snapshot| {
-                        snapshot.is_some_and(|snapshot| {
-                            snapshot.limit.is_some_and(|limit| snapshot.used >= limit)
-                        })
-                    }),
+                    limit_reached: displays.limit_reached(),
                 },
-                quota: quota.ok().flatten(),
-                quota_unavailable: quota.is_err(),
+                quota: displays.quota,
+                quota_unavailable: displays.quota_unavailable,
                 discovery: discovered_cards.as_deref(),
                 displays: &cards,
                 feedback,
@@ -392,12 +505,16 @@ async fn dashboard(
         )
         .map_err(WebError::internal)
     })?;
-    if let Some(wait) = state.retry_after {
+    Ok(with_retry_after(response, state.retry_after))
+}
+
+fn with_retry_after(mut response: Response, wait: Option<u64>) -> Response {
+    if let Some(wait) = wait {
         response
             .headers_mut()
             .insert(header::RETRY_AFTER, wait.into());
     }
-    Ok(response)
+    response
 }
 
 pub(super) async fn relay_feedback_page(
@@ -405,7 +522,7 @@ pub(super) async fn relay_feedback_page(
     view: View,
     workspace: String,
     place: String,
-    status: StatusCode,
+    error: ServiceError,
     text: String,
 ) -> Result<Response, WebError> {
     dashboard(
@@ -416,9 +533,9 @@ pub(super) async fn relay_feedback_page(
             notice: Some(Notice {
                 place,
                 text,
-                error: true,
+                code: Some(error.code.to_owned()),
             }),
-            status,
+            status: StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             ..PageState::default()
         },
     )
@@ -563,7 +680,7 @@ async fn submit_pair(
             )
             .await;
         }
-        submission.label = format!("{} · {}", display.host_name, display.display_id);
+        submission.label = display.label();
         submission.details.agent_url = display.agent_url;
         submission.details.agent_fingerprint = display.fingerprint;
         submission.details.display_id = display.display_id;
@@ -582,7 +699,7 @@ async fn submit_pair(
         state.notice = Some(Notice {
             place,
             text,
-            error: true,
+            code: Some("too_many_attempts".to_owned()),
         });
         state.status = StatusCode::TOO_MANY_REQUESTS;
         state.retry_after = Some(wait);
@@ -619,7 +736,13 @@ async fn submit_pair(
                 format!("« {} » est appairé.", display.label),
                 format!("“{}” is paired.", display.label),
             );
-            redirect_with_feedback(&app, view, &format!("display:{}", display.id), text)
+            redirect_with_feedback(
+                &app,
+                view,
+                StatusCode::FOUND,
+                &format!("display:{}", display.id),
+                text,
+            )
         }
         Err(error) => {
             if matches!(error.status, 403 | 429) && error.code != "lan_pairing_unavailable" {
@@ -744,6 +867,7 @@ async fn display_action(
             redirect_with_feedback(
                 &app,
                 view,
+                StatusCode::FOUND,
                 if action == "revoke" { "" } else { &place },
                 text,
             )
@@ -866,6 +990,10 @@ fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> Strin
             format!("Page envoyée à « {label} »."),
             format!("Page sent to “{label}”."),
         ),
+        "reset" => view.text(
+            format!("Retour à la page de départ demandé pour « {label} »."),
+            format!("Return to the start page requested for “{label}”."),
+        ),
         "refresh" => view.text(
             format!("Rafraîchissement demandé pour « {label} »."),
             format!("Refresh requested for “{label}”."),
@@ -896,12 +1024,17 @@ fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> Strin
 pub(super) fn redirect_with_feedback(
     app: &App,
     mut view: View,
+    status: StatusCode,
     place: &str,
     text: String,
 ) -> Result<Response, WebError> {
+    if view.wants_json() {
+        let body = json!({ "message": text, "place": place });
+        return view.json(app, StatusCode::OK, body);
+    }
     view.session
         .insert("feedback", json!({ " t": [place, text] }));
-    view.redirect(app, StatusCode::FOUND, "/")
+    view.redirect(app, status, "/")
 }
 
 async fn feedback_page(
@@ -916,8 +1049,8 @@ async fn feedback_page(
     let (french, english) = display_message(&error.code);
     state.notice = Some(Notice {
         place,
-        error: true,
         text: view.text(french, english).to_owned(),
+        code: Some(error.code),
     });
     dashboard(app, view, scope, state).await
 }

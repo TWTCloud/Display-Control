@@ -17,7 +17,7 @@ use subtle::ConstantTimeEq;
 use crate::auth::flask_cookie::FlaskCookie;
 use crate::storage::sessions::SHARED_PASSWORD_ACCOUNT;
 
-use super::{App, WebError, epoch_seconds, token};
+use super::{App, WebError, api_tokens, epoch_seconds, token};
 
 const COOKIE_NAME: &str = "__Host-session";
 const COOKIE_ATTRIBUTES: &str = "Secure; HttpOnly; Path=/; SameSite=Lax";
@@ -27,10 +27,20 @@ pub(super) struct Session {
     values: Map<String, Value>,
     accessed: AtomicBool,
     modified: bool,
+    /// The page asked on its own: the session and its cookie keep their expiry.
+    pub(super) background: bool,
+    /// Presented instead of the cookie, which is then neither read nor written.
+    pub(super) api_token: Option<String>,
 }
 
 impl Session {
     pub(super) fn read(app: &App, headers: &HeaderMap) -> Self {
+        if let Some(token) = api_tokens::presented(headers) {
+            return Self {
+                api_token: Some(token.to_owned()),
+                ..Self::default()
+            };
+        }
         let Some(signed) = session_cookie(headers) else {
             return Self::default();
         };
@@ -68,6 +78,10 @@ impl Session {
     }
 
     pub(super) fn csrf_valid(&self, supplied: &str) -> bool {
+        // A browser never adds an API token by itself, and the guard has already checked this one.
+        if self.api_token.is_some() {
+            return true;
+        }
         self.get("csrf")
             .and_then(Value::as_str)
             .is_some_and(|expected| {
@@ -95,7 +109,10 @@ impl Session {
 
     pub(super) fn fresh(&mut self) {
         self.values.retain(|key, _| {
-            matches!(key.as_str(), "pair_prefill" | "claim_prefill" | "web_claim")
+            matches!(
+                key.as_str(),
+                "pair_prefill" | "claim_prefill" | "web_claim" | "console_return"
+            )
         });
         self.mark_modified();
     }
@@ -117,6 +134,9 @@ impl Session {
     }
 
     pub(super) fn apply(&self, app: &App, response: &mut Response) -> Result<(), WebError> {
+        if self.api_token.is_some() {
+            return Ok(());
+        }
         let max_age = u64::try_from(app.session_seconds).map_err(WebError::internal)?;
         self.apply_at(
             app.secrets.session_key(),
@@ -147,7 +167,7 @@ impl Session {
         }
 
         let permanent = self.values.get("_permanent").and_then(Value::as_bool) == Some(true);
-        if !self.modified && !permanent {
+        if !self.modified && (!permanent || self.background) {
             return Ok(());
         }
 
@@ -185,15 +205,18 @@ pub(super) struct Principal {
 pub(super) fn principal_for_sid(
     app: &App,
     sid: Option<&str>,
+    background: bool,
 ) -> Result<Option<Principal>, WebError> {
     let Some(sid) = sid.filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
-    let Some(account) = app
-        .sessions
-        .session_account(sid, app.session_seconds, epoch_seconds())
-        .map_err(WebError::internal)?
-    else {
+    let now = epoch_seconds();
+    let account = if background {
+        app.sessions.session_account_in_background(sid, now)
+    } else {
+        app.sessions.session_account(sid, app.session_seconds, now)
+    };
+    let Some(account) = account.map_err(WebError::internal)? else {
         return Ok(None);
     };
     let workspace_id = if app.shared_password.is_some() {
@@ -245,7 +268,7 @@ pub(super) fn secure_response(
         };
         let policy = format!(
             "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; \
-             form-action 'self'; base-uri 'none'; frame-ancestors 'none'; \
+             font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; \
              script-src 'nonce-{nonce}'; connect-src 'self'"
         );
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -351,6 +374,7 @@ mod tests {
         session.open("fixture-sid".to_owned());
         session.insert("csrf", json!("fixture-csrf"));
         session.insert("web_claim", json!({"code": "fixture"}));
+        session.insert("console_return", json!(true));
         assert!(session.csrf_valid("fixture-csrf"));
         session.begin_challenge("fixture-challenge".to_owned());
 
@@ -358,6 +382,7 @@ mod tests {
         assert_eq!(session.sid(), None);
         assert!(!session.csrf_valid("fixture-csrf"));
         assert_eq!(session.get("web_claim"), Some(&json!({"code": "fixture"})));
+        assert_eq!(session.get("console_return"), Some(&json!(true)));
         let mut headers = HeaderMap::new();
         assert!(session.apply_at(KEY, 0, TTL, &mut headers).is_ok());
         let (_, attributes) = headers[SET_COOKIE]
@@ -384,7 +409,7 @@ mod tests {
         assert_eq!(headers[CACHE_CONTROL], "no-store");
         assert_eq!(
             headers[CONTENT_SECURITY_POLICY],
-            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-fixture-nonce'; connect-src 'self'"
+            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-fixture-nonce'; connect-src 'self'"
         );
     }
 }

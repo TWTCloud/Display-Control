@@ -51,7 +51,7 @@ impl SessionStore {
         Self { path }
     }
 
-    fn connection(&self) -> Result<Connection, SessionError> {
+    pub(super) fn connection(&self) -> Result<Connection, SessionError> {
         Ok(connect(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?)
     }
 
@@ -139,6 +139,16 @@ impl SessionStore {
             }
         }
         Ok(Some(account))
+    }
+
+    /// Look up a session without extending it: the page asked on its own, not its user.
+    pub fn session_account_in_background(
+        &self,
+        sid: &str,
+        now: i64,
+    ) -> Result<Option<String>, SessionError> {
+        let session = live_session(&self.connection()?, &token_hash(sid), now)?;
+        Ok(session.map(|(account, _)| account))
     }
 
     pub fn end_session(&self, sid: &str) -> Result<(), SessionError> {

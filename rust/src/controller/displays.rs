@@ -177,6 +177,14 @@ impl DisplayService {
         result
     }
 
+    /// The page a display opens once paired, until another one is chosen.
+    fn start_page(&self, ticket: &str) -> String {
+        format!(
+            "{}/pairing/success/{ticket}",
+            self.local_url.trim_end_matches('/')
+        )
+    }
+
     async fn finish_pair(
         &self,
         secrets: &Secrets,
@@ -184,7 +192,7 @@ impl DisplayService {
         code: &str,
     ) -> Result<Display, DisplayError> {
         let local_url = self.local_url.trim_end_matches('/');
-        let success_url = format!("{local_url}/pairing/success/{}", pending.ticket);
+        let success_url = self.start_page(&pending.ticket);
         let request = json!({
             "display_id": pending.display_id,
             "code": code,
@@ -296,6 +304,21 @@ impl DisplayService {
             .as_deref()
             .filter(|token| !token.is_empty() && control.display.state == "paired")
             .ok_or_else(|| DisplayError::new("not_paired", 409))?;
+        let start_page = self.start_page(&control.ticket);
+        // Agents have no reset of their own: they are sent their start page again.
+        let (action, value) = if action == "reset" {
+            ("url", start_page.as_str())
+        } else {
+            (action, value)
+        };
+        // Stored as no chosen page, like a display that never received one.
+        let chosen = |url: String| {
+            if url == start_page {
+                String::new()
+            } else {
+                url
+            }
+        };
         let (method, url, power) = match action {
             "url" => (Method::PUT, Some(normalize_http_url(value)?), None),
             "power" if matches!(value, "on" | "off") => (Method::PUT, None, Some(value.to_owned())),
@@ -335,7 +358,7 @@ impl DisplayService {
                 previous,
                 LanRevision {
                     revision: observed_revision,
-                    url: Some(observed_url.to_owned()),
+                    url: Some(chosen(observed_url.to_owned())),
                     power: Some(observed_power.to_owned()),
                     acknowledged: false,
                 },
@@ -370,7 +393,7 @@ impl DisplayService {
             previous,
             LanRevision {
                 revision,
-                url,
+                url: url.map(chosen),
                 power,
                 acknowledged: true,
             },

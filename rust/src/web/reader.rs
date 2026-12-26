@@ -100,6 +100,15 @@ impl ReaderSettings {
         }))
     }
 
+    #[cfg(test)]
+    pub(super) fn between(reader: &str, admin: &str) -> Self {
+        Self {
+            reader: normalize_origin(reader).unwrap(),
+            admin: normalize_origin(admin).unwrap(),
+            max_days: None,
+        }
+    }
+
     pub(super) fn create(
         self,
         path: PathBuf,
@@ -241,7 +250,7 @@ fn request_host(headers: &HeaderMap) -> Option<String> {
 
 pub(super) struct ReaderSite {
     pub(super) hub: Arc<ReaderHub>,
-    origin: String,
+    pub(super) origin: String,
     reader_host: String,
     admin_hosts: Vec<String>,
     build_id: String,

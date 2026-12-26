@@ -47,7 +47,8 @@ hors des plateformes qualifiées par cette recette. Aucun QEMU n'est prévu.
 ## Assemblage reproductible
 
 La compilation utilise Rust 1.95 ou ultérieur, GCC, CMake, `pkg-config` et le
-paquet Debian `libgtk-3-dev`. L'assemblage utilise Git,
+paquet Debian `libgtk-3-dev`. La console web, embarquée dans l'exécutable, est
+construite juste avant avec Node 26 et npm. L'assemblage utilise Git,
 `jq`, gzip et `dpkg-deb` avec `--root-owner-group` et XZ. Le répertoire de sortie
 doit être nouveau.
 
@@ -130,6 +131,11 @@ automatiquement. Après mise à niveau, l'opérateur vérifie les données et le
 redémarre explicitement. Les valeurs SMTP et autres secrets ne vont
 jamais dans le paquet. Le premier compte local utilise le code généré dans le
 répertoire privé d'état ; aucun compte ni mot de passe n'est livré.
+
+La nouvelle interface web, en cours de portage, est incluse dans l'exécutable et
+désactivée par défaut. Pour l'ajouter sous `/app/`, écrire
+`DISPLAY_CONTROL_CONSOLE_APP=1` dans `server.env` puis redémarrer le service ; les
+pages actuelles restent en place.
 
 Le client se lance explicitement dans la session X11 de l'utilisateur avec
 `display-control-client`, et récupère ses réglages d'environnement. Aucun

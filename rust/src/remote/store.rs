@@ -480,6 +480,11 @@ impl RemoteStore {
         self.set_desired(workspace, id, "url", value)
     }
 
+    /// Forget the chosen page: the display returns to the one it opened once paired.
+    pub fn reset_url(&self, workspace: &str, id: &str) -> Result<RemoteRow, StoreError> {
+        self.set_desired(workspace, id, "reset", "")
+    }
+
     pub fn set_power(
         &self,
         workspace: &str,
@@ -499,9 +504,13 @@ impl RemoteStore {
         self.write(|tx| {
             let mut row = row_in(tx, workspace, id)?;
             let is_v2 = row.protocol_major == Some(2);
-            let capability = if action == "url" {
-                row.url = normalize_http_url(value)
-                    .map_err(|error| StoreError::new(error.code(), error.status()))?;
+            let capability = if matches!(action, "url" | "reset") {
+                row.url = if action == "reset" {
+                    String::new()
+                } else {
+                    normalize_http_url(value)
+                        .map_err(|error| StoreError::new(error.code(), error.status()))?
+                };
                 "content.navigate"
             } else {
                 let capability = match value {

@@ -4,7 +4,7 @@ use askama::Template;
 use serde::Serialize;
 use url::form_urlencoded::Serializer;
 
-use crate::auth::ui::{AccessCopy, Locale, Page, Screen, qr_data_uri};
+use crate::auth::ui::{AccessCopy, FONT_CSS, Locale, Page, Screen, qr_data_uri};
 
 use super::state::{AgentError, PairingSnapshot};
 
@@ -143,6 +143,7 @@ fn shell<'a>(screen: Screen<'a>, text: &'static AccessCopy, output: &'a str) -> 
     page.identity = output;
     page.show_clock = true;
     page.show_status = true;
+    page.on_display = true;
     page
 }
 
@@ -150,6 +151,7 @@ fn shell<'a>(screen: Screen<'a>, text: &'static AccessCopy, output: &'a str) -> 
 #[template(path = "agent/link.html")]
 struct LinkTemplate<'a> {
     screen: Screen<'a>,
+    font: &'static str,
     snapshot: &'a PairingSnapshot,
     destination: String,
     first: &'a str,
@@ -160,6 +162,7 @@ pub(super) fn link(screen: Screen<'_>, snapshot: &PairingSnapshot) -> Result<Str
     let (first, last) = split_code(&snapshot.code);
     LinkTemplate {
         screen,
+        font: &FONT_CSS,
         snapshot,
         destination: controller_pairing(&snapshot.addresses.controller_url, snapshot),
         first,
@@ -213,4 +216,49 @@ fn with_query(origin: &str, values: &[(&str, &str)]) -> String {
         .extend_pairs(values.iter().copied())
         .finish();
     format!("{}/?{query}", origin.trim_end_matches('/'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::state::AgentAddresses;
+    use super::*;
+
+    #[test]
+    fn only_the_page_opened_on_a_phone_names_the_publisher() {
+        let screen = Screen {
+            locale: Locale::French,
+            nonce: "",
+            timezone: "UTC",
+            version: None,
+            low_power: false,
+        };
+        let snapshot = PairingSnapshot {
+            output: "HDMI-1".into(),
+            code: "482915".into(),
+            expires_at: 1,
+            addresses: AgentAddresses {
+                agent_url: "https://192.0.2.22:8781".into(),
+                agent_fingerprint: "ab".repeat(32),
+                controller_url: "https://192.0.2.10:8443".into(),
+                public_url: String::new(),
+                remote_url: String::new(),
+            },
+            remote_admin_origin: String::new(),
+        };
+        let phone = link(screen, &snapshot).ok().unwrap();
+        assert!(phone.contains("Display Control · Édité par <a href=\"https://www.twtcloud.com\""));
+        let shown = [
+            pairing(screen, &snapshot).ok().unwrap(),
+            status(screen, "HDMI-1", true).ok().unwrap(),
+            status(screen, "HDMI-1", false).ok().unwrap(),
+        ];
+        for page in &shown {
+            assert!(page.contains("class=\"device\""));
+            assert!(!page.contains("TWT Cloud"));
+        }
+        for page in shown.iter().chain([&phone]) {
+            assert!(page.contains("src:url(data:font/woff2;base64,d09GMg"));
+            assert!(!page.contains(crate::APPLICATION_VERSION));
+        }
+    }
 }
