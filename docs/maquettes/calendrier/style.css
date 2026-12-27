@@ -71,7 +71,7 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .coupe { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .telephone { display: none !important; }
-:is(a, button, summary):focus-visible, .carte-choix:has(:focus-visible), .jour-choix:has(:focus-visible), .onglets label:has(:focus-visible) {
+:is(a, button, summary):focus-visible, .carte-choix:has(:focus-visible), .jour-choix:has(:focus-visible), .nuance:has(:focus-visible), .onglets label:has(:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -134,13 +134,13 @@ main { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y
 
 /* Une vue par adresse (#semaine, #pages…) : aucun script. */
 .vue { display: none; }
-.vue:target, body:not(:has(.vue:target)) #semaine { display: block; }
-body:has(#pages:target) .fil [data-vue="pages"],
+.vue:target, body:not(:has(.vue:target, #page:target)) #semaine, body:has(#page:target) #pages { display: block; }
+body:has(#pages:target, #page:target) .fil [data-vue="pages"],
 body:has(#fiche:target) .fil [data-vue="fiche"],
-body:not(:has(#pages:target, #fiche:target)) .fil [data-vue="calendrier"] { display: flex; }
-body:has(#pages:target) .menu [data-menu="pages"],
+body:not(:has(#pages:target, #page:target, #fiche:target)) .fil [data-vue="calendrier"] { display: flex; }
+body:has(#pages:target, #page:target) .menu [data-menu="pages"],
 body:has(#fiche:target) .menu [data-menu="ecrans"],
-body:not(:has(#pages:target, #fiche:target)) .menu [data-menu="calendrier"] { background: var(--teinte); }
+body:not(:has(#pages:target, #page:target, #fiche:target)) .menu [data-menu="calendrier"] { background: var(--teinte); }
 body:not(:has(.vue:target, .fond:target)) .maquette [href="#semaine"] { background: var(--contraste); color: var(--sur-contraste); }
 
 .page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 32px; }
@@ -184,7 +184,7 @@ body:not(:has(.vue:target, .fond:target)) .maquette [href="#semaine"] { backgrou
 .champ { display: grid; gap: 8px; min-width: 0; }
 .champ > span, legend { padding: 0; font-weight: 500; line-height: 21px; }
 .champ small, .note { color: var(--discret); font-size: 13px; line-height: 18px; text-wrap: pretty; }
-:is(input:is([type="time"], [type="date"], [type="search"]), select) {
+:is(input:is([type="text"], [type="time"], [type="date"], [type="search"]), select) {
   width: 100%;
   height: 36px;
   padding: 0 12px;
@@ -198,6 +198,15 @@ body:not(:has(.vue:target, .fond:target)) .maquette [href="#semaine"] { backgrou
 .choix-liste { position: relative; display: block; }
 .choix-liste select { appearance: none; padding-right: 34px; cursor: pointer; text-overflow: ellipsis; }
 .choix-liste > .i { position: absolute; top: 50%; right: 11px; translate: 0 -50%; pointer-events: none; }
+.choix-page > .pastille { position: absolute; top: 50%; left: 12px; margin: 0; translate: 0 -50%; pointer-events: none; }
+.choix-page select { padding-left: 32px; }
+.choix-page:has(option:nth-child(1):checked) { --repere: light-dark(#4b916e, #93d6b1); }
+.choix-page:has(option:nth-child(2):checked) { --repere: light-dark(#616a1c, #97a451); }
+.choix-page:has(option:nth-child(3):checked) { --repere: light-dark(#b06fa7, #eac2ea); }
+.choix-page:has(option:nth-child(4):checked) { --repere: light-dark(#a9792b, #e5ba6f); }
+.choix-page:has(option:nth-child(5):checked) { --repere: light-dark(#6652b5, #9383d9); }
+.choix-page:has(option:nth-child(6):checked) { --repere: light-dark(#6a391e, #a77254); }
+.choix-page:has(option:nth-child(7):checked) { --repere: light-dark(#9e3263, #dc7c9e); }
 .choix-liste.avec-icone select { padding-left: 34px; font-weight: 500; }
 .choix-liste.avec-icone > .i:first-child { right: auto; left: 11px; color: var(--discret); }
 
@@ -269,7 +278,7 @@ body:not(:has(.vue:target, .fond:target)) .maquette [href="#semaine"] { backgrou
 .creneau.actuel { box-shadow: inset 0 0 0 2px var(--bleu); }
 .creneau.court { display: flex; align-items: center; padding-block: 0; }
 .etiquette, .creneau .etiquette { display: inline-flex; align-items: center; gap: 4px; }
-.en-cours { display: flex; align-items: center; gap: 6px; margin-top: 15px; color: var(--texte); font-weight: 500; }
+.en-cours { display: flex; align-items: center; gap: 6px; margin-top: 15px; color: var(--texte); font-weight: 500; white-space: nowrap; }
 .en-cours::before, .puce-bleue { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bleu); }
 .colonne > .repere { height: 20px; translate: 0 -10px; z-index: 1; }
 .repere a { display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 8px; border-radius: 6px; background: var(--base); box-shadow: 0 0 0 1px var(--ligne); color: var(--discret); font-size: 12px; white-space: nowrap; }
@@ -277,10 +286,26 @@ body:not(:has(.vue:target, .fond:target)) .maquette [href="#semaine"] { backgrou
 .legende { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .legende li { display: flex; align-items: center; gap: 7px; }
 .legende i { width: 18px; height: 14px; padding: 0; border-radius: 4px; }
+.legende .pastille { width: 10px; height: 14px; margin: 0; border-radius: 3px; }
 .legende .i { width: 14px; }
 
+/* Une couleur par page : un fond clair et un repère. Contrastes mesurés dans les deux thèmes : 4,5 pour le texte, 3 pour le repère. */
+.p-ocre { --fond-page: light-dark(#fbeedd, #302615); --repere: light-dark(#a9792b, #e5ba6f); }
+.p-violet { --fond-page: light-dark(#efeeff, #282536); --repere: light-dark(#6652b5, #9383d9); }
+.p-sauge { --fond-page: light-dark(#e2f6ea, #192d22); --repere: light-dark(#4b916e, #93d6b1); }
+.p-framboise { --fond-page: light-dark(#ffe9f1, #352128); --repere: light-dark(#9e3263, #dc7c9e); }
+.p-brun { --fond-page: light-dark(#ffebe1, #352319); --repere: light-dark(#6a391e, #a77254); }
+.p-olive { --fond-page: light-dark(#eff3df, #262a17); --repere: light-dark(#616a1c, #97a451); }
+.p-mauve { --fond-page: light-dark(#fbeaf8, #302230); --repere: light-dark(#b06fa7, #eac2ea); }
+.creneau[class*=" p-"], .creneau.alterne { position: relative; padding-left: 16px; }
+.creneau[class*=" p-"] { background: var(--fond-page); }
+.creneau[class*=" p-"]::before, .creneau.alterne::before { content: ""; position: absolute; inset: 6px auto 6px 6px; width: 4px; border-radius: 2px; background: var(--repere); }
+.creneau.alterne::before, .pastille.trois { background: linear-gradient(light-dark(#6652b5, #9383d9) 33%, light-dark(#6a391e, #a77254) 33% 67%, light-dark(#9e3263, #dc7c9e) 67%); }
+.pastille { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--repere); font-style: normal; }
+.cadre[class*=" p-"] { background: var(--fond-page); box-shadow: none; color: var(--repere); }
+
 /* Une journée, tous les écrans. */
-.journee { display: grid; grid-template-columns: 188px minmax(0, 1fr); }
+.journee { display: grid; grid-template-columns: 176px minmax(0, 1fr); }
 .journee > * { border-top: 1px solid var(--filet); }
 .journee > :nth-child(-n + 2) { border-top: 0; }
 .journee .axe { position: relative; height: 40px; margin-right: 12px; color: var(--discret); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -299,9 +324,12 @@ body:not(:has(.vue:target, .fond:target)) .maquette [href="#semaine"] { backgrou
 .piste::after { content: ""; position: absolute; inset-block: 0; left: calc(var(--maintenant) / 24 * 100%); width: 2px; background: var(--bleu); }
 .piste > li { position: absolute; z-index: 1; inset-block: 14px; left: calc(var(--d) / 24 * 100% + 1px); width: calc((var(--f) - var(--d)) / 24 * 100% - 2px); }
 .piste > .habituelle { display: flex; align-items: center; justify-content: center; color: var(--discret); font-size: 12px; }
-.piste > .habituelle span { padding: 2px 6px; border-radius: 4px; background: var(--base); }
-.piste .creneau { padding: 7px; }
-.piste .creneau b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.piste > .habituelle .pastille { width: 8px; height: 8px; margin-right: 4px; }
+.piste > .habituelle span { padding: 2px 4px; white-space: nowrap; border-radius: 4px; background: var(--base); }
+.piste .creneau { padding: 7px 3px 7px 7px; }
+.piste .creneau:is([class*=" p-"], .alterne) { padding-left: 13px; }
+.piste .creneau::before { left: 5px; width: 3px; }
+.piste .creneau b { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .piste .creneau.icone-seule { display: flex; align-items: center; justify-content: center; padding: 0; }
 .piste .en-cours { margin-top: 3px; white-space: nowrap; }
 .piste .en-cours::before { display: none; }
@@ -321,6 +349,7 @@ body:not(:has(.vue:target, .fond:target)) .maquette [href="#semaine"] { backgrou
 .liste-jour a, .liste-jour div { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; min-height: 60px; padding: 10px 16px; }
 .liste-jour time { align-self: start; padding-top: 1px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .liste-jour b { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.liste-jour .pastille { margin-right: 0; }
 .liste-jour small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--discret); font-size: 13px; }
 .liste-jour .vide b { color: var(--discret); font-weight: 400; }
 .liste-jour .actuel { box-shadow: inset 0 0 0 2px var(--bleu); }
@@ -421,6 +450,12 @@ tbody tr:hover { background: light-dark(#f8f8f8, #171717); }
 .carte-choix.haute { align-items: flex-start; padding: 12px; }
 .carte-choix.haute input { margin-top: 3px; }
 :is(input[type="radio"], input[type="checkbox"]) { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--contraste); }
+.nuancier { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.nuance { position: relative; display: flex; align-items: center; min-height: 40px; padding: 0 10px; border-radius: 8px; background: var(--fond-page); box-shadow: 0 0 0 1px var(--ligne); font-size: 13px; font-weight: 500; cursor: pointer; }
+.nuance .pastille { width: 12px; height: 12px; }
+.nuance input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.nuance:has(:checked) { box-shadow: 0 0 0 2px var(--contraste); }
+.nuance:has(:checked)::after { content: "✓"; margin-left: auto; }
 .jours-choix { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .jour-choix { position: relative; display: flex; align-items: center; justify-content: center; height: 36px; border-radius: 8px; box-shadow: 0 0 0 1px var(--contour-champ); font-weight: 500; cursor: pointer; }
 .jour-choix input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -457,6 +492,7 @@ form:has([value="rafraichir"]:checked) .deux.horaires { grid-template-columns: m
 .comparaison .creneau { padding: 7px 10px; }
 .comparaison .creneau span { white-space: nowrap; }
 /* Le texte du nouveau créneau commence après la zone commune : une demi-heure sur trois heures et demie. */
+.comparaison li:nth-child(1) .creneau { padding-left: 16px; }
 .comparaison li:nth-child(2) .creneau { padding-left: calc(100% / 7 + 8px); }
 .comparaison .croise { position: absolute; inset-block: -4px; left: 0; height: auto; border-radius: 4px; border: 2px dashed var(--alerte); background: var(--alerte-fond); pointer-events: none; }
 .remplaces { border-radius: 8px; box-shadow: 0 0 0 1px var(--ligne); }
@@ -470,6 +506,7 @@ form:has([value="rafraichir"]:checked) .deux.horaires { grid-template-columns: m
 
 /* Sous 1280 px, un créneau de trois heures est trop étroit pour son nom sur l’axe de la journée. */
 @media (max-width: 1279px) {
+  .colonne .en-cours::before { display: none; }
   .journee.bureau { display: none; }
   .journee.bureau ~ .telephone { display: block !important; }
   .carte:has(.journee) .bureau { display: none; }
@@ -504,7 +541,7 @@ form:has([value="rafraichir"]:checked) .deux.horaires { grid-template-columns: m
   .pied i { display: none; }
   .bouton, .bouton.mini { height: 44px; }
   .bouton.carre, .bouton.mini.carre { width: 44px; }
-  :is(input:is([type="time"], [type="date"], [type="search"]), select) { height: 44px; font-size: 16px; }
+  :is(input:is([type="text"], [type="time"], [type="date"], [type="search"]), select) { height: 44px; font-size: 16px; }
   .cherche .i { top: 14px; }
   .entete .actions { width: 100%; }
   .entete .actions > * { flex: 1; }
@@ -537,6 +574,8 @@ form:has([value="rafraichir"]:checked) .deux.horaires { grid-template-columns: m
   .fenetre > footer { padding: 10px; }
   .fenetre > footer > .bouton.nu { background: var(--controle); box-shadow: 0 0 0 1px var(--ligne); }
   .jour-choix { height: 44px; }
+  .nuancier { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nuance { min-height: 44px; }
   .jours-choix { gap: 4px; }
   .carte-choix { padding: 8px 10px; gap: 8px; line-height: 18px; }
   .comparaison li { height: 64px; }

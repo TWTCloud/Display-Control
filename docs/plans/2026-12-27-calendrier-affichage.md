@@ -1,6 +1,6 @@
 # Calendrier d’affichage de TWT Cast
 
-État au 27/12/2026 : proposition, rien n’est codé. Constats relevés sur `main` à `6e4868f`.
+État au 27/12/2026 : maquette et règles validées, rien n’est codé. Constats relevés sur `main` à `6e4868f`.
 Maquette : [`docs/maquettes/calendrier/`](../maquettes/calendrier/README.md).
 
 ## But
@@ -12,6 +12,9 @@ garde une seule page jusqu’à ce que quelqu’un en envoie une autre.
 
 **Pages enregistrées.** Un nom et un lien. Dans le calendrier, on choisit une page par son nom. Changer le
 lien le change partout où la page est utilisée.
+
+**Couleur.** Chaque page enregistrée a une couleur discrète, attribuée automatiquement et modifiable. Elle
+suit la page partout : semaine, journée, liste du téléphone, pages enregistrées. Le nom reste toujours écrit.
 
 **Page habituelle.** Celle que l’écran affiche en dehors des créneaux. C’est la page unique d’aujourd’hui :
 un écran sans calendrier ne change pas de comportement.
@@ -26,7 +29,9 @@ durée : il n’entre jamais en conflit avec un créneau.
 **Priorité.** Date précise, puis créneau de la semaine, puis page habituelle. Deux créneaux de même niveau ne
 peuvent pas se chevaucher : l’interface montre le conflit et propose une correction.
 
-**Changement à la main.** Il tient jusqu’au début du créneau suivant. La fiche de l’écran le dit et propose
+**Changement à la main.** Il tient jusqu’au prochain changement prévu : le début ou la fin d’un créneau. Une
+page mise à 14:00 pendant « Menu du midi » laisse donc la place à l’accueil à 14:30. Sans changement à venir,
+il dure sans limite. La fiche de l’écran dit jusqu’à quand, ou qu’il n’y a pas de limite, et propose
 « Reprendre le programme ».
 
 **Copie.** Une semaine vers la suivante, ou vers d’autres écrans. Avant de remplacer des créneaux,
@@ -34,6 +39,9 @@ l’interface montre lesquels.
 
 **Heure.** Le fuseau horaire se règle une fois et s’affiche dans le calendrier. Les changements d’heure sont
 traités.
+
+**Panne du contrôleur.** L’écran garde la dernière page, avec un signe discret. La console continue de
+signaler l’écran injoignable. Un écran qui n’a jamais eu de page garde l’écran d’attente actuel.
 
 **Calcul.** Le contrôleur calcule ce que l’écran doit afficher maintenant. Il ne rejoue pas une suite
 d’événements : après une coupure, l’écran reprend la bonne page.
@@ -51,6 +59,34 @@ d’événements : après une coupure, l’écran reprend la bonne page.
 - **Copie vers un autre écran** : les créneaux de la semaine et ceux d’un seul jour. La page habituelle de
   l’écran d’arrivée ne change pas. « Écran éteint » n’est pas copié vers un écran qui ne sait pas s’éteindre.
 - **Écran sans créneau** : « Changer la page » change sa page habituelle, comme aujourd’hui.
+
+### Couleurs des pages
+
+Une palette fixe de sept couleurs. À l’enregistrement, la page reçoit la moins utilisée de l’espace, dans
+l’ordre du tableau ; au-delà de sept pages, les couleurs se répètent.
+
+| Couleur | Fond clair | Repère clair | Fond sombre | Repère sombre |
+| --- | --- | --- | --- | --- |
+| Sauge | `#e2f6ea` | `#4b916e` | `#192d22` | `#93d6b1` |
+| Ocre | `#fbeedd` | `#a9792b` | `#302615` | `#e5ba6f` |
+| Violet | `#efeeff` | `#6652b5` | `#282536` | `#9383d9` |
+| Brun | `#ffebe1` | `#6a391e` | `#352319` | `#a77254` |
+| Olive | `#eff3df` | `#616a1c` | `#262a17` | `#97a451` |
+| Framboise | `#ffe9f1` | `#9e3263` | `#352128` | `#dc7c9e` |
+| Mauve | `#fbeaf8` | `#b06fa7` | `#302230` | `#eac2ea` |
+
+Contrastes calculés, au plus bas des deux thèmes : 13,4 pour le nom, 4,68 pour l’heure, 3,2 pour le repère. Les sept repères
+restent distincts dans les deux daltonismes rouge-vert, par le calcul. Le bleu est réservé aux actions et à
+« En ce moment ».
+
+La couleur ne porte jamais seule une information :
+
+- « En ce moment » : contour bleu, point rond et texte ;
+- « Un seul jour » : contour noir ou blanc, étoile et texte ;
+- « Écran éteint » : fond à points et icône, sans couleur de page ;
+- plusieurs pages en alternance : fond neutre et repère à trois couleurs.
+
+Une page habituelle donnée par un simple lien, sans page enregistrée, n’a pas de couleur.
 
 ## Ce que dit le code
 
@@ -71,6 +107,8 @@ d’événements : après une coupure, l’écran reprend la bonne page.
 
 ### Quand le contrôleur ne répond plus
 
+Voici le comportement actuel, à remplacer en premier (voir « Ordre des travaux ») :
+
 | Écran | Aujourd’hui |
 | --- | --- |
 | Agent du réseau local | Contrôle toutes les 10 secondes ; après trois échecs, « Contrôleur indisponible » remplace la page (`rust/src/agent/runtime.rs:282`, `rust/src/agent/lan.rs:481`) |
@@ -87,10 +125,14 @@ Une fonction sans effet reçoit les créneaux, le changement à la main, le fuse
 l’écran doit faire et l’heure du prochain changement. Elle porte toutes les règles et se teste sans serveur,
 sans écran et sans attendre.
 
-1. Changement à la main, si aucun créneau n’a commencé depuis.
+1. Changement à la main, si le programme n’a pas changé depuis.
 2. Créneau d’un seul jour en cours.
 3. Créneau de la semaine en cours.
 4. Page habituelle.
+
+Le programme change quand le créneau suivi change, ou quand on passe d’un créneau à la page habituelle et
+inversement. Un créneau de la semaine caché par un créneau d’un seul jour ne compte donc pas. Un
+rafraîchissement non plus.
 
 ### Envoi
 
@@ -132,7 +174,7 @@ Migration 13. Les noms sont indicatifs. Tout est rattaché à l’espace, comme 
 
 | Table | Contenu |
 | --- | --- |
-| `saved_pages` | espace, nom (unique dans l’espace), lien |
+| `saved_pages` | espace, nom (unique dans l’espace), lien, couleur (une des sept) |
 | `schedule_slots` | écran, genre (semaine ou date), jours, premier jour, dernier jour facultatif, début et fin en minutes depuis minuit, action (`page`, `rotation`, `off`, `usual`) |
 | `schedule_slot_pages` | créneau, rang, page enregistrée, durée en secondes ; une seule ligne sans durée pour « afficher une page » |
 | `schedule_refreshes` | écran, jours ou date, premier et dernier jour, minute |
@@ -149,22 +191,27 @@ Migration 13. Les noms sont indicatifs. Tout est rattaché à l’espace, comme 
 - Le contrôle du chevauchement se fait sur le serveur, dans la même transaction que l’écriture. La console
   affiche sa réponse.
 
-## Le programme doit-il aussi être gardé par l’agent ?
+## Panne du contrôleur
 
-**Avis : non pour les deux premières étapes.** Le contrôleur suffit.
+**Décision : l’écran garde la dernière page.** Elle vaut pour l’agent du réseau local, l’agent distant et le
+lecteur web, et se fait avant le calendrier.
 
-- Garder le programme dans l’agent ne sert à rien tant que l’agent remplace la page par « Contrôleur
-  indisponible » après une trentaine de secondes. C’est ce comportement qu’il faut revoir en premier.
-- Deux calculs, l’un dans le contrôleur et l’autre dans l’agent, peuvent se contredire : versions
-  différentes, horloge de l’appareil fausse, changement à la main non reçu.
-- Le lecteur web ne pourrait pas suivre de la même façon : rechargé pendant la panne, il n’a plus rien.
+- L’agent ne remplace plus la page. Il ajoute un signe discret, qui ne cache pas le contenu et disparaît au
+  retour du contrôleur, sans recharger la page.
+- Un écran sans page garde l’écran d’attente actuel. Un écran éteint reste éteint.
+- Un appareil redémarré pendant la panne reprend la page gardée dans son fichier d’état.
+- Lecteur web : la page reste au-delà de 120 secondes. Le lecteur est lui-même servi par le contrôleur : s’il
+  est rechargé pendant la panne, ce qui est possible dépend du navigateur. À établir au codage.
+- La console et ses délais ne changent pas : l’écran y reste signalé injoignable.
 
-Suite conseillée, dans une tâche à part : d’abord garder la dernière page affichée pendant une panne, avec un
-signe discret. Ensuite, si les pannes durent assez pour gêner, envoyer à l’agent les prochaines 48 heures déjà
-calculées, plutôt que les règles : l’agent n’aurait qu’à suivre une liste.
+### Le programme doit-il aussi être gardé par l’agent ?
 
-Conséquence à accepter d’ici là : pendant une panne du contrôleur, un écran ne change pas de page et un écran
-allumé ne s’éteint pas à l’heure prévue.
+**Avis : non pour les deux étapes.** Deux calculs, l’un dans le contrôleur et l’autre dans l’agent, peuvent se
+contredire : versions différentes, horloge de l’appareil fausse, changement à la main non reçu.
+
+Conséquence : pendant une panne, un écran garde sa page même si un créneau commence, et un écran allumé ne
+s’éteint pas à l’heure prévue. Si cela gêne, l’étape d’après serait d’envoyer à l’agent les prochaines
+48 heures déjà calculées, plutôt que les règles : il n’aurait qu’à suivre une liste.
 
 ## Tests indispensables
 
@@ -177,8 +224,10 @@ allumé ne s’éteint pas à l’heure prévue.
 | Priorité | Une soirée d’un seul jour passe devant le menu du soir, puis « Écran éteint » reprend à 2:00. |
 | Conflit | Refusé sur le serveur, même avec deux demandes au même moment. Deux créneaux bout à bout sont acceptés. Des périodes de validité séparées aussi. |
 | Écran hors ligne | Distant et web : la bonne page au retour, pas les précédentes. Local : nouvel essai jusqu’à réussite. Au plus un rafraîchissement rattrapé. |
-| Changement à la main | Tient jusqu’au créneau suivant, y compris après un redémarrage. « Reprendre le programme » l’efface. Même résultat depuis la console, MQTT et un jeton d’API. |
+| Changement à la main | S’arrête au début d’un créneau comme à la fin : mis à 14:00 pendant un créneau qui finit à 14:30, il laisse la place à la page habituelle à 14:30. Un créneau caché ou un rafraîchissement ne l’arrête pas. Sans changement à venir, il reste. Il survit à un redémarrage. « Reprendre le programme » l’efface. Même résultat depuis la console, MQTT et un jeton d’API. |
+| Panne du contrôleur | La page reste sur les trois sortes d’écran, avec le signe, puis le signe disparaît sans rechargement. Sans page : écran d’attente. Éteint : reste éteint. |
 | Écran sans calendrier | Aucun ordre envoyé par le calendrier. Les tests actuels passent sans être modifiés. |
+| Couleur | La moins utilisée est attribuée ; une valeur hors de la palette est refusée. |
 | Copie | La liste montrée est exactement ce qui est remplacé. Un échec n’efface rien. |
 | Séparation | Un espace ne lit ni ne modifie les pages et les créneaux d’un autre. |
 | Migration | De la version 12 à la version 13 sans perte de page. |
@@ -187,6 +236,12 @@ Essais réels avant publication : un agent du réseau local, un agent distant et
 coupure du réseau.
 
 ## Ordre des travaux
+
+Les travaux commencent une fois le renommage de l’outil fusionné. Une PR à la fois, chacune relisible seule.
+
+### Avant le calendrier : garder la dernière page
+
+Les trois sortes d’écran, avec leurs tests. Utile même sans calendrier.
 
 ### Étape 1 : programmer des pages
 
@@ -209,22 +264,20 @@ coupure du réseau.
    n’est pas assez fluide, l’agent et le lecteur web devront recevoir la suite de pages en une fois. Durée
    minimale proposée : 10 secondes.
 
-## Questions restantes
+## Décisions prises le 27/12/2026
 
-1. **Le retour à la page habituelle met-il fin à un changement à la main ?** Proposition : non, seul le début
-   d’un créneau le fait. Une page mise à 14:00 pendant « Menu du midi » reste donc après 14:30, jusqu’au menu du
-   soir. L’autre choix ferait revenir l’accueil dès 14:30.
-2. **Sans créneau à venir, un changement à la main dure-t-il sans limite ?** Proposition : oui, la fiche le dit
-   et garde le bouton « Reprendre le programme ».
-3. **Un écran éteint à la main doit-il se rallumer au créneau suivant ?** Proposition : oui, seulement si le
-   calendrier commande déjà son alimentation.
-4. **Un fuseau par espace ou un seul pour tout le contrôleur ?** Proposition : un par espace. Des écrans dans
-   plusieurs pays demanderaient un fuseau par écran, à ne pas prévoir maintenant.
-5. **Copie vers un autre écran : remplacer pour toujours ou pour une semaine ?** Proposition : pour toujours,
-   à partir de la semaine choisie. Les anciens créneaux reçoivent une date de fin et le passé reste lisible.
-6. **Les jetons d’API doivent-ils modifier le calendrier ?** Proposition : pas au départ.
-7. **Faut-il proposer une ressource partagée comme page enregistrée ?** À regarder à l’étape 1 : son lien dépend
-   d’un accès accordé écran par écran.
+1. **Changement à la main** : il s’arrête au prochain changement prévu, début ou fin d’un créneau. Sans
+   changement à venir, il dure sans limite et la fiche le dit.
+2. **Écran éteint à la main** : il se rallume au prochain changement prévu, seulement si le calendrier commande
+   déjà son alimentation.
+3. **Fuseau** : un par espace.
+4. **Copie vers un autre écran** : elle remplace pour toujours, à partir de la semaine choisie. Les anciens
+   créneaux reçoivent une date de fin et le passé reste lisible.
+5. **Jetons d’API** : pas d’accès au calendrier au départ.
+6. **Panne du contrôleur** : l’écran garde la dernière page, avec un signe discret.
 
-À vérifier pendant le codage : l’ordre envoyé à un écran dont la base vient d’être restaurée
-(`restore_pending`, `rust/src/surfaces.rs:59`).
+## À établir pendant le codage
+
+- Une ressource partagée peut-elle devenir une page enregistrée ? Son lien dépend d’un accès accordé écran par
+  écran.
+- L’ordre envoyé à un écran dont la base vient d’être restaurée (`restore_pending`, `rust/src/surfaces.rs:59`).

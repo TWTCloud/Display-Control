@@ -21,8 +21,11 @@ du clair au sombre. Sans choix, la maquette suit le réglage de votre appareil.
 | 7 | `#fiche` | La fiche d’un écran dont la page a été changée à la main |
 | 8 | `#vide` | Un écran sans créneau, et la première action |
 | 9 | `#repete` | La modification d’un créneau répété : ce jour, à partir de ce jour, ou toujours |
+| 10 | `#page` | Le nom, le lien et la couleur d’une page enregistrée |
 
 Au téléphone et sur une fenêtre étroite, la semaine devient une liste, un jour à la fois.
+
+Chaque page garde sa couleur partout. Un carré ou une barre signale une page ; un point rond, un état.
 
 ## Ce que la maquette ne fait pas
 
@@ -36,7 +39,8 @@ Au téléphone et sur une fenêtre étroite, la semaine devient une liste, un jo
 
 ## D’où vient le style
 
-De la console de `console/` : mêmes couleurs, mêmes polices, mêmes tailles, mêmes boutons. Deux entrées
+De la console de `console/` : mêmes couleurs, mêmes polices, mêmes tailles, mêmes boutons. Les sept couleurs
+de page sont nouvelles ; leurs valeurs et leurs contrastes sont dans le plan. Deux entrées
 s’ajoutent au menu : « Calendrier » et « Pages enregistrées ». Le bouton « Rafraîchir » garde son nom.
 
 L’exemple est inventé : un restaurant, trois écrans, une semaine de janvier 2027. Tous les liens sont en
