@@ -230,7 +230,7 @@ test("Console dans Chromium, jetons d’API, sessions ouvertes et page d’erreu
   const useToken = () => program.request("/app/api/state", { headers: { authorization: "Bearer " + token } });
   const accepted = await useToken();
   assert.equal(accepted.status, 200, "Le jeton montré ouvre l’API.");
-  assert.equal(JSON.parse(accepted.body).email, account.email);
+  assert.deepEqual(JSON.parse(accepted.body).displays, []);
   await button(dialog, "J’ai rangé mon jeton").click();
   await gone(dialog);
   assert.ok(!(await page.content()).includes(token), "Le jeton n’est plus dans la page.");
