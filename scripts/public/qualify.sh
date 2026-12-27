@@ -30,8 +30,8 @@ export_docker_oci() {
     .config.mediaType = "application/vnd.oci.image.config.v1+json" |
     .layers[].mediaType = "application/vnd.oci.image.layer.v1.tar+gzip" |
     .annotations = {
-      "io.twtcloud.display-control.debian.build-manifest.digest": $debian,
-      "io.twtcloud.display-control.candidate.ordinal": $ordinal
+      "io.twtcloud.twt-cast.debian.build-manifest.digest": $debian,
+      "io.twtcloud.twt-cast.candidate.ordinal": $ordinal
     }
   ' "$source/manifest.json" > "$manifest"
   digest_list="$(jq -er '[.config.digest, .layers[].digest] | unique[]' "$manifest")"
@@ -64,13 +64,13 @@ if [[ $# == 1 ]]; then
   [[ -d "$(dirname -- "$channel_dir")" ]]
   ordinal="${GITHUB_RUN_NUMBER:?}"
   [[ "$ordinal" =~ ^[1-9][0-9]{0,14}$ ]]
-  export DISPLAY_CONTROL_BUILD_ORDINAL="$ordinal"
+  export TWT_CAST_BUILD_ORDINAL="$ordinal"
   build_args+=(--build-arg "APP_VERSION=0.8.3-beta1.r${ordinal}.g${GITHUB_SHA:0:7}")
 fi
 
-# The promotion admission checker is runner-side tooling.
-python3 -B -m unittest discover -s scripts/public -p 'test_promote_admission.py' -v
-image="display-control-qualification:${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+# The promotion admission and product name checkers are runner-side tooling.
+python3 -B -m unittest discover -s scripts/public -p 'test_*.py' -v
+image="twt-cast-qualification:${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 cleanup() {
   docker image rm "$image" >/dev/null 2>&1 || true
   if [[ -n "$channel_work" ]]; then
@@ -92,7 +92,7 @@ if [[ -n "$changes" ]]; then
 fi
 docker build --platform linux/amd64 --pull -f Dockerfile -t "$image" \
   "${build_args[@]}" \
-  --label org.opencontainers.image.source=https://github.com/TWTCloud/Display-Control \
+  --label org.opencontainers.image.source=https://github.com/TWTCloud/twt-cast \
   --label "org.opencontainers.image.revision=$GITHUB_SHA" .
 tested_image_id="$(docker image inspect "$image" --format '{{.Id}}')"
 [[ "$tested_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -108,6 +108,7 @@ else
   candidate="$channel_work/artifact"
   mkdir -- "$candidate"
   bash packaging/public-debian/qualify.sh "$candidate/debian"
+  bash scripts/public/upgrade-from-display-control.sh "$image" "$candidate/debian"
 
   export_docker_oci "$tested_image_id" "$channel_work/docker" "$candidate/candidate" \
     "$candidate/debian/build-manifest.json"
