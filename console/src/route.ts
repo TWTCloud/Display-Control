@@ -21,5 +21,9 @@ export const aller = (chemin: string): void => {
 /** Comme `aller`, sans que « Précédent » ramène à une étape dont le code a servi. */
 export const remplacer = (chemin: string): void => window.location.replace(lien(chemin));
 
+/** La semaine d’un écran, choisi ou non, ou la journée de tous. */
+export const estCalendrier = ([section, vue, ecran, ...reste]: string[]): boolean =>
+  section === "calendrier" && reste.length === 0 && (vue === undefined || (vue === "tous" && ecran === undefined) || (vue === "ecran" && ecran !== undefined));
+
 export const trouverEcran = (ecrans: readonly Ecran[], segments: string[]): Ecran | undefined =>
   ecrans.find((ecran) => cheminEcran(ecran) === `/${segments.join("/")}`);

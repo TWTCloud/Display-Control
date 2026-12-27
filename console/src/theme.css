@@ -97,6 +97,293 @@
 }
 
 /*
+ * Calendrier. `--d` et `--f` sont le début et la fin d’un créneau, en heures. Une couleur par page : un fond clair
+ * et un repère. Contrastes mesurés dans les deux thèmes : 4,5 pour le texte, 3 pour le repère.
+ */
+@layer components {
+  .page-sage {
+    --fond-page: light-dark(#e2f6ea, #192d22);
+    --repere: light-dark(#4b916e, #93d6b1);
+  }
+  .page-ochre {
+    --fond-page: light-dark(#fbeedd, #302615);
+    --repere: light-dark(#a9792b, #e5ba6f);
+  }
+  .page-violet {
+    --fond-page: light-dark(#efeeff, #282536);
+    --repere: light-dark(#6652b5, #9383d9);
+  }
+  .page-brown {
+    --fond-page: light-dark(#ffebe1, #352319);
+    --repere: light-dark(#6a391e, #a77254);
+  }
+  .page-olive {
+    --fond-page: light-dark(#eff3df, #262a17);
+    --repere: light-dark(#616a1c, #97a451);
+  }
+  .page-raspberry {
+    --fond-page: light-dark(#ffe9f1, #352128);
+    --repere: light-dark(#9e3263, #dc7c9e);
+  }
+  .page-mauve {
+    --fond-page: light-dark(#fbeaf8, #302230);
+    --repere: light-dark(#b06fa7, #eac2ea);
+  }
+
+  .pastille {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--repere, var(--color-kumo-interact));
+  }
+
+  .creneau {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    padding: 4px 8px 4px 16px;
+    border-radius: 6px;
+    background: var(--fond-page, var(--color-kumo-tint));
+    box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+    color: var(--text-color-kumo-subtle);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+  .creneau::before {
+    content: "";
+    position: absolute;
+    inset: 5px auto 5px 6px;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--repere, var(--color-kumo-interact));
+  }
+  .creneau > :is(b, span) {
+    max-width: 100%;
+  }
+  .creneau > b {
+    color: var(--text-color-kumo-default);
+    font-size: 13px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .creneau.unique {
+    box-shadow: inset 0 0 0 1.5px var(--color-kumo-contrast);
+  }
+  .creneau.actuel {
+    box-shadow: inset 0 0 0 2px var(--maintenant);
+  }
+  .creneau.court {
+    justify-content: center;
+    padding-block: 0;
+    white-space: nowrap;
+  }
+  .creneau.court::before {
+    inset-block: 3px;
+  }
+  .creneau.court > b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  button.creneau {
+    cursor: pointer;
+  }
+  button.creneau:hover {
+    box-shadow: inset 0 0 0 1px light-dark(oklch(66% 0 0), oklch(52% 0 0));
+  }
+  button.creneau:focus-visible {
+    outline: 2px solid var(--color-kumo-focus);
+    outline-offset: 1px;
+  }
+
+  .calendrier {
+    --heure: 26px;
+    --maintenant: oklch(0.5772 0.2324 260);
+    --maintenant-fond: oklch(0.5195 0.2324 260);
+  }
+  .etiquette-heure {
+    position: absolute;
+    z-index: 2;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: var(--maintenant-fond);
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .nuance {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--fond-page);
+    box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+    color: var(--text-color-kumo-default);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .nuance > input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .nuance > svg {
+    visibility: hidden;
+    margin-left: auto;
+  }
+  .nuance:has(:checked) {
+    box-shadow: inset 0 0 0 2px var(--color-kumo-contrast);
+    font-weight: 500;
+  }
+  .nuance:has(:checked) > svg {
+    visibility: visible;
+  }
+  .nuance:has(:focus-visible) {
+    outline: 2px solid var(--color-kumo-focus);
+    outline-offset: 2px;
+  }
+
+  /* Une semaine : les heures descendent. */
+  .colonne {
+    position: relative;
+    height: calc(24 * var(--heure));
+    background-image: repeating-linear-gradient(to bottom, transparent 0 calc(2 * var(--heure) - 1px), var(--color-kumo-hairline) calc(2 * var(--heure) - 1px) calc(2 * var(--heure)));
+  }
+  .colonne > li {
+    position: absolute;
+    inset-inline: 3px;
+    top: calc(var(--d) * var(--heure) + 1px);
+    height: max(16px, calc((var(--f) - var(--d)) * var(--heure) - 3px));
+  }
+  .colonne > .repere {
+    z-index: 1;
+    left: auto;
+    top: calc(var(--d) * var(--heure) - 10px);
+    height: 20px;
+  }
+  .colonne > .trait {
+    z-index: 1;
+    inset-inline: 0;
+    top: calc(var(--d) * var(--heure) - 1px);
+    height: 2px;
+    background: var(--maintenant);
+    pointer-events: none;
+  }
+
+  /* Une journée : les heures vont vers la droite. */
+  .piste {
+    position: relative;
+    height: 92px;
+    margin-right: 12px;
+    background-image: repeating-linear-gradient(to right, var(--color-kumo-hairline) 0 1px, transparent 1px calc(100% / 12));
+  }
+  .piste > li {
+    position: absolute;
+    z-index: 1;
+    inset-block: 14px;
+    left: calc(var(--d) / 24 * 100% + 1px);
+    width: calc((var(--f) - var(--d)) / 24 * 100% - 2px);
+  }
+  .piste > .trait {
+    z-index: 0;
+    inset-block: 0;
+    left: calc(var(--d) / 24 * 100%);
+    width: 2px;
+    background: var(--maintenant);
+    pointer-events: none;
+  }
+  .piste .creneau {
+    padding: 7px 3px 7px 13px;
+  }
+  .piste .creneau::before {
+    left: 5px;
+    width: 3px;
+  }
+  .piste .creneau > :is(b, span) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Un jour de la semaine, coché ou choisi : la case native reste dessous, pour le clavier et les lecteurs d’écran. */
+  .jour-choix {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px light-dark(oklch(66% 0 0), oklch(52% 0 0));
+    color: var(--text-color-kumo-default);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .jour-choix.haut {
+    height: 52px;
+    box-shadow: none;
+    color: var(--text-color-kumo-subtle);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+  }
+  .jour-choix > b {
+    color: var(--text-color-kumo-default);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .jour-choix > input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .jour-choix:hover {
+    background: var(--color-kumo-tint);
+  }
+  .jour-choix:has(:checked),
+  .jour-choix:has(:checked) > b {
+    background: var(--color-kumo-contrast);
+    color: var(--color-kumo-base);
+  }
+  .jour-choix:has(:focus-visible) {
+    outline: 2px solid var(--color-kumo-focus);
+    outline-offset: 2px;
+  }
+  .jour-choix.aujourdhui::after {
+    content: "";
+    position: absolute;
+    bottom: 3px;
+    width: 14px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+}
+
+/*
  * Règle que Base UI écrit d’ordinaire dans la page (listes déroulantes, zones défilantes) : recopiée ici, la
  * politique de contenu la refusant. À revoir à chaque montée de version de Kumo.
  */
@@ -216,6 +503,12 @@
   [data-slot="input-group"],
   .kumo-tabs-list {
     height: 44px;
+  }
+  .jour-choix:not(.haut) {
+    height: 44px;
+  }
+  .nuance {
+    min-height: 44px;
   }
   .cible,
   [data-kumo-component="DropdownMenu"]:is([data-kumo-part="item"], [data-kumo-part="link-item"]),

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Breadcrumbs, Button, DropdownMenu, LayerDialog, Sidebar, useSidebar } from "@cloudflare/kumo";
 import {
-  ArrowUUpLeftIcon, BookOpenIcon, CaretUpDownIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MagnifyingGlassIcon, MonitorIcon, MoonIcon,
+  ArrowUUpLeftIcon, BookOpenIcon, BrowsersIcon, CalendarBlankIcon, CaretUpDownIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MagnifyingGlassIcon, MonitorIcon, MoonIcon,
   PlugsConnectedIcon, ShareNetworkIcon, SignOutIcon, SunIcon, UserCircleIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { Copiable, Details, Empreinte, ICONES, Marque, Mention, Message, Touche 
 import { cheminEcran } from "./ecrans.ts";
 import { t } from "./langue.ts";
 import { RechercheRapide } from "./recherche.tsx";
-import { aller, lien, trouverEcran, useSegments } from "./route.ts";
+import { aller, estCalendrier, lien, trouverEcran, useSegments } from "./route.ts";
 import { choisirTheme, useTheme, type ChoixTheme } from "./theme.ts";
 
 const DOCUMENTATION = "https://github.com/TWTCloud/twt-cast/tree/main/docs";
@@ -37,6 +37,8 @@ function MenuLateral({ etat, rechercher }: { etat: Etat; rechercher: () => void 
 
   const recherche = t("Recherche rapide", "Quick search");
   const ecrans = t("Écrans", "Displays");
+  const calendrier = t("Calendrier", "Calendar");
+  const pages = t("Pages enregistrées", "Saved pages");
   const ressources = t("Ressources partagées", "Shared resources");
   const compte = t("Compte et accès", "Account and access");
   const actuelle = t("Interface actuelle", "Current interface");
@@ -65,6 +67,8 @@ function MenuLateral({ etat, rechercher }: { etat: Etat; rechercher: () => void 
               <span className="text-xs font-normal text-kumo-subtle">⌘K</span>
             </Sidebar.MenuButton>
             <Sidebar.MenuButton icon={MonitorIcon} tooltip={ecrans} href={lien("/")} onClick={fermerVolet} active={!section || section === "ecrans"}>{ecrans}</Sidebar.MenuButton>
+            <Sidebar.MenuButton icon={CalendarBlankIcon} tooltip={calendrier} href={lien("/calendrier")} onClick={fermerVolet} active={section === "calendrier"}>{calendrier}</Sidebar.MenuButton>
+            <Sidebar.MenuButton icon={BrowsersIcon} tooltip={pages} href={lien("/pages")} onClick={fermerVolet} active={section === "pages"}>{pages}</Sidebar.MenuButton>
             {etat.features.relay && (
               <Sidebar.MenuButton icon={ShareNetworkIcon} tooltip={ressources} href={lien("/ressources")} onClick={fermerVolet} active={section === "ressources"}>{ressources}</Sidebar.MenuButton>
             )}
@@ -240,6 +244,8 @@ export function nomDePage(etat: Etat, segments: string[]): string {
   if (!section || section === "ecrans") return t("Écrans", "Displays");
   const titres: Record<string, string> = {
     ajouter: t("Ajouter un écran", "Add a display"),
+    ...(estCalendrier(segments) && { calendrier: t("Calendrier", "Calendar") }),
+    pages: t("Pages enregistrées", "Saved pages"),
     ...(etat.relay && { ressources: t("Ressources partagées", "Shared resources") }),
     ...(etat.account && { compte: t("Compte et accès", "Account and access") }),
   };
@@ -326,8 +332,8 @@ export function Coquille({ etat, coupure, children }: { etat: Etat; coupure: str
       <div className="flex min-w-0 flex-1 flex-col">
         <BarreHaut etat={etat} rechercher={rechercher} />
         <Coupure raison={coupure} />
-        {/* Une autre page est un autre contenu : il repart du haut, sans la saisie de la précédente. */}
-        <main key={segments.join("/")} ref={contenu} id="contenu" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto outline-none">
+        {/* Une autre page est un autre contenu : il repart du haut, sans la saisie de la précédente. Le calendrier garde sa date d’un écran à l’autre. */}
+        <main key={estCalendrier(segments) ? "calendrier" : segments.join("/")} ref={contenu} id="contenu" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto outline-none">
           {children}
           <footer className="mt-auto flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-kumo-hairline px-4 py-2 text-sm text-kumo-subtle md:px-8">
             <Mention version={etat.version} />

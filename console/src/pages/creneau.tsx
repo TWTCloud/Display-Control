@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Ajouter un créneau, ou un rafraîchissement, et régler le conflit que le contrôleur signale. */
+import { Button, Input, LayerDialog, Radio, Select, cn } from "@cloudflare/kumo";
+import { CheckIcon } from "@phosphor-icons/react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { ErreurApi } from "../api/client.ts";
+import { relire, soumettre } from "../api/etat.ts";
+import { relireProgrammes } from "../api/programmes.ts";
+import {
+  comparer, depuisMinutes, estUnique, heure, jourDe, libelleJour, nomDuJour, pageDe, proposer, propositions, resumer, resumerRafraichissement,
+  type Conflit, type Creneau, type Horaires, type PageEnregistree,
+} from "../calendrier.ts";
+import { Message } from "../composants.tsx";
+import type { Ecran } from "../ecrans.ts";
+import { t } from "../langue.ts";
+import { annoncer } from "../messages.ts";
+import { useChoixPageEnregistree } from "./choix-page.tsx";
+
+/** Ce que l’on sait déjà en ouvrant la fenêtre. */
+export interface Depart {
+  ecran: string;
+  jour: string;
+  /** Les heures d’une plage libre que l’on vient de toucher, en minutes. */
+  plage?: { debut: number; fin: number };
+}
+
+interface Props {
+  ecrans: readonly Ecran[];
+  pages: readonly PageEnregistree[];
+  maintenant: string;
+  depart: Depart;
+  ouvert: boolean;
+  fermer: () => void;
+}
+
+const JOURS = [1, 2, 3, 4, 5, 6, 7];
+
+export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, fermer }: Props) {
+  const aujourdhui = jourDe(maintenant);
+  const [ecran, setEcran] = useState(depart.ecran);
+  const [action, setAction] = useState<"page" | "refresh">("page");
+  const [{ jour: jourPropose, ...proposes }] = useState(() => proposer(depart, maintenant));
+  const [horaires, setHoraires] = useState<Horaires>({ ...proposes, last: "" });
+  const [uneFois, setUneFois] = useState(false);
+  const [jour, setJour] = useState(jourPropose);
+  const page = useChoixPageEnregistree(pages, t("Page", "Page"));
+  const [enCours, setEnCours] = useState(false);
+  const [refus, setRefus] = useState<string | null>(null);
+  const [conflit, setConflit] = useState<Conflit | null>(null);
+  const [cedent, setCedent] = useState<string[]>([]);
+
+  const nomEcran = ecrans.find((e) => e.id === ecran)?.label ?? "";
+  const changer = (champs: Partial<Horaires>) => setHoraires((h) => ({ ...h, ...champs }));
+  const demandes: Horaires = uneFois ? { ...horaires, weekdays: [], first: jour, last: "" } : horaires;
+  const { weekdays, first, last, start, end } = demandes;
+  const complet = (uneFois || weekdays.length > 0) && first && start && (action === "refresh" || (end && page.nom));
+
+  const ajouter = async (heures: Pick<Horaires, "start" | "end">, places: string[]) => {
+    setEnCours(true);
+    setRefus(null);
+    try {
+      const jours = { weekdays: weekdays.join(","), first, last };
+      const chemin = `/app/api/displays/${encodeURIComponent(ecran)}`;
+      const { message } =
+        action === "refresh"
+          ? await soumettre(`${chemin}/refreshes`, { ...jours, time: start })
+          : await soumettre(`${chemin}/slots`, { ...jours, ...heures, page: await page.obtenir(), giving_way: places.join(",") });
+      annoncer(message);
+      void relire();
+      relireProgrammes();
+      fermer();
+    } catch (erreur) {
+      const gene = erreur instanceof ErreurApi && erreur.code === "slot_conflict" ? (erreur.corps as { conflict: Conflit }).conflict : null;
+      if (gene) {
+        changer(heures);
+        setCedent(places);
+      }
+      setConflit(gene);
+      setRefus(gene ? null : (erreur as Error).message);
+    } finally {
+      setEnCours(false);
+    }
+  };
+
+  const cadre = (titre: string, texte: string, corps: ReactNode, actions: ReactNode) => (
+    <LayerDialog.Root open={ouvert} dismissDisabled={enCours} onOpenChange={(o) => !o && fermer()}>
+      <LayerDialog.Content>
+        <LayerDialog.Title>{titre}</LayerDialog.Title>
+        <LayerDialog.Description>{texte}</LayerDialog.Description>
+        <LayerDialog.Body>{corps}</LayerDialog.Body>
+        <LayerDialog.Actions dismissLabel={t("Annuler", "Cancel")}>{actions}</LayerDialog.Actions>
+      </LayerDialog.Content>
+    </LayerDialog.Root>
+  );
+
+  if (conflit)
+    return cadre(
+      t("Deux créneaux se chevauchent", "Two slots overlap"),
+      ouSeGenent(conflit, nomEcran),
+      <Conflits
+        // Un autre conflit repart de son propre choix.
+        key={`${conflit.slot.id} ${conflit.start}`}
+        conflit={conflit}
+        nouveau={demandes}
+        noms={[page.nom, pages.find((p) => p.id === conflit.slot.page)?.name ?? t("Page habituelle", "Usual page")]}
+        pages={pages}
+        revenir={() => {
+          setConflit(null);
+          setCedent([]);
+        }}
+        choisir={(heures, cede) => void ajouter(heures ?? { start, end }, cede ? [...cedent, cede] : cedent)}
+      />,
+      <LayerDialog.Action type="submit" form="corriger" loading={enCours}>{t("Corriger et ajouter", "Fix and add")}</LayerDialog.Action>,
+    );
+
+  return cadre(
+    t("Ajouter un créneau", "Add a slot"),
+    t("Ce que l’écran affiche, puis quand.", "What the display shows, then when."),
+    <form
+      id="ajouter-creneau"
+      noValidate
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void ajouter({ start, end }, []);
+      }}
+    >
+      {ecrans.length > 1 && <Select label={t("Écran", "Display")} className="w-full" value={ecran} onValueChange={(v) => setEcran(String(v))} items={Object.fromEntries(ecrans.map((e) => [e.id, e.label]))} />}
+      <Radio.Group legend={t("Que doit faire l’écran ?", "What should the display do?")} appearance="segmented" value={action} onValueChange={(v) => setAction(v as typeof action)}>
+        <Radio.Item value="page" label={t("Afficher une page", "Show a page")} />
+        <Radio.Item value="refresh" label={t("Rafraîchir la page", "Refresh the page")} />
+      </Radio.Group>
+      {action === "page" ? (
+        page.champ
+      ) : (
+        <p className="m-0 text-sm text-pretty text-kumo-subtle">
+          {t("Recharge la page affichée à cette heure-là, sans changer de lien. Utile quand vous venez de corriger un prix.", "Reloads the page shown at that time, without changing its link. Useful after fixing a price.")}
+        </p>
+      )}
+      <Radio.Group legend={t("Quand ?", "When?")} appearance="segmented" value={uneFois ? "fois" : "semaine"} onValueChange={(v) => setUneFois(v === "fois")}>
+        <Radio.Item value="semaine" label={t("Chaque semaine", "Every week")} />
+        <Radio.Item value="fois" label={t("Une seule fois", "Only once")} />
+      </Radio.Group>
+      {uneFois ? (
+        <Input type="date" label={t("Jour", "Day")} value={jour} min={aujourdhui} onChange={(e) => setJour(e.target.value)} />
+      ) : (
+        <JoursDeSemaine choisis={weekdays} changer={(rangs) => changer({ weekdays: rangs })} />
+      )}
+      <div className="grid grid-cols-2 gap-3">
+        <Input type="time" label={action === "page" ? t("À partir de", "From") : t("À", "At")} value={start} onChange={(e) => changer({ start: e.target.value })} />
+        {action === "page" && <Input type="time" label={t("Jusqu’à", "Until")} value={end} onChange={(e) => changer({ end: e.target.value })} />}
+      </div>
+      {!uneFois && (
+        <div className="grid grid-cols-2 gap-3">
+          <Input type="date" label={t("Premier jour", "First day")} value={first} onChange={(e) => changer({ first: e.target.value })} />
+          <Input type="date" label={t("Dernier jour", "Last day")} required={false} value={last} min={first} onChange={(e) => changer({ last: e.target.value })} />
+        </div>
+      )}
+      {refus && <Message ton="error" texte={refus} />}
+      {!refus && complet && (
+        <p aria-live="polite" className="m-0 flex gap-2.5 rounded-lg bg-kumo-canvas px-3.5 py-3 text-sm text-pretty text-kumo-default ring ring-kumo-hairline">
+          <CheckIcon size={16} className="mt-0.5 shrink-0 text-kumo-subtle" />
+          {action === "page" ? resumer(page.nom, nomEcran, demandes, aujourdhui) : resumerRafraichissement(nomEcran, demandes, aujourdhui)}
+        </p>
+      )}
+    </form>,
+    <LayerDialog.Action type="submit" form="ajouter-creneau" loading={enCours}>
+      {action === "page" ? t("Ajouter le créneau", "Add the slot") : t("Ajouter le rafraîchissement", "Add the refresh")}
+    </LayerDialog.Action>,
+  );
+}
+
+function JoursDeSemaine({ choisis, changer }: { choisis: number[]; changer: (rangs: number[]) => void }) {
+  return (
+    <fieldset className="m-0 grid min-w-0 grid-cols-7 gap-1 border-0 p-0 sm:gap-1.5">
+      <legend className="sr-only">{t("Jours de la semaine", "Days of the week")}</legend>
+      {JOURS.map((rang) => (
+        <label key={rang} className="jour-choix">
+          <input type="checkbox" aria-label={nomDuJour(rang)} checked={choisis.includes(rang)} onChange={(e) => changer(JOURS.filter((r) => (r === rang ? e.target.checked : choisis.includes(r))))} />
+          {nomDuJour(rang, "short")}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/* ------------------------------------------------------------------------- Conflit */
+
+function ouSeGenent({ start, end }: Conflit, ecran: string): string {
+  const jour = libelleJour(jourDe(start), "long");
+  return t(
+    `Sur « ${ecran} », le ${jour}, de ${heure(start)} à ${heure(end)}. Un écran ne peut suivre qu’un créneau à la fois.`,
+    `On “${ecran}”, on ${jour}, from ${heure(start)} to ${heure(end)}. A display can only follow one slot at a time.`,
+  );
+}
+
+interface PropsConflits {
+  conflit: Conflit;
+  nouveau: Horaires;
+  /** Le nouveau, puis l’ancien. */
+  noms: [string, string];
+  pages: readonly PageEnregistree[];
+  revenir: () => void;
+  choisir: (heures: Pick<Horaires, "start" | "end"> | undefined, cede: string | undefined) => void;
+}
+
+export function Conflits({ conflit, nouveau, noms, pages, revenir, choisir }: PropsConflits) {
+  const [nomNouveau, nomAncien] = noms;
+  const possibles = propositions(conflit, nouveau, nomNouveau, nomAncien);
+  const [choix, setChoix] = useState("0");
+  return (
+    <form
+      id="corriger"
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const proposition = possibles[Number(choix)];
+        choisir(proposition?.champs, proposition?.cede);
+      }}
+    >
+      <Comparaison conflit={conflit} nouveau={nouveau} noms={noms} pages={pages} />
+      <Radio.Group legend={t("Que voulez-vous faire ?", "What would you like to do?")} appearance="card" controlPosition="start" value={choix} onValueChange={(v) => setChoix(String(v))}>
+        {possibles.map((p, rang) => (
+          <Radio.Item key={p.titre} value={String(rang)} label={p.titre} description={p.texte} />
+        ))}
+      </Radio.Group>
+      <Button variant="secondary" className="self-start" onClick={revenir}>{t("Changer les heures", "Change the times")}</Button>
+    </form>
+  );
+}
+
+function Comparaison({ conflit, nouveau, noms: [nomNouveau, nomAncien], pages }: Pick<PropsConflits, "conflit" | "nouveau" | "noms" | "pages">) {
+  const { ancien, nouveau: ajoute, commun, regle } = comparer(conflit.slot, nouveau, conflit);
+  const etendue = regle.fin - regle.debut;
+  const place = (debut: number, fin: number): CSSProperties => ({ marginLeft: `${((debut - regle.debut) / etendue) * 100}%`, width: `${((fin - debut) / etendue) * 100}%` });
+  // Le texte évite la zone commune quand elle ouvre le créneau, s’il reste assez de place à côté.
+  const retrait = ({ debut, fin }: typeof ancien): CSSProperties => {
+    const part = (commun.fin - commun.debut) / (fin - debut);
+    return commun.debut === debut && part < 0.5 ? { paddingLeft: `calc(${part * 100}% + 8px)` } : {};
+  };
+  const reperes = Array.from({ length: Math.floor(etendue / regle.pas) + 1 }, (_, i) => regle.debut + i * regle.pas);
+  const couleur = (creneau: Pick<Creneau, "page">) => pageDe({ id: creneau.page, url: "" }, pages)?.color;
+  const nouvelle = pages.find((page) => page.name === nomNouveau)?.color;
+  const heures = ({ start, end }: { start: string; end: string }) => `${heure(start)} – ${heure(end)}`;
+  return (
+    <div className="calendrier rounded-lg px-3.5 pt-3 pb-3.5 ring ring-kumo-line">
+      <div aria-hidden="true" className="chiffres relative mb-1.5 h-4 text-xs text-kumo-subtle">
+        {reperes.map((minute, rang) => (
+          <span key={minute} style={{ left: `${((minute - regle.debut) / etendue) * 100}%` }} className={cn("absolute", rang === reperes.length - 1 ? "-translate-x-full" : rang > 0 && "-translate-x-1/2", rang % 2 === 1 && "max-sm:hidden")}>
+            {heure(depuisMinutes((minute + 1440) % 1440))}
+          </span>
+        ))}
+      </div>
+      <ol className="relative m-0 flex list-none flex-col gap-1.5 p-0">
+        <li className="h-14 max-sm:h-17" style={place(ancien.debut, ancien.fin)}>
+          <div style={retrait(ancien)} className={cn("creneau", estUnique(conflit.slot) && "unique", couleur(conflit.slot) && `page-${couleur(conflit.slot)}`)}>
+            <b className="truncate">{nomAncien}</b>
+            <span>{t("Déjà prévu", "Already planned")} <span className="whitespace-nowrap">{heures(conflit.slot)}</span></span>
+          </div>
+        </li>
+        <li className="h-14 max-sm:h-17" style={place(ajoute.debut, ajoute.fin)}>
+          <div style={retrait(ajoute)} className={cn("creneau", estUnique(nouveau) && "unique", nouvelle && `page-${nouvelle}`)}>
+            <b className="truncate">{nomNouveau}</b>
+            <span>{t("Nouveau", "New")} <span className="whitespace-nowrap">{heures(nouveau)}</span></span>
+          </div>
+        </li>
+        <li aria-hidden="true" style={place(commun.debut, commun.fin)} className="pointer-events-none absolute -inset-y-1 left-0 rounded border-2 border-dashed border-kumo-warning" />
+      </ol>
+    </div>
+  );
+}

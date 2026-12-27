@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { CommandPalette } from "@cloudflare/kumo";
-import { LockKeyIcon, MonitorIcon, PlusIcon, ShareNetworkIcon, type Icon } from "@phosphor-icons/react";
+import { BrowsersIcon, CalendarBlankIcon, LockKeyIcon, MonitorIcon, PlusIcon, ShareNetworkIcon, type Icon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { Etat } from "./api/etat.ts";
 import { ICONES, Touche } from "./composants.tsx";
@@ -36,6 +36,7 @@ export function RechercheRapide({ etat, ouverte, changer }: { etat: Etat; ouvert
     return () => window.removeEventListener("keydown", surTouche);
   }, [ouverte, changer]);
 
+  const nomsDesPages = etat.saved_pages.map((page) => page.name).join(" ");
   const tous: Groupe[] = [
     {
       titre: t("Écrans", "Displays"),
@@ -46,6 +47,8 @@ export function RechercheRapide({ etat, ouverte, changer }: { etat: Etat; ouvert
       items: [
         { id: "ajouter", titre: t("Ajouter un écran", "Add a display"), mots: t("appairer code nouveau", "pair code new"), adresse: lien("/ajouter"), icone: PlusIcon },
         { id: "liste", titre: t("Tous les écrans", "All displays"), mots: t("liste tableau de bord", "list dashboard"), adresse: lien("/"), icone: MonitorIcon },
+        { id: "calendrier", titre: t("Calendrier", "Calendar"), mots: t("programme créneau heure semaine", "schedule slot time week"), adresse: lien("/calendrier"), icone: CalendarBlankIcon },
+        { id: "pages", titre: t("Pages enregistrées", "Saved pages"), mots: t(`liens ${nomsDesPages}`, `links ${nomsDesPages}`), adresse: lien("/pages"), icone: BrowsersIcon },
         ...(etat.features.relay ? [{ id: "ressources", titre: t("Ressources partagées", "Shared resources"), mots: t("relais", "relay"), adresse: lien("/ressources"), icone: ShareNetworkIcon }] : []),
         ...(etat.accounts ? [{ id: "compte", titre: t("Compte et accès", "Account and access"), mots: t("mot de passe second facteur", "password second factor"), adresse: lien("/compte"), icone: LockKeyIcon }] : []),
       ],
