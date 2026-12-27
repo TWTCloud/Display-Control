@@ -125,6 +125,8 @@ on_machine bash -euc '
 ready 8790 "$work/debian" from_state
 installation prepare 8790 "$work/debian"
 on_machine bash -euc '
+  systemctl stop display-control-server.service
+  tar -C /var/lib/private -cpf /root/display-control-0.8.3.tar display-control
   apt-get install -y --no-install-recommends /new/twt-cast_*_amd64.deb /new/twt-cast-server_*_all.deb
   if dpkg --get-selections "display-control*" | grep -w install; then exit 1; fi
   systemctl is-enabled twt-cast-server.service
@@ -141,9 +143,20 @@ on_machine bash -euc '
 '
 ready 8790 "$work/debian" from_state
 installation verify 8790 "$work/debian" 'TWT Cast'
+on_machine bash -euc '
+  systemctl stop twt-cast-server.service
+  apt-get install -y --no-install-recommends /former/*.deb
+  if dpkg --get-selections "twt-cast*" | grep -w install; then exit 1; fi
+  mv /var/lib/private/twt-cast /var/lib/private/twt-cast-retire
+  rm -f /var/lib/twt-cast /var/lib/display-control
+  tar -C /var/lib/private -xpf /root/display-control-0.8.3.tar
+  systemctl enable --now display-control-server.service
+'
+ready 8790 "$work/debian" from_state
+installation verify 8790 "$work/debian" 'Display Control'
 docker rm -fv "$machine" >/dev/null
 echo '::endgroup::'
-echo 'Debian: 0.8.3 packages replaced, service activation, settings, account and display kept.'
+echo 'Debian: 0.8.3 packages replaced, service activation, settings, account and display kept, way back checked.'
 
 echo '::group::Ansible'
 python3 -m venv "$work/venv"
