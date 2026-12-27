@@ -21,6 +21,80 @@ test("the pairing screen keeps a square quiet zone and bounded rendering", async
   assert.match(stylesheet, /body\[data-low-power="true"\]\s*\*\s*\{\s*animation:\s*none\s*!important/);
 });
 
+function fakeControlsPage() {
+  const target = () => {
+    const listeners = new Map();
+    return {
+      addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) || []), listener]); },
+      fire(name, event = {}) {
+        const sent = { ...event, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+        for (const listener of listeners.get(name) || []) listener(sent);
+        return sent;
+      },
+    };
+  };
+  const classes = new Set();
+  const button = target();
+  const controls = Object.assign(target(), {
+    contains: (node) => node === button,
+    classList: {
+      contains: (name) => classes.has(name),
+      add: (name) => classes.add(name),
+      remove: (name) => classes.delete(name),
+      toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
+    },
+  });
+  const doc = Object.assign(target(), {
+    visibilityState: "visible",
+    querySelector: () => controls,
+    getElementById: () => button,
+  });
+  const player = createPlayer({
+    screens: { current: "loading", show() {} }, doc, win: new EventTarget(),
+    readerOrigin: "https://reader.test", revisionStorage: null,
+  });
+  player.bindControls();
+  return { doc, controls, button, idle: () => classes.has("idle") };
+}
+
+test("the player controls withdraw after five idle seconds and return on the first gesture", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { doc, idle } = fakeControlsPage();
+  assert.equal(idle(), false);
+  t.mock.timers.tick(4999);
+  assert.equal(idle(), false);
+  t.mock.timers.tick(1);
+  assert.equal(idle(), true);
+  doc.fire("mousemove", { movementX: 0, movementY: 0 });
+  assert.equal(idle(), true, "a motionless mousemove is not a gesture");
+  for (const [type, event] of [["mousemove", { movementX: 1, movementY: 0 }], ["mousedown"], ["wheel"], ["focusin"], ["keydown", { key: "a" }]]) {
+    doc.fire(type, event);
+    assert.equal(idle(), false, type);
+    t.mock.timers.tick(5000);
+    assert.equal(idle(), true, type);
+  }
+});
+
+test("the gesture that reveals the player controls never presses a hidden button", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { doc, controls, button, idle } = fakeControlsPage();
+  t.mock.timers.tick(5000);
+  assert.equal(controls.fire("touchstart").defaultPrevented, true);
+  assert.equal(controls.fire("touchstart").defaultPrevented, false);
+  t.mock.timers.tick(5000);
+  assert.equal(doc.fire("keydown", { key: "Tab", target: button }).defaultPrevented, false);
+  t.mock.timers.tick(5000);
+  assert.equal(doc.fire("keydown", { key: "Enter", target: button }).defaultPrevented, true);
+  assert.equal(idle(), false);
+  assert.equal(doc.fire("keydown", { key: "Enter", target: button }).defaultPrevented, false);
+});
+
+test("the player controls stay readable at rest", async () => {
+  const stylesheet = await readFile(new URL("../display_control/reader/reader.css", import.meta.url), "utf8");
+  const atRest = stylesheet.match(/\.player-controls\s*\{[^}]*?opacity:\s*([.\d]+)/)?.[1];
+  assert.ok(Number(atRest) >= .85, `opacity ${atRest}`);
+});
+
 class FakeFrame {
   constructor() {
     this.attrs = {};
