@@ -6,7 +6,7 @@ ARG DEBIAN_SNAPSHOT=20261211T000000Z
 
 # Digests d’index Linux amd64 et arm64. Lors d’une mise à jour, revoir les
 # images de base et le snapshot ensemble (docs/mise-a-jour-image.md).
-FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS debian
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS debian
 ARG DEBIAN_SNAPSHOT
 
 # L’archive historique conserve ses signatures Debian. Seule l’expiration
