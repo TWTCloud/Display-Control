@@ -384,6 +384,24 @@ impl Days {
         }
     }
 
+    /// Those from `day` on, if there are any.
+    pub fn since(&self, day: Date) -> Option<Self> {
+        let days = match self {
+            Self::Weekly {
+                weekdays,
+                first,
+                last,
+            } => Self::Weekly {
+                weekdays: weekdays.clone(),
+                first: day.max(*first),
+                last: *last,
+            },
+            Self::Once(once) if *once >= day => self.clone(),
+            Self::Once(_) => return None,
+        };
+        days.happen().then_some(days)
+    }
+
     /// Those before `day`, if there are any.
     pub fn before(&self, day: Date) -> Option<Self> {
         let eve = day.yesterday().ok()?;

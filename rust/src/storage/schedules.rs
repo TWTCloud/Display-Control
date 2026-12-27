@@ -17,6 +17,9 @@ use uuid::Uuid;
 
 use crate::schedule::{Days, Overlap, Refresh, Schedule, Slot};
 
+mod copies;
+pub use copies::Excerpt;
+
 use super::connect;
 use super::displays::Display;
 use super::schema::guard_workspace_update;
@@ -58,6 +61,8 @@ pub enum ScheduleError {
     UnknownSlot,
     #[error("the display has too many slots")]
     TooManySlots,
+    #[error("the schedule changed in the meantime")]
+    Changed,
     #[error("the slot overlaps another one")]
     Conflict(Box<Conflict>),
 }
@@ -437,20 +442,7 @@ impl ScheduleStore {
 
     fn program_in(&self, db: &Connection, screen: &Screen) -> rusqlite::Result<Option<Program>> {
         let slots = slots(db, screen)?;
-        let refreshes = {
-            let mut query = db.prepare(
-                "SELECT weekdays, first_day, last_day, minute, id FROM schedule_refreshes
-                 WHERE workspace_id = ? AND display_id = ? ORDER BY minute",
-            )?;
-            let rows = query.query_map([&screen.workspace, &screen.id], |row| {
-                Ok(Refresh {
-                    id: row.get(4)?,
-                    days: days(row, 0)?,
-                    time: clock(row, 3)?,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
+        let refreshes = refreshes(db, screen)?;
         let (slots, slot_pages) = slots
             .into_iter()
             .map(|(slot, page)| {
@@ -565,25 +557,7 @@ impl ScheduleStore {
     ) -> Result<String, ScheduleError> {
         self.write(|db| {
             start_program(db, screen, now)?;
-            let id = Uuid::new_v4().to_string();
-            let (weekdays, first, last) = day_columns(&refresh.days);
-            db.execute(
-                "INSERT INTO schedule_refreshes
-                    (id, workspace_id, display_id, weekdays, first_day, last_day, minute)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
-                params![
-                    id,
-                    screen.workspace,
-                    screen.id,
-                    weekdays,
-                    first,
-                    last,
-                    minute(refresh.time),
-                ],
-            )?;
-            // A refresh that was due before it existed is not a missed one.
-            page_loaded(db, screen, now)?;
-            Ok(id)
+            insert_refresh(db, screen, refresh, now)
         })
     }
 
@@ -973,8 +947,19 @@ fn on_day(slot: &Slot, day: Date) -> Slot {
 /// Where nothing else is planned for that single day.
 fn show_usual_page(db: &Connection, screen: &Screen, hidden: &Slot) -> Result<(), ScheduleError> {
     let planned = slots(db, screen)?;
-    for part in hidden.apart(planned.iter().map(|(other, _)| other)) {
-        insert_slot(db, screen, &part, None)?;
+    Ok(insert_apart(db, screen, hidden, None, &planned)?)
+}
+
+/// Only where none of the others is planned.
+fn insert_apart(
+    db: &Connection,
+    screen: &Screen,
+    slot: &Slot,
+    page: Option<&str>,
+    others: &[(Slot, SlotPage)],
+) -> rusqlite::Result<()> {
+    for part in slot.apart(others.iter().map(|(other, _)| other)) {
+        insert_slot(db, screen, &part, page)?;
     }
     Ok(())
 }
@@ -1024,6 +1009,33 @@ fn insert_slot(
     Ok(id)
 }
 
+fn insert_refresh(
+    db: &Connection,
+    screen: &Screen,
+    refresh: &Refresh,
+    now: Timestamp,
+) -> Result<String, ScheduleError> {
+    let id = Uuid::new_v4().to_string();
+    let (weekdays, first, last) = day_columns(&refresh.days);
+    db.execute(
+        "INSERT INTO schedule_refreshes
+            (id, workspace_id, display_id, weekdays, first_day, last_day, minute)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params![
+            id,
+            screen.workspace,
+            screen.id,
+            weekdays,
+            first,
+            last,
+            minute(refresh.time),
+        ],
+    )?;
+    // A refresh that was due before it existed is not a missed one.
+    page_loaded(db, screen, now)?;
+    Ok(id)
+}
+
 fn saved_page(db: &Connection, workspace: &str, id: &str) -> Result<(), ScheduleError> {
     let known: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM saved_pages WHERE workspace_id = ? AND id = ?)",
@@ -1057,6 +1069,21 @@ fn page_loaded(db: &Connection, screen: &Screen, now: Timestamp) -> Result<(), S
         params![now.as_second(), screen.workspace, screen.id],
     )?;
     Ok(())
+}
+
+fn refreshes(db: &Connection, screen: &Screen) -> rusqlite::Result<Vec<Refresh>> {
+    let mut query = db.prepare(
+        "SELECT weekdays, first_day, last_day, minute, id FROM schedule_refreshes
+         WHERE workspace_id = ? AND display_id = ? ORDER BY minute, first_day",
+    )?;
+    let rows = query.query_map([&screen.workspace, &screen.id], |row| {
+        Ok(Refresh {
+            id: row.get(4)?,
+            days: days(row, 0)?,
+            time: clock(row, 3)?,
+        })
+    })?;
+    rows.collect()
 }
 
 fn slots(db: &Connection, screen: &Screen) -> rusqlite::Result<Vec<(Slot, SlotPage)>> {
@@ -1944,6 +1971,173 @@ mod tests {
             .unwrap();
         assert_eq!(fixture.page_at("2027-01-07T12:30"), LUNCH);
         assert_eq!(fixture.rows("schedule_slots"), 1);
+    }
+
+    fn bar() -> Screen {
+        Screen {
+            id: "bar".into(),
+            ..hall()
+        }
+    }
+
+    fn page_on(fixture: &Fixture, screen: &Screen, at: &str) -> String {
+        let program = fixture.store.program(screen).unwrap().unwrap();
+        program.page_at(local(at)).to_owned()
+    }
+
+    #[test]
+    fn a_display_can_follow_the_schedule_of_another_from_a_week_on() {
+        let (fixture, lunch, brunch, _) = with_lunch_every_day();
+        let store = &fixture.store;
+        let at = "2027-01-04T08:00";
+        let friday = Days::Once(Date::constant(2027, 1, 15));
+        fixture.add(friday, ("18:00", "20:00"), Some(&brunch), at);
+        // It is over before the copy starts.
+        let tuesday = Days::Once(Date::constant(2027, 1, 5));
+        fixture.add(tuesday, ("18:00", "20:00"), Some(&brunch), at);
+        let refresh = Refresh {
+            id: String::new(),
+            days: weekly(&EVERY_DAY),
+            time: Time::constant(9, 0, 0, 0),
+        };
+        store.add_refresh(&hall(), &refresh, local(at)).unwrap();
+        let add = |days: Days, hours: (&str, &str)| {
+            let slot = slot(days, hours.0, hours.1);
+            let page = Some(brunch.id.as_str());
+            store.add_slot(&bar(), &slot, page, &[], local(at)).unwrap()
+        };
+        // Every night until 2:00, and a single day of the week copied.
+        let night = add(weekly(&EVERY_DAY), ("22:00", "02:00"));
+        let monday = add(Days::Once(Date::constant(2027, 1, 11)), ("15:00", "16:00"));
+        store.add_refresh(&bar(), &refresh, local(at)).unwrap();
+
+        let week = Date::constant(2027, 1, 11);
+        let now = local("2027-01-06T08:00");
+        let copied = store.program_from(&hall(), week).unwrap();
+        assert_eq!((copied.slots.len(), copied.refreshes.len()), (2, 1));
+        let replaced = store.program_from(&bar(), week).unwrap();
+        let mut ids: Vec<_> = replaced.ids().map(str::to_owned).collect();
+        assert_eq!(ids.len(), 3);
+        assert!(ids.contains(&night) && ids.contains(&monday));
+
+        // The list someone read is no longer what would be replaced.
+        let missing = ids.pop().unwrap();
+        assert_eq!(
+            store.copy_program(&hall(), &[bar()], week, &ids, now),
+            Err(ScheduleError::Changed)
+        );
+        ids.push(missing);
+        store
+            .copy_program(&hall(), &[bar()], week, &ids, now)
+            .unwrap();
+        for (at, page) in [
+            // The week before is still there, down to its last night.
+            ("2027-01-10T12:00", ""),
+            ("2027-01-10T23:00", EVENING),
+            ("2027-01-11T01:59", EVENING),
+            ("2027-01-11T02:00", ""),
+            ("2027-01-11T12:00", LUNCH),
+            ("2027-01-11T15:00", ""),
+            ("2027-01-11T23:00", ""),
+            ("2027-01-15T18:00", EVENING),
+            ("2027-03-01T12:00", LUNCH),
+        ] {
+            assert_eq!(page_on(&fixture, &bar(), at), page, "{at}");
+        }
+        let program = store.program(&bar()).unwrap().unwrap();
+        let last_days: Vec<_> = program
+            .schedule
+            .refreshes
+            .iter()
+            .map(|refresh| refresh.days.period())
+            .collect();
+        assert_eq!(
+            last_days,
+            [
+                (
+                    Date::constant(2027, 1, 1),
+                    Some(Date::constant(2027, 1, 10))
+                ),
+                (week, None),
+            ]
+        );
+        // The first display keeps its own schedule.
+        assert_eq!(fixture.page_at("2027-01-11T12:00"), LUNCH);
+        assert_eq!(lunch.url, LUNCH);
+    }
+
+    #[test]
+    fn a_copy_to_several_displays_is_whole_or_nothing() {
+        let (fixture, ..) = with_lunch_every_day();
+        let nowhere = Screen {
+            id: "nowhere".into(),
+            ..hall()
+        };
+        let week = Date::constant(2027, 1, 11);
+        let now = local("2027-01-06T08:00");
+        let copy = |to: &[Screen]| fixture.store.copy_program(&hall(), to, week, &[], now);
+        assert_eq!(copy(&[bar(), nowhere]), Err(ScheduleError::UnknownDisplay));
+        assert!(fixture.store.program(&bar()).unwrap().is_none());
+        // A display does not replace its own schedule.
+        assert_eq!(copy(&[hall()]), Err(ScheduleError::UnknownDisplay));
+        copy(&[bar()]).unwrap();
+        assert_eq!(page_on(&fixture, &bar(), "2027-01-11T12:00"), LUNCH);
+    }
+
+    #[test]
+    fn only_the_single_days_of_a_week_are_copied_to_the_next_one() {
+        let (fixture, _, brunch, _) = with_lunch_every_day();
+        let store = &fixture.store;
+        let at = "2027-01-04T08:00";
+        let once = |day: i8| Days::Once(Date::constant(2027, 1, day));
+        fixture.add(once(8), ("18:00", "02:00"), Some(&brunch), at);
+        fixture.add(once(10), ("12:00", "16:00"), Some(&brunch), at);
+        fixture.add(once(11), ("18:00", "20:00"), Some(&brunch), at);
+        // Already planned a week later: it stays as it is.
+        fixture.add(once(15), ("19:00", "20:00"), None, at);
+        let refresh = Refresh {
+            id: String::new(),
+            days: once(8),
+            time: Time::constant(17, 0, 0, 0),
+        };
+        store.add_refresh(&hall(), &refresh, local(at)).unwrap();
+
+        let week = Date::constant(2027, 1, 4);
+        let next = store.next_week(&hall(), week, local(at)).unwrap();
+        let parts: Vec<_> = next
+            .slots
+            .iter()
+            .map(|(slot, _)| {
+                (
+                    slot.days.period().0.day(),
+                    slot.start.hour(),
+                    slot.end.hour(),
+                )
+            })
+            .collect();
+        assert_eq!(parts, [(15, 18, 19), (15, 20, 2), (17, 12, 16)]);
+        assert_eq!(next.refreshes.len(), 1);
+
+        store.copy_to_next_week(&hall(), week, local(at)).unwrap();
+        for (at, page) in [
+            ("2027-01-15T18:00", EVENING),
+            ("2027-01-15T19:00", ""),
+            ("2027-01-16T01:59", EVENING),
+            ("2027-01-17T12:00", EVENING),
+            ("2027-01-18T18:00", ""),
+        ] {
+            assert_eq!(fixture.page_at(at), page, "{at}");
+        }
+        assert_eq!(fixture.rows("schedule_refreshes"), 2);
+        // A second copy adds nothing.
+        let next = store.next_week(&hall(), week, local(at)).unwrap();
+        assert_eq!(next.ids().count(), 0);
+
+        // What is already over a week later is not copied.
+        let late = local("2027-01-16T08:00");
+        fixture.add(once(5), ("18:00", "20:00"), Some(&brunch), at);
+        let next = store.next_week(&hall(), week, late).unwrap();
+        assert_eq!(next.slots.len(), 0);
     }
 
     #[test]

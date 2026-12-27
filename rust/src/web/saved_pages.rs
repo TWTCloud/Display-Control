@@ -272,6 +272,14 @@ pub(super) fn refuse(
                     "Slot not found. It may have been changed or deleted.",
                 ),
             ),
+            ScheduleError::Changed => (
+                StatusCode::CONFLICT,
+                "schedule_changed",
+                text(
+                    "Le programme vient de changer. Relisez ce qui sera remplacé, puis recommencez.",
+                    "The schedule has just changed. Check what will be replaced, then try again.",
+                ),
+            ),
             ScheduleError::TooManySlots => (
                 StatusCode::CONFLICT,
                 "too_many_slots",

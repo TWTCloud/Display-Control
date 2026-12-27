@@ -375,6 +375,140 @@ async fn a_repeated_slot_is_changed_and_removed_for_some_of_its_days() {
 }
 
 #[tokio::test]
+async fn a_week_is_copied_after_showing_what_it_replaces() {
+    let restaurant = Restaurant::new().await;
+    let lunch = &restaurant.lunch;
+    let slots = format!("{HALL}/slots");
+    restaurant
+        .accepted(
+            &slots,
+            &format!("page={lunch}&weekdays=1,2&first={MONDAY}&start=11:30&end=14:30"),
+        )
+        .await;
+    restaurant
+        .accepted(
+            &slots,
+            &format!("page={lunch}&weekdays=&first=2045-01-06&start=18:00&end=20:00"),
+        )
+        .await;
+    restaurant
+        .accepted(
+            &format!("{HALL}/refreshes"),
+            &format!("weekdays=1&first={MONDAY}&time=09:00"),
+        )
+        .await;
+    restaurant
+        .accepted(
+            &format!("{WINDOW}/slots"),
+            &format!("page=&weekdays=3&first={MONDAY}&start=12:00&end=13:00"),
+        )
+        .await;
+
+    let copy = format!("{HALL}/copy");
+    let read = async || {
+        let path = format!("{copy}?from=2045-01-05");
+        let session = [restaurant.bench.session()];
+        restaurant.bench.get(&path, &session).await.json()
+    };
+    let shown = read().await;
+    // From the Monday of that week.
+    assert_eq!(shown["first"], MONDAY);
+    assert_eq!(shown["program"]["slots"].as_array().unwrap().len(), 2);
+    assert_eq!(shown["program"]["refreshes"][0]["time"], "09:00");
+    let next = &shown["next_week"];
+    assert_eq!(next["slots"][0]["first"], "2045-01-13");
+    assert_eq!(next["slots"][0]["page"], *lunch);
+    assert_eq!(next["refreshes"], json!([]));
+    let window = &shown["displays"][0];
+    assert_eq!(shown["displays"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&window["id"], &window["showable"]),
+        (&json!("window"), &json!(true))
+    );
+    let lost = window["replaced"]["slots"][0]["id"].as_str().unwrap();
+
+    let fields = format!("first=2045-01-05&displays=window&replaced={lost}");
+    let refused = restaurant
+        .post(&copy, "first=2045-01-05&displays=window&replaced=")
+        .await;
+    assert_eq!(
+        (refused.status, refused.json()["error"].clone()),
+        (409, json!("schedule_changed"))
+    );
+    let message = restaurant.accepted(&copy, &fields).await;
+    assert_eq!(
+        message,
+        "Le programme de « Hall » est copié sur « Vitrine »."
+    );
+    let query = format!("display=window&from={MONDAY}&days=7");
+    let window = restaurant.read(&query).await["displays"][0].take();
+    let starts: Vec<_> = window["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| run["start"].as_str().unwrap()[5..].to_owned())
+        .collect();
+    assert_eq!(starts, ["01-02T11:30", "01-03T11:30", "01-06T18:00"]);
+
+    let message = restaurant.accepted(&copy, "first=2045-01-05").await;
+    assert_eq!(
+        message,
+        "Les créneaux d’un seul jour de « Hall » sont copiés vers la semaine suivante."
+    );
+    assert_eq!(read().await["next_week"]["slots"], json!([]));
+    let hall = restaurant.hall("from=2045-01-13").await;
+    assert_eq!(hall["runs"][0]["start"], "2045-01-13T18:00");
+}
+
+#[tokio::test]
+async fn a_copy_is_refused_where_its_pages_cannot_be_shown() {
+    let restaurant = Restaurant::new().await;
+    let workspace = restaurant.bench.app.accounts.origin_workspace().unwrap();
+    let local = "http://192.0.2.5/";
+    let schedules = &restaurant.bench.app.schedules;
+    let page = schedules.add_page(&workspace, "Local", local).unwrap().id;
+    restaurant
+        .accepted(
+            &format!("{HALL}/slots"),
+            &format!("page={page}&weekdays=1&first={MONDAY}&start=11:30&end=14:30"),
+        )
+        .await;
+    let copy = format!("{HALL}/copy");
+    let shown = restaurant
+        .bench
+        .get(
+            &format!("{copy}?from={MONDAY}"),
+            &[restaurant.bench.session()],
+        )
+        .await
+        .json();
+    assert_eq!(shown["displays"][0]["showable"], false);
+    for (fields, status, error) in [
+        (
+            format!("first={MONDAY}&displays=window"),
+            422,
+            "https_url_required",
+        ),
+        (
+            format!("first={MONDAY}&displays=nowhere"),
+            404,
+            "unknown_display",
+        ),
+        (
+            "first=demain&displays=window".to_owned(),
+            422,
+            "invalid_days",
+        ),
+    ] {
+        let refused = restaurant.post(&copy, &fields).await;
+        assert_eq!(refused.json()["error"], error, "{fields}");
+        assert_eq!(refused.status, status, "{fields}");
+    }
+    let window = restaurant.read("display=window").await;
+    assert_eq!(window["displays"][0]["slots"], json!([]));
+}
+
+#[tokio::test]
 async fn a_page_someone_chose_is_shown_with_its_end_until_the_schedule_resumes() {
     let restaurant = Restaurant::new().await;
     let later = format!("page=&weekdays=1&first={MONDAY}&start=11:30&end=14:30");
