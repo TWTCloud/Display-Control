@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
 import {
-  adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerRafraichissement, suite,
+  adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerRafraichissement, suite,
   type Conflit, type Creneau, type Passage, type Programme,
 } from "./calendrier.ts";
 
@@ -141,6 +141,17 @@ test("un créneau répété se modifie pour un jour, à partir d’un jour ou pa
   expect(choix("2027-01-15", { first: "2027-01-15" }).map(([portee]) => portee)).toEqual(["day", "always"]);
   expect(choix("2027-01-12", { last: "2027-01-12" }).map(([portee]) => portee)).toEqual(["always"]);
   expect(choix("2027-01-15", { weekdays: [], first: "2027-01-15" }).map(([portee]) => portee)).toEqual(["always"]);
+});
+
+test("ce qui sera copié ou remplacé se lit ligne par ligne", () => {
+  const pages = [{ id: "p1", name: "Menu du midi", url: "https://resto.example.org/midi", color: "ochre" as const }];
+  const soiree = creneau({ id: "jazz", page: null, weekdays: [], first: "2027-01-22", start: "18:30", end: "02:00" });
+  const rafraichissement = { id: "r1", weekdays: [1, 2, 3, 4, 5, 6, 7], first: "2027-01-04", last: null, time: "09:00" };
+  expect(lignesDe({ slots: [creneau(), soiree], refreshes: [rafraichissement] }, pages)).toEqual([
+    { id: "midi", titre: "Menu du midi", texte: "Du lundi au samedi, de 11:30 à 14:30" },
+    { id: "jazz", titre: "Page habituelle", texte: "Le vendredi 22 janvier, de 18:30 à 2:00" },
+    { id: "r1", titre: "Rafraîchissement de la page", texte: "Tous les jours, à 9:00" },
+  ]);
 });
 
 test("un conflit propose de déplacer l’un ou l’autre créneau", () => {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useSyncExternalStore } from "react";
-import { jourDe, type Programmes } from "../calendrier.ts";
+import { jourDe, type Extrait, type Programmes } from "../calendrier.ts";
 import { SessionTerminee, lire } from "./client.ts";
 
 /** Des jours, d’un écran ou de tous. */
@@ -54,6 +54,17 @@ const adresseDe = ({ du, jours, ecran }: Demande) => {
   const champs = new URLSearchParams({ from: du, days: String(jours), ...(ecran && { display: ecran }) });
   return `/app/api/schedule?${champs}`;
 };
+
+/** Ce qu’une copie ajouterait, et ce qu’elle remplacerait sur chaque écran. */
+export interface Copie {
+  /** Le premier jour copié vers un autre écran : jamais avant aujourd’hui. */
+  first: string;
+  program: Extrait;
+  next_week: Extrait;
+  displays: { id: string; replaced: Extrait; showable: boolean }[];
+}
+
+export const lireCopie = (ecran: string, lundi: string) => lire<Copie>(`/app/api/displays/${encodeURIComponent(ecran)}/copy?${new URLSearchParams({ from: lundi })}`);
 
 const jourDuNavigateur = () => {
   const date = new Date();

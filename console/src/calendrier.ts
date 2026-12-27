@@ -315,6 +315,28 @@ export function portees(creneau: Creneau, jour: string, aujourdhui: string): Cho
   ];
 }
 
+/** Une partie du programme d’un écran, sans les dates de la semaine affichée. */
+export interface Extrait {
+  slots: Creneau[];
+  refreshes: Omit<Rafraichissement, "at">[];
+}
+
+export function lignesDe({ slots, refreshes }: Extrait, pages: readonly PageEnregistree[]): { id: string; titre: string; texte: string }[] {
+  const enPhrase = (texte: string) => texte.charAt(0).toUpperCase() + texte.slice(1);
+  return [
+    ...slots.map((creneau) => ({
+      id: creneau.id,
+      titre: pages.find((page) => page.id === creneau.page)?.name ?? t("Page habituelle", "Usual page"),
+      texte: enPhrase(`${enMots(creneau)}, ${plage(creneau.start, creneau.end)}`),
+    })),
+    ...refreshes.map((rafraichissement) => ({
+      id: rafraichissement.id,
+      titre: t("Rafraîchissement de la page", "Page refresh"),
+      texte: enPhrase(`${enMots(rafraichissement)}, ${t(`à ${heure(rafraichissement.time)}`, `at ${heure(rafraichissement.time)}`)}`),
+    })),
+  ];
+}
+
 /** Ce qui borne une répétition, à la suite d’une phrase. Rien pour un seul jour. */
 export const periode = ({ weekdays, first, last }: { weekdays: number[]; first: string; last: string | null }, aujourdhui: string): string =>
   [
