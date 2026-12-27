@@ -71,8 +71,9 @@ impl ScheduleStore {
                 }
                 to.iter().try_for_each(|(screen, switches_off)| {
                     let mut copied = copied.clone();
-                    let shown = |page: &SlotPage| *switches_off || *page != SlotPage::Off;
-                    copied.slots.retain(|(_, page)| shown(page));
+                    if !switches_off {
+                        stay_on(&mut copied);
+                    }
                     let mut kept = slots(db, screen)?;
                     // The last night may still run: a single day must not hide
                     // its end, even if it repeats.
@@ -111,6 +112,21 @@ impl ScheduleStore {
             let copied = a_week_later(db, screen, week, today)?;
             add(db, screen, &copied, &slots(db, screen)?, now)
         })
+    }
+}
+
+/// The usual page is shown instead of switching the display off. On a single
+/// day, it still goes before what repeats.
+fn stay_on(copied: &mut Excerpt) {
+    let single_or_shown =
+        |slot: &Slot, page: &SlotPage| *page != SlotPage::Off || matches!(slot.days, Days::Once(_));
+    copied
+        .slots
+        .retain(|(slot, page)| single_or_shown(slot, page));
+    for (_, page) in &mut copied.slots {
+        if *page == SlotPage::Off {
+            *page = SlotPage::Usual;
+        }
     }
 }
 

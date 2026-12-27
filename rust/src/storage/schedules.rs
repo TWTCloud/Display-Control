@@ -2286,6 +2286,34 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_day_stays_one_on_a_display_that_cannot_be_switched_off() {
+        let (fixture, ..) = with_lunch_every_day();
+        let store = &fixture.store;
+        let now = local("2027-01-06T08:00");
+        let monday = Date::constant(2027, 1, 11);
+        let closed = slot(Days::Once(monday), "08:00", "20:00");
+        let night = slot(weekly(&EVERY_DAY), "22:00", "02:00");
+        for slot in [&closed, &night] {
+            store
+                .add_slot(&hall(), slot, SlotContent::Off, &[], now)
+                .unwrap();
+        }
+        store
+            .copy_program(&hall(), &[(bar(), false)], monday, &[], now)
+            .unwrap();
+        for (at, page) in [
+            ("2027-01-11T12:00", ""),
+            ("2027-01-11T23:00", ""),
+            ("2027-01-12T12:00", LUNCH),
+        ] {
+            assert_eq!(page_on(&fixture, &bar(), at), page, "{at}");
+        }
+        let program = store.program(&bar()).unwrap().unwrap();
+        assert_eq!(program.power_at(now), None);
+        assert_eq!(program.schedule.slots.len(), 2);
+    }
+
+    #[test]
     fn a_copy_to_several_displays_is_whole_or_nothing() {
         let (fixture, ..) = with_lunch_every_day();
         let nowhere = Screen {
