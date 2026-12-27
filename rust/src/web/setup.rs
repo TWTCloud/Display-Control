@@ -14,7 +14,7 @@ use subtle::ConstantTimeEq;
 use crate::auth::ui::{self, SetupFields};
 use crate::storage::accounts::{normalize_email, password_problem, valid_email};
 
-use super::access::{View, blocking, form_or_default};
+use super::access::{View, check_credentials, form_or_default};
 use super::{App, WebError, epoch_seconds, runtime};
 
 const SETUP_ACCOUNT: &str = "setup";
@@ -110,7 +110,7 @@ pub(super) async fn submit(
     let ip = app.request_ip(peer, &headers);
     let email = form.email.clone();
     let worker = Arc::clone(&app);
-    let outcome = blocking(move || install_account(&worker, &ip, form)).await?;
+    let outcome = check_credentials(&app, move || install_account(&worker, &ip, form)).await?;
     let local_code = app.is_local(peer, &headers).then_some(code.as_str());
     match outcome {
         SetupOutcome::Closed => view.error(&app, StatusCode::NOT_FOUND, None),

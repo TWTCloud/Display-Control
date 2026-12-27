@@ -21,7 +21,7 @@ use crate::reader::service::browser_family;
 use crate::storage::account_sessions::{Device, OpenSession};
 use crate::storage::sessions::SessionStore;
 
-use super::access::{View, blocking, form_or_default};
+use super::access::{View, blocking, check_credentials, form_or_default};
 use super::{App, WebError, epoch_seconds};
 
 pub(super) fn router() -> Router<Arc<App>> {
@@ -175,7 +175,7 @@ async fn submit(
     } else {
         let ip = app.request_ip(peer, &headers);
         let worker = Arc::clone(&app);
-        blocking(move || {
+        check_credentials(&app, move || {
             apply(
                 &worker,
                 &principal.account,

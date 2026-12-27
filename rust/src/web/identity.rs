@@ -17,7 +17,7 @@ use crate::auth::federation::{
 use crate::auth::manage::ManageAuth;
 use crate::auth::ui::{AccessCopy, Locale, Page};
 
-use super::access::{View, blocking, form_or_default, login_page, resume_signed_in};
+use super::access::{View, check_credentials, form_or_default, login_page, resume_signed_in};
 use super::session::secure_response;
 use super::{App, WebError, epoch_seconds};
 
@@ -207,8 +207,11 @@ async fn prove_link(
             return Ok(false);
         }
         let worker = Arc::clone(&application);
-        let proven = blocking(move || {
-            ManageAuth::new(
+        check_credentials(&application, move || {
+            if worker.limiter.retry_after(&ip, None) > 0 {
+                return Ok(false);
+            }
+            let proven = ManageAuth::new(
                 &worker.accounts,
                 &worker.sessions,
                 &worker.secrets,
@@ -220,14 +223,14 @@ async fn prove_link(
                 &form.code,
                 epoch_seconds(),
             )
-            .map_err(WebError::internal)
+            .map_err(WebError::internal)?;
+            if !proven {
+                worker.limiter.record_failure(&ip, None);
+            }
+            Ok(proven)
         })
         .await
-        .map_err(|_| FederationError::Storage)?;
-        if !proven {
-            application.limiter.record_failure(&ip, None);
-        }
-        Ok(proven)
+        .map_err(|_| FederationError::Storage)
     };
     if let Some(provider) = provider {
         match app.federation.begin_link(&provider, sid, prove_local).await {

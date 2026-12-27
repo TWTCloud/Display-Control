@@ -18,7 +18,7 @@ use ipnet::IpNet;
 use jiff::tz::TimeZone;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Semaphore, oneshot, watch};
 
 use crate::auth::email_accounts::EmailAccounts;
 use crate::auth::federation::Federation;
@@ -46,6 +46,8 @@ use super::{App, console, epoch_seconds, metrics, reader::ReaderSettings, routes
 
 const SETUP_CODE_NAME: &str = "setup.code";
 const SHARED_PASSWORD_SECONDS: i64 = 31 * 24 * 3_600;
+/// One check of a password takes about 32 MiB.
+const CREDENTIAL_CHECKS: usize = 2;
 const TLS_ERROR: &str = "Le certificat TLS ou sa clé ne sont pas utilisables.";
 const SETUP_CODE_ERROR: &str = "Impossible de préparer le code d’installation.";
 const SESSION_HOURS_ERROR: &str =
@@ -474,6 +476,7 @@ impl Settings {
             relay,
             remote,
             limiter: Default::default(),
+            credential_checks: Arc::new(Semaphore::new(CREDENTIAL_CHECKS)),
             disclosures: Default::default(),
             setup_code: Mutex::new(setup_code),
             onboarding,

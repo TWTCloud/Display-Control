@@ -205,6 +205,7 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::extract::ConnectInfo;
     use axum::http::{Request, header::HeaderName};
+    use futures_util::future::join_all;
     use serde_json::Value;
     use tempfile::{TempDir, tempdir};
     use tower::ServiceExt;
@@ -1248,6 +1249,24 @@ mod tests {
                 "place": "display:other",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn simultaneous_sign_ins_share_one_limit() {
+        let bench = Bench::with(false, with_account);
+        let headers = [bench.session()];
+        let form = format!("csrf={CSRF}&email=owner%40example.com&password=wrong-password");
+        let attempts = (0..12).map(|_| bench.post("/login", &form, &headers));
+        let statuses: Vec<_> = join_all(attempts)
+            .await
+            .into_iter()
+            .map(|reply| reply.status)
+            .collect();
+        let checked = statuses.iter().filter(|status| **status == 401).count();
+        let blocked = statuses.iter().filter(|status| **status == 429).count();
+        // Five attempts are free. A sixth can start before the fifth is counted.
+        assert!((5..=6).contains(&checked), "{statuses:?}");
+        assert_eq!(checked + blocked, statuses.len(), "{statuses:?}");
     }
 
     #[tokio::test]
