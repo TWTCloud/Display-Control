@@ -12,6 +12,7 @@ pub mod operator;
 pub mod reader;
 pub mod relay;
 pub mod remote;
+pub mod schedule;
 pub mod storage;
 pub mod surfaces;
 pub mod updates;
