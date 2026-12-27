@@ -25,6 +25,7 @@ use crate::auth::federation::Federation;
 use crate::auth::federation_config::FederationConfig;
 use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
+use crate::controller::agent_http::DEFAULT_AGENT_PORT;
 use crate::controller::calendar::Calendar;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
@@ -328,10 +329,14 @@ impl Settings {
         let sessions = SessionStore::new(path.clone());
         let federation = Federation::new(self.federation, sessions.clone())
             .map_err(|error| error.to_string())?;
-        let displays =
-            DisplayService::new(path.clone(), local_url.clone(), local_fingerprint.clone());
-        let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
         let agent_port = env_setting("DISPLAY_AGENT_PORT", "8781")?;
+        let displays = DisplayService::new(
+            path.clone(),
+            local_url.clone(),
+            local_fingerprint.clone(),
+            agent_port.trim().parse().unwrap_or(DEFAULT_AGENT_PORT),
+        );
+        let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
         let discovery = match DisplayDiscovery::start(&network, &self.host, &agent_port) {
             Ok(discovery) => discovery,
             Err(error) => {

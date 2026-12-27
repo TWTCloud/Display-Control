@@ -938,7 +938,7 @@ mod tests {
             ])
         );
         for (host, code, status, error) in [
-            ("hall", "123456", 503, "agent_unreachable"),
+            ("hall", "123456", 422, "agent_address_refused"),
             ("hall", "12345", 422, "invalid_pairing_details"),
             ("salle", "123456", 409, "already_paired"),
             ("gone", "123456", 409, "discovered_display_expired"),

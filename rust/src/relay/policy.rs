@@ -536,6 +536,20 @@ pub fn check_address(resource: &Resource, address: IpAddr) -> Result<(), RelayEr
     Ok(())
 }
 
+/// A screen can be on any network the controller reaches, IPv6 links included. On the
+/// loopback, only the agent of this machine is a screen.
+pub fn is_display_address(address: SocketAddr, agent_port: u16) -> bool {
+    address_views(address.ip())
+        .into_iter()
+        .all(|(view, embedded)| match view {
+            view if view.is_loopback() => !embedded && address.port() == agent_port,
+            IpAddr::V6(view) if view.is_unicast_link_local() => true,
+            view => !DENIED_NETWORKS
+                .iter()
+                .any(|(network, _)| network.contains(&view)),
+        })
+}
+
 fn address_views(address: IpAddr) -> Vec<(IpAddr, bool)> {
     let IpAddr::V6(v6) = address else {
         return vec![(address, false)];
@@ -788,6 +802,43 @@ mod tests {
             check_target(&resource, "/settings").unwrap_err().reason,
             "outside_paths"
         );
+    }
+
+    #[test]
+    fn a_display_is_on_a_network_or_is_the_agent_of_this_machine() {
+        let accepted = |address: &str| is_display_address(address.parse().unwrap(), 8781);
+        for address in [
+            "192.168.1.20:8781",
+            "10.0.0.4:9000",
+            "100.64.0.7:8781",
+            "192.0.2.11:8781",
+            "[fd12:3456::20]:8781",
+            "[2001:db8::20]:8781",
+            "[fe80::20%2]:8781",
+            "[::ffff:192.168.1.20]:8781",
+            "127.0.0.1:8781",
+            "[::1]:8781",
+        ] {
+            assert!(accepted(address), "{address}");
+        }
+        for address in [
+            "127.0.0.1:8782",
+            "127.8.0.1:443",
+            "[::1]:443",
+            "[::ffff:127.0.0.1]:8781",
+            "0.0.0.0:8781",
+            "[::]:8781",
+            "169.254.169.254:443",
+            "[::ffff:169.254.169.254]:443",
+            "[64:ff9b::a9fe:a9fe]:443",
+            "[2002:a9fe:a9fe::]:443",
+            "[fd00:ec2::254]:443",
+            "224.0.0.251:8781",
+            "255.255.255.255:8781",
+            "[ff02::1]:8781",
+        ] {
+            assert!(!accepted(address), "{address}");
+        }
     }
 
     #[test]

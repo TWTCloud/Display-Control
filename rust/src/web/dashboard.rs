@@ -978,6 +978,10 @@ pub(super) fn display_message(code: &str) -> (&'static str, &'static str) {
             "Écran introuvable. Cet écran n’apparaît plus sur le réseau. Actualisez la liste, puis réessayez.",
             "Display not found on the network. Refresh the list and try again.",
         ),
+        "agent_address_refused" => (
+            "Adresse non acceptée. Cette adresse ne peut pas être celle d’un écran. Si l’écran est branché sur le contrôleur, vérifiez son port dans DISPLAY_AGENT_PORT.",
+            "This address cannot belong to a display. If the display is plugged into the controller, check its port in DISPLAY_AGENT_PORT.",
+        ),
         "agent_unreachable" => (
             "Écran injoignable. Le contrôleur n’a pas pu joindre cet écran. Vérifiez qu’il est allumé et connecté au réseau.",
             "Display unreachable. Check that the display is powered on and connected to the network.",
@@ -1058,7 +1062,7 @@ mod tests {
         .unwrap();
         drop(db);
         let secrets = Secrets::load(directory.path()).unwrap();
-        let service = DisplayService::new(path, String::new(), String::new());
+        let service = DisplayService::new(path, String::new(), String::new(), 8781);
         let store = service.store();
 
         assert_eq!(
