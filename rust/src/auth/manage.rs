@@ -270,6 +270,10 @@ impl<'a> ManageAuth<'a> {
         let outcome = self
             .sessions
             .with_write_transaction(|tx| -> Result<_, ManageError> {
+                // The session can end between the start of the request and this write.
+                if SessionStore::live_account_in(tx, sid, now)?.as_deref() != Some(account_id) {
+                    return Ok(TotpEnable::Unavailable);
+                }
                 let available: bool = tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND totp_secret IS NULL)",
                     [account_id],
@@ -787,6 +791,29 @@ mod tests {
             fixture.sessions.challenge_account(&challenge, NOW).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn only_a_live_session_enables_the_second_factor() {
+        let fixture = Fixture::new();
+        let account_id = &fixture.account_id;
+        let setup = String::from_utf8(fixture.secrets.seal(RFC_SECRET.as_bytes())).unwrap();
+        let closed = fixture.session();
+        fixture.sessions.end_session(&closed).unwrap();
+        let expired = fixture
+            .sessions
+            .create_session(account_id, TTL, NOW - TTL)
+            .unwrap();
+        for sid in [closed, expired] {
+            let outcome = fixture
+                .manage()
+                .enable_totp(account_id, &sid, &setup, RFC_CODE, NOW)
+                .unwrap();
+            assert!(matches!(outcome, TotpEnable::Unavailable));
+        }
+        let user = fixture.accounts.user(account_id).unwrap().unwrap();
+        assert!(user.totp_secret.is_none());
+        fixture.enable(&fixture.session());
     }
 
     #[test]
