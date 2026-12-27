@@ -269,6 +269,24 @@ pub(super) async fn blocking<T: Send + 'static>(
         .map_err(WebError::internal)?
 }
 
+/// Check a password or a code, a few at a time: each check takes memory, and `work` reads
+/// the limit of attempts once the previous ones are counted.
+pub(super) async fn check_credentials<T: Send + 'static>(
+    app: &App,
+    work: impl FnOnce() -> Result<T, WebError> + Send + 'static,
+) -> Result<T, WebError> {
+    let place = Arc::clone(&app.credential_checks)
+        .acquire_owned()
+        .await
+        .map_err(WebError::internal)?;
+    // The work goes on when the visitor leaves: it keeps its place until it ends.
+    blocking(move || {
+        let _place = place;
+        work()
+    })
+    .await
+}
+
 pub(super) fn form_or_default<T: Default>(
     form: Result<Form<T>, FormRejection>,
 ) -> Result<T, WebError> {
@@ -368,7 +386,7 @@ async fn login_post(
     let ip = app.request_ip(peer, &headers);
     let email = form.email.clone();
     let worker = Arc::clone(&app);
-    let outcome = blocking(move || {
+    let outcome = check_credentials(&app, move || {
         let mode = worker.shared_password.as_deref().map_or(
             LoginMode::Email {
                 dummy_hash: &worker.dummy_hash,
@@ -483,7 +501,7 @@ async fn verify_post(
     let challenge = view.session.challenge().unwrap_or_default().to_owned();
     let ip = app.request_ip(peer, &headers);
     let worker = Arc::clone(&app);
-    let outcome = blocking(move || {
+    let outcome = check_credentials(&app, move || {
         ChallengeAuth::new(
             &worker.accounts,
             &worker.sessions,

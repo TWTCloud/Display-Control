@@ -13,7 +13,7 @@ use axum::{Extension, Json, Router, routing::get};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ipnet::IpNet;
 use serde_json::json;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::auth::manage::RecoveryDisclosures;
 use crate::auth::rate_limit::AttemptLimiter;
@@ -72,6 +72,7 @@ struct App {
     relay: Option<Arc<RelayFront>>,
     remote: Arc<RemoteHub>,
     limiter: Arc<AttemptLimiter>,
+    credential_checks: Arc<Semaphore>,
     disclosures: RecoveryDisclosures,
     setup_code: Mutex<Option<String>>,
     onboarding: bool,

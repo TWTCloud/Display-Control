@@ -23,7 +23,7 @@ use crate::controller::displays::snapshot_text;
 use crate::storage::account_commands::DeletionResult;
 use crate::storage::accounts::{Account, MIN_EMAIL_MODE_PASSWORD};
 
-use super::access::{View, blocking, form_or_default};
+use super::access::{View, blocking, check_credentials, form_or_default};
 use super::{App, WebError, api_tokens, epoch_seconds, runtime};
 
 pub(super) fn router() -> Router<Arc<App>> {
@@ -422,7 +422,7 @@ async fn submit(
         .to_owned();
     let ip = app.request_ip(peer, &headers);
     let worker = Arc::clone(&app);
-    let outcome = blocking(move || {
+    let outcome = check_credentials(&app, move || {
         apply(
             &worker,
             Actor {
