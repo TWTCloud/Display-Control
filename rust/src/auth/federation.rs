@@ -380,13 +380,13 @@ impl Federation {
         }))
     }
 
-    /// Read the owner of a recently confirmed external session inside the mutation transaction.
-    pub fn confirmed_account_in(
+    /// The owner of a recently confirmed external session, whose confirmation is used up.
+    pub fn take_confirmation_in(
         tx: &Transaction<'_>,
         sid: &str,
         now: i64,
     ) -> Result<Option<String>, FederationError> {
-        storage::confirmed_account_in(tx, &token_hash(sid), now)
+        storage::take_confirmation_in(tx, &token_hash(sid), now)
     }
 
     async fn begin(

@@ -145,7 +145,15 @@ impl SessionStore {
         sid: &str,
         now: i64,
     ) -> Result<Option<String>, SessionError> {
-        let session = live_session(&self.connection()?, &token_hash(sid), now)?;
+        Self::live_account_in(&self.connection()?, sid, now)
+    }
+
+    pub fn live_account_in(
+        db: &Connection,
+        sid: &str,
+        now: i64,
+    ) -> Result<Option<String>, SessionError> {
+        let session = live_session(db, &token_hash(sid), now)?;
         Ok(session.map(|(account, _)| account))
     }
 
