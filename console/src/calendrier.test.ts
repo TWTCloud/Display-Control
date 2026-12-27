@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
 import {
-  ETEINT, aLaMain, adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerAlternance, resumerExtinction, resumerRafraichissement, suite,
+  ETEINT, aLaMain, adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, placeDuTexte, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerAlternance, resumerExtinction, resumerRafraichissement, suite,
   type Conflit, type Creneau, type Passage, type Programme,
 } from "./calendrier.ts";
 
@@ -226,4 +226,14 @@ test("le résumé dit ce qui va se passer avant d’ajouter", () => {
   );
   expect(resumerRafraichissement("Salle", horaires, "2027-01-13")).toBe("«\u00a0Salle\u00a0» rechargera sa page chaque mercredi, à 18:30.");
   expect(resumer("Goûter", "Salle", { ...horaires, weekdays: [], end: "20:00" }, "2027-01-01")).toBe("«\u00a0Goûter\u00a0» s’affichera sur «\u00a0Salle\u00a0» le mercredi 13 janvier, de 18:30 à 20:00.");
+});
+
+test("le texte d’un créneau tient d’un seul côté du chevauchement", () => {
+  const commun = { debut: 720, fin: 840 };
+  // Le nouveau commence pendant l’ancien, finit pendant lui, l’entoure, puis tient dedans.
+  expect(placeDuTexte({ debut: 720, fin: 1080 }, commun)).toEqual({ debut: 840, fin: 1080 });
+  expect(placeDuTexte({ debut: 480, fin: 840 }, commun)).toEqual({ debut: 480, fin: 720 });
+  expect(placeDuTexte({ debut: 660, fin: 1080 }, commun)).toEqual({ debut: 840, fin: 1080 });
+  expect(placeDuTexte({ debut: 690, fin: 860 }, commun)).toEqual(commun);
+  expect(placeDuTexte(commun, commun)).toEqual(commun);
 });

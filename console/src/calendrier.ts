@@ -490,3 +490,7 @@ export function comparer(ancien: Pick<Creneau, "start" | "end">, nouveau: Pick<C
   const pas = [60, 120, 180, 240, 360].find((p) => (fin - debut) / p <= 8) ?? 480;
   return { ancien: a, nouveau: n, commun: placer(instant, conflit.end, instant), regle: { debut, fin, pas } };
 }
+
+/** Où écrire dans un créneau sans que le bord du chevauchement traverse le texte : avant, pendant ou après, au plus large. */
+export const placeDuTexte = ({ debut, fin }: Intervalle, commun: Intervalle): Intervalle =>
+  [commun, { debut: commun.fin, fin }].reduce((large, zone) => (zone.fin - zone.debut > large.fin - large.debut ? zone : large), { debut, fin: commun.debut });
