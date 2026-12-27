@@ -73,5 +73,6 @@ docker run --rm --network none --entrypoint dpkg-query IMAGE \
 
 | `DEBIAN_SNAPSHOT` | Correctifs ajoutés |
 |---|---|
+| `20261227T000000Z` | [Chromium](https://security-tracker.debian.org/tracker/DSA-6723-1) |
 | `20261218T000000Z` | [shadow](https://security-tracker.debian.org/tracker/DSA-6714-1) |
 | `20261211T000000Z` | [glibc](https://security-tracker.debian.org/tracker/DSA-6693-1), [D-Bus](https://security-tracker.debian.org/tracker/DSA-6692-1), [OpenSSL](https://security-tracker.debian.org/tracker/DSA-6682-1) |
