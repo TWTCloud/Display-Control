@@ -3,7 +3,7 @@
 //! What a screen follows at a given instant, computed from its schedule alone.
 
 use jiff::Timestamp;
-use jiff::civil::{Date, Time, Weekday};
+use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::{AmbiguousOffset, TimeZone};
 
 /// Yesterday's slot may still run, and a weekly slot lost to the spring jump
@@ -83,7 +83,7 @@ impl Schedule {
                 refresh
                     .days
                     .from(today)
-                    .filter_map(|day| self.instant(day, refresh.time))
+                    .filter_map(|day| self.instant(day.to_datetime(refresh.time)))
                     .find(|instant| *instant > after)
             })
             .min()
@@ -98,7 +98,7 @@ impl Schedule {
                 refresh
                     .days
                     .until(today)
-                    .filter_map(|day| self.instant(day, refresh.time))
+                    .filter_map(|day| self.instant(day.to_datetime(refresh.time)))
                     .find(|instant| *instant <= now)
             })
             .max()
@@ -134,15 +134,11 @@ impl Schedule {
         slot.days
             .from(self.date_at(instant))
             .filter_map(move |day| {
-                let last_day = if slot.end > slot.start {
-                    day
-                } else {
-                    day.tomorrow().ok()?
-                };
+                let (start, end) = slot.on(day)?;
                 Some(Run {
                     slot,
-                    start: self.instant(day, slot.start)?,
-                    end: self.instant(last_day, slot.end)?,
+                    start: self.instant(start)?,
+                    end: self.instant(end)?,
                 })
             })
             .filter(move |run| run.end > instant)
@@ -155,8 +151,7 @@ impl Schedule {
     /// A time skipped by the clock is the first instant after the jump; a time
     /// read twice is its first pass. The order of times is kept, so slots that
     /// follow each other neither overlap nor leave a gap.
-    fn instant(&self, day: Date, time: Time) -> Option<Timestamp> {
-        let time = day.to_datetime(time);
+    fn instant(&self, time: DateTime) -> Option<Timestamp> {
         match self.time_zone.to_ambiguous_timestamp(time).offset() {
             AmbiguousOffset::Unambiguous { offset } => offset.to_timestamp(time).ok(),
             AmbiguousOffset::Fold { before, .. } => before.to_timestamp(time).ok(),
@@ -169,7 +164,48 @@ impl Schedule {
     }
 }
 
+impl Slot {
+    /// The first day this slot and another of the same level are due together.
+    pub fn overlap(&self, other: &Slot) -> Option<Date> {
+        if matches!(self.days, Days::Once(_)) != matches!(other.days, Days::Once(_)) {
+            return None;
+        }
+        let both = self.days.first().max(other.days.first());
+        self.days
+            .from(both)
+            .filter_map(|day| self.on(day))
+            .flat_map(|(start, end)| {
+                other
+                    .days
+                    .from(both)
+                    .filter_map(|day| other.on(day))
+                    .filter(move |(other_start, other_end)| {
+                        start < *other_end && *other_start < end
+                    })
+                    .map(move |(other_start, _)| start.max(other_start).date())
+            })
+            .min()
+    }
+
+    /// The start and the end read on a clock, when the slot starts on `day`.
+    fn on(&self, day: Date) -> Option<(DateTime, DateTime)> {
+        let last_day = if self.end > self.start {
+            day
+        } else {
+            day.tomorrow().ok()?
+        };
+        Some((day.to_datetime(self.start), last_day.to_datetime(self.end)))
+    }
+}
+
 impl Days {
+    fn first(&self) -> Date {
+        match self {
+            Self::Weekly { first, .. } => *first,
+            Self::Once(day) => *day,
+        }
+    }
+
     /// The days from the eve of `day` on, soonest first.
     fn from(&self, day: Date) -> impl Iterator<Item = Date> {
         let eve = day.yesterday().unwrap_or(day);

@@ -277,3 +277,170 @@ fn a_refresh_is_an_instant_that_never_ends_a_manual_change() {
         Some(local("2027-01-04T08:00"))
     );
 }
+
+fn until(mut slot: Slot, day: Date) -> Slot {
+    let Days::Weekly { last, .. } = &mut slot.days else {
+        unreachable!()
+    };
+    *last = Some(day);
+    slot
+}
+
+fn from(mut slot: Slot, day: Date) -> Slot {
+    let Days::Weekly { first, .. } = &mut slot.days else {
+        unreachable!()
+    };
+    *first = day;
+    slot
+}
+
+#[test]
+fn slots_of_the_same_level_overlap_from_a_given_day() {
+    let lunch = weekly("lunch", &WEEKDAYS, "11:30", "14:30");
+    let sunday = [Weekday::Sunday];
+    let monday = [Weekday::Monday];
+    let spring = date(2027, 3, 1);
+    for (first, second, day) in [
+        // End to end, then one minute too long.
+        (&lunch, weekly("b", &WEEKDAYS, "14:30", "18:00"), None),
+        (
+            &lunch,
+            weekly("b", &WEEKDAYS, "14:29", "18:00"),
+            Some(date(2027, 1, 1)),
+        ),
+        (&lunch, weekly("b", &sunday, "11:30", "14:30"), None),
+        // Sunday night runs into Monday.
+        (
+            &weekly("a", &monday, "01:00", "10:00"),
+            weekly("b", &sunday, "18:30", "02:00"),
+            Some(date(2027, 1, 4)),
+        ),
+        (
+            &weekly("a", &monday, "02:00", "10:00"),
+            weekly("b", &sunday, "18:30", "02:00"),
+            None,
+        ),
+        // One stops before the other begins, then on the same day.
+        (
+            &until(lunch.clone(), date(2027, 2, 28)),
+            from(lunch.clone(), spring),
+            None,
+        ),
+        (
+            &until(lunch.clone(), spring),
+            from(lunch.clone(), spring),
+            Some(spring),
+        ),
+        (
+            &once("a", spring, "19:00", "04:00"),
+            once("b", date(2027, 3, 2), "03:00", "05:00"),
+            Some(date(2027, 3, 2)),
+        ),
+        (
+            &once("a", spring, "19:00", "04:00"),
+            once("b", date(2027, 3, 3), "03:00", "05:00"),
+            None,
+        ),
+        // A single day comes before the week: they never conflict.
+        (&lunch, once("b", spring, "11:30", "14:30"), None),
+    ] {
+        assert_eq!(first.overlap(&second), day, "{first:?} {second:?}");
+        assert_eq!(second.overlap(first), day, "{second:?} {first:?}");
+    }
+}
+
+#[test]
+fn a_refresh_at_a_time_skipped_in_spring_happens_once_after_the_jump() {
+    let schedule = Schedule {
+        refreshes: vec![Refresh {
+            days: weekly("", &[Weekday::Sunday], "00:00", "00:00").days,
+            time: time("02:30"),
+        }],
+        ..schedule(Vec::new())
+    };
+    let jump = utc("2027-03-28T01:00:00Z");
+    assert_eq!(
+        schedule.next_refresh(utc("2027-03-28T00:00:00Z")),
+        Some(jump)
+    );
+    assert_eq!(schedule.next_refresh(jump), Some(local("2027-04-04T02:30")));
+    assert_eq!(
+        schedule.last_refresh(utc("2027-03-28T02:00:00Z")),
+        Some(jump)
+    );
+}
+
+#[test]
+fn a_refresh_keeps_to_its_first_and_last_days() {
+    let schedule = Schedule {
+        refreshes: vec![Refresh {
+            days: Days::Weekly {
+                weekdays: vec![Weekday::Monday],
+                first: date(2027, 1, 11),
+                last: Some(date(2027, 1, 18)),
+            },
+            time: time("07:00"),
+        }],
+        ..schedule(Vec::new())
+    };
+    let (first, last) = (local("2027-01-11T07:00"), local("2027-01-18T07:00"));
+    assert_eq!(schedule.last_refresh(local("2027-01-05T12:00")), None);
+    assert_eq!(
+        schedule.next_refresh(local("2027-01-05T12:00")),
+        Some(first)
+    );
+    assert_eq!(schedule.next_refresh(last), None);
+    assert_eq!(schedule.last_refresh(local("2027-01-25T12:00")), Some(last));
+    assert_eq!(schedule.last_refresh(local("2027-06-01T12:00")), Some(last));
+}
+
+/// The controller refuses these; a restored or edited database may hold them.
+#[test]
+fn unexpected_schedules_neither_panic_nor_loop() {
+    let monday = [Weekday::Monday];
+    let now = local("2027-01-04T12:00");
+
+    let overlapping = schedule(vec![
+        weekly("a", &monday, "11:00", "13:00"),
+        weekly("b", &monday, "11:30", "14:00"),
+    ]);
+    assert_eq!(followed(&overlapping, now), Some("a"));
+    assert_eq!(
+        overlapping.next_change(now),
+        Some(local("2027-01-04T13:00"))
+    );
+
+    let never = schedule(vec![
+        weekly("no day", &[], "11:00", "13:00"),
+        until(
+            weekly("over before it began", &monday, "11:00", "13:00"),
+            date(2026, 12, 1),
+        ),
+        once("last day", Date::MAX, "11:00", "11:00"),
+        once("first day", Date::MIN, "11:00", "11:00"),
+    ]);
+    assert_eq!(followed(&never, now), None);
+    for instant in [Timestamp::MIN, Timestamp::MAX] {
+        assert_eq!(followed(&never, instant), None);
+        never.next_change(instant);
+    }
+}
+
+#[test]
+fn each_schedule_follows_its_own_clock() {
+    let restaurant = |name: &str| Schedule {
+        time_zone: TimeZone::get(name).unwrap(),
+        ..schedule(vec![weekly("lunch", &WEEKDAYS, "11:30", "14:30")])
+    };
+    let now = utc("2027-01-04T15:00:00Z");
+    assert_eq!(followed(&restaurant("Europe/Paris"), now), None);
+    assert_eq!(followed(&restaurant("America/Martinique"), now), None);
+    assert_eq!(followed(&restaurant("Atlantic/Azores"), now), Some("lunch"));
+    assert_eq!(
+        followed(
+            &restaurant("America/Martinique"),
+            utc("2027-01-04T15:30:00Z")
+        ),
+        Some("lunch")
+    );
+}
