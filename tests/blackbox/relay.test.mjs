@@ -1,40 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { announcement, resource } from "./relay-catalogue.mjs";
 import { createClient, csrfToken, formerPages, login, startController } from "./support.mjs";
 import { connectWire } from "./wire.mjs";
 
 const adminHost = "controller.example.test";
 const relayDomain = "relay.example.test";
 const fixtureBody = "Ressource de qualification.\n";
-const resource = {
-  id: "fixture",
-  label: "Panneau de qualification",
-  scheme: "http",
-  host: "192.0.2.33",
-  port: 18080,
-  start: "/dashboard?screen=fixture",
-  paths: ["/dashboard"],
-  methods: ["GET", "HEAD"],
-  networks: ["192.0.2.0/24"],
-  allow_loopback: false,
-};
-
-function digest(fields) {
-  const sorted = Object.fromEntries(Object.keys(fields).sort().map((key) => [key, fields[key]]));
-  return createHash("sha256").update(JSON.stringify(sorted), "utf8").digest("hex");
-}
-
-function announcement() {
-  const projection = {
-    ...resource,
-    tls_pinned: false,
-    definition_digest: digest({ ...resource, tls_fingerprint: "" }),
-  };
-  return { ...projection, digest: digest(projection) };
-}
 
 async function dashboard(admin) {
   const reply = await admin.request("/");

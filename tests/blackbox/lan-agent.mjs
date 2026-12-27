@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { connect, createServer } from "node:net";
@@ -78,6 +79,7 @@ export async function startAgent(t, controller) {
   await once(entry, "listening");
   return {
     address: `127.0.0.1:${controller.agentPort}`,
+    fingerprint: new X509Certificate(ca).fingerprint256.replaceAll(":", "").toLowerCase(),
     client: createClient({ port, ca }),
     async events() {
       const { events } = JSON.parse(await readFile(join(directory, "events.json"), "utf8"));
