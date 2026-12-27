@@ -11,6 +11,7 @@ import { Confirmation, Message } from "../composants.tsx";
 import type { Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
 import { useChoixPageEnregistree } from "./choix-page.tsx";
+import { CopierSemaine, type DepartCopie } from "./copier-semaine.tsx";
 import { FenetreCreneau, type Depart } from "./creneau.tsx";
 
 export type Sujet =
@@ -18,6 +19,7 @@ export type Sujet =
   | { nom: "creneau"; programme: Programme; creneau: Creneau; /** Celui du passage que l’on a touché. */ jour: string }
   | { nom: "rafraichissement"; programme: Programme; rafraichissement: Rafraichissement }
   | { nom: "habituelle"; programme: Programme }
+  | { nom: "copie"; depart: DepartCopie }
   | { nom: "fuseau"; actuel: string };
 
 interface Demande {
@@ -53,6 +55,7 @@ function Fenetre({ sujet, ecrans, pages, maintenant, ouvert, fermer }: Contexte 
   const commun = { ...cadre, ecrans, pages, maintenant };
   if (sujet.nom === "ajout") return <FenetreCreneau {...commun} depart={sujet.depart} />;
   if (sujet.nom === "creneau") return <FenetreCreneau {...commun} depart={{ ecran: sujet.programme.id, jour: sujet.jour }} existant={sujet} />;
+  if (sujet.nom === "copie") return <CopierSemaine {...commun} depart={sujet.depart} />;
   if (sujet.nom === "fuseau") return <Fuseau {...cadre} actuel={sujet.actuel} />;
 
   const { programme } = sujet;

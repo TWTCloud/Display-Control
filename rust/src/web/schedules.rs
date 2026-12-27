@@ -17,7 +17,7 @@ use crate::relay::dashboard_ui::present_url;
 use crate::schedule::{Days, Refresh, Slot};
 use crate::storage::displays::Display;
 use crate::storage::schedules::{
-    Conflict, Program, Reach, SavedPage, ScheduleError, Screen, SlotPage, UsualPage,
+    Conflict, Excerpt, Program, Reach, SavedPage, ScheduleError, Screen, SlotPage, UsualPage,
 };
 
 use super::access::{View, blocking, form_or_default};
@@ -33,6 +33,7 @@ pub(super) fn router() -> Router<Arc<App>> {
         .route("/app/api/schedule", get(read))
         .route("/app/api/schedule/time-zone", post(change_time_zone))
         .route("/app/api/displays/{id}/{change}", post(change))
+        .route("/app/api/displays/{id}/copy", get(show_copy).post(copy))
         .route("/app/api/displays/{id}/slots/{slot}", post(change_slot))
         .route("/app/api/displays/{id}/{list}/{item}/delete", post(delete))
 }
@@ -181,9 +182,7 @@ impl Week {
     }
 
     fn describe_refresh(&self, refresh: &Refresh) -> Value {
-        let mut body = describe_days(&refresh.days);
-        body["id"] = json!(refresh.id);
-        body["time"] = json!(hour(refresh.time));
+        let mut body = describe_refresh(refresh);
         body["at"] = self
             .days
             .iter()
@@ -192,6 +191,13 @@ impl Week {
             .collect();
         body
     }
+}
+
+fn describe_refresh(refresh: &Refresh) -> Value {
+    let mut body = describe_days(&refresh.days);
+    body["id"] = json!(refresh.id);
+    body["time"] = json!(hour(refresh.time));
+    body
 }
 
 fn describe_slot(slot: &Slot, page: &SlotPage) -> Value {
@@ -248,6 +254,17 @@ struct ScheduleForm {
     /// `day`, `following` or `always`, counted from `first`.
     reach: String,
     time_zone: String,
+    /// The displays that receive a copy. Empty for the next week.
+    displays: String,
+    /// The slots and refreshes that the copy was said to replace.
+    replaced: String,
+}
+
+fn listed(values: &str) -> Vec<&str> {
+    values
+        .split(',')
+        .filter(|value| !value.is_empty())
+        .collect()
 }
 
 impl ScheduleForm {
@@ -271,11 +288,6 @@ impl ScheduleForm {
             start: time(&self.start)?,
             end: time(&self.end)?,
         })
-    }
-
-    fn giving_way(&self) -> Vec<&str> {
-        let slots = self.giving_way.split(',');
-        slots.filter(|id| !id.is_empty()).collect()
     }
 
     fn days(&self, today: Date) -> Result<Days, Refusal> {
@@ -365,6 +377,20 @@ async fn change(
     .await
 }
 
+async fn copy(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    form: Result<Form<ScheduleForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    let place = format!("display:{id}");
+    submit(app, headers, form, place, move |app, workspace, form| {
+        let display = app.displays.store().get(workspace, &id)?;
+        copy_program(app, &display, form)
+    })
+    .await
+}
+
 async fn delete(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -416,7 +442,7 @@ async fn change_slot(
             form.reach(today)?,
             &form.slot(today)?,
             form.page(),
-            &form.giving_way(),
+            &listed(&form.giving_way),
             now,
         )?;
         let label = &display.label;
@@ -507,7 +533,7 @@ fn add_slot(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message
         &screen(display),
         &slot,
         form.page(),
-        &form.giving_way(),
+        &listed(&form.giving_way),
         now,
     )?;
     let label = &display.label;
@@ -552,6 +578,124 @@ fn set_usual_page(app: &App, display: &Display, form: &ScheduleForm) -> Result<M
         format!("La page habituelle de « {label} » est enregistrée."),
         format!("The usual page of “{label}” is saved."),
     ))
+}
+
+#[derive(Deserialize)]
+struct CopyQuery {
+    #[serde(default)]
+    from: String,
+}
+
+/// The Monday of a week, and the first of its days that is not over.
+fn week_of(day: Date, today: Date) -> (Date, Date) {
+    let days = day.weekday().to_monday_zero_offset();
+    let monday = day.saturating_sub(Span::new().days(days));
+    (monday, monday.max(today))
+}
+
+/// What copying a week would add, and what it would replace on each display.
+async fn show_copy(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<CopyQuery>,
+) -> Result<Response, WebError> {
+    let view = View::new(&app, &headers)?.answering_json();
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::FOUND, "/login");
+    };
+    let worker = Arc::clone(&app);
+    let read = move || -> Result<Value, Refusal> {
+        let (app, workspace) = (&*worker, &principal.workspace_id);
+        let source = app.displays.store().get(workspace, &id)?;
+        let (now, today) = today(app, workspace)?;
+        let day = query.from.parse().unwrap_or(today);
+        let (monday, first) = week_of(day, today);
+        let program = app.schedules.program_from(&screen(&source), first)?;
+        let next_week = app.schedules.next_week(&screen(&source), monday, now)?;
+        let displays = app.displays.store().list(workspace)?;
+        let targets = displays
+            .iter()
+            .filter(|display| display.state == "paired" && display.id != source.id)
+            .map(|display| {
+                let replaced = app.schedules.program_from(&screen(display), first)?;
+                Ok(json!({
+                    "id": display.id,
+                    "replaced": describe_excerpt(&replaced),
+                    "showable": program_showable(app, display, &program).is_ok(),
+                }))
+            })
+            .collect::<Result<Vec<_>, Refusal>>()?;
+        Ok(json!({
+            "first": first.to_string(),
+            "program": describe_excerpt(&program),
+            "next_week": describe_excerpt(&next_week),
+            "displays": targets,
+        }))
+    };
+    match blocking(move || Ok(read())).await? {
+        Ok(body) => view.json(&app, StatusCode::OK, body),
+        Err(refusal) => refuse(&app, view, &refusal, ""),
+    }
+}
+
+fn describe_excerpt(excerpt: &Excerpt) -> Value {
+    let slots = excerpt.slots.iter();
+    let slots: Vec<_> = slots
+        .map(|(slot, page)| describe_slot(slot, page))
+        .collect();
+    let refreshes: Vec<_> = excerpt.refreshes.iter().map(describe_refresh).collect();
+    json!({ "slots": slots, "refreshes": refreshes })
+}
+
+fn copy_program(app: &App, source: &Display, form: &ScheduleForm) -> Result<Message, Refusal> {
+    let (now, today) = today(app, &source.workspace_id)?;
+    let day = date(&form.first)?;
+    let (monday, first) = week_of(day, today);
+    let label = &source.label;
+    let targets = listed(&form.displays);
+    if targets.is_empty() {
+        app.schedules
+            .copy_to_next_week(&screen(source), monday, now)?;
+        return Ok((
+            format!(
+                "Les créneaux d’un seul jour de « {label} » sont copiés vers la semaine suivante."
+            ),
+            format!("The single days of “{label}” are copied to the next week."),
+        ));
+    }
+    let program = app.schedules.program_from(&screen(source), first)?;
+    let mut screens = Vec::new();
+    let mut labels = Vec::new();
+    for id in targets {
+        let display = app.displays.store().get(&source.workspace_id, id)?;
+        program_showable(app, &display, &program)?;
+        screens.push(screen(&display));
+        labels.push(display.label);
+    }
+    let replaced: Vec<_> = listed(&form.replaced)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    app.schedules
+        .copy_program(&screen(source), &screens, first, &replaced, now)?;
+    Ok((
+        format!(
+            "Le programme de « {label} » est copié sur « {} ».",
+            labels.join(" », « ")
+        ),
+        format!(
+            "The schedule of “{label}” is copied to “{}”.",
+            labels.join("”, “")
+        ),
+    ))
+}
+
+fn program_showable(app: &App, display: &Display, program: &Excerpt) -> Result<(), Refusal> {
+    program.slots.iter().try_for_each(|(_, page)| match page {
+        SlotPage::Saved { url, .. } => showable(app, display, url),
+        SlotPage::Usual => Ok(()),
+    })
 }
 
 fn resume(app: &App, display: &Display, _form: &ScheduleForm) -> Result<Message, Refusal> {

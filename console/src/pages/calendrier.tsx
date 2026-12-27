@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Le programme des écrans : la semaine d’un seul, ou la journée de tous. */
 import { Button, LayerCard, LinkButton, Loader, Select, Tabs, cn } from "@cloudflare/kumo";
-import { ArrowClockwiseIcon, CaretLeftIcon, CaretRightIcon, MonitorIcon, PlusIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CaretLeftIcon, CaretRightIcon, CopyIcon, MonitorIcon, PlusIcon } from "@phosphor-icons/react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import type { Etat } from "../api/etat.ts";
-import { useProgrammes } from "../api/programmes.ts";
+import { lireCopie, useProgrammes } from "../api/programmes.ts";
 import {
   adresseDePage, ajouterJours, enMinutes, heure, jourDe, jourDuPassage, joursDeLaSemaine, jusqua, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, plageLibre, suite,
   type PageEnregistree, type Programme, type Rafraichissement,
@@ -24,6 +24,8 @@ export function Calendrier({ etat, segments }: { etat: Etat; segments: string[] 
   /** `null` suit le jour qu’il est. */
   const [choisi, setChoisi] = useState<string | null>(null);
   const { demande, ouvrir, fermer } = useFenetreCalendrier();
+  const [prepare, setPrepare] = useState(false);
+  const [refusCopie, setRefusCopie] = useState<string | null>(null);
   const { donnees, refus, attend, reessayer } = useProgrammes((aujourdhui) => {
     const jour = choisi ?? aujourdhui;
     return tous ? { du: jour, jours: 1 } : { du: lundiDe(jour), jours: 7 };
@@ -54,6 +56,24 @@ export function Calendrier({ etat, segments }: { etat: Etat; segments: string[] 
   const ecran = ecrans.find((e) => encodeURIComponent(e.id) === segments[2]) ?? ecrans[0];
   const programme = programmes.find((p) => p.id === ecran?.id);
   const ajouter = () => ecran && ouvrir({ nom: "ajout", depart: { ecran: ecran.id, jour } });
+  const remplis = programmes.filter((p) => p.slots.length + p.refreshes.length > 0).map((p) => p.id);
+  // Ce que la copie changerait se lit d’abord : la fenêtre s’ouvre en sachant quoi montrer.
+  const copier = async (depart: { source: string; sources?: string[]; cible?: string }) => {
+    setPrepare(true);
+    setRefusCopie(null);
+    try {
+      ouvrir({ nom: "copie", depart: { ...depart, lundi, copie: await lireCopie(depart.source, lundi) } });
+    } catch (erreur) {
+      setRefusCopie((erreur as Error).message);
+    }
+    setPrepare(false);
+  };
+  const [premierRempli] = remplis;
+  const raison = refus ?? refusCopie;
+  const copierLaSemaine = () => {
+    if (tous && premierRempli) void copier({ source: premierRempli, sources: remplis });
+    else if (ecran) void copier({ source: ecran.id });
+  };
   const pas = tous ? 1 : 7;
   const actuel = tous ? jour === aujourdhui : lundi === lundiDe(aujourdhui);
   const vide = !tous && programme !== undefined && programme.slots.length === 0 && programme.refreshes.length === 0;
@@ -61,7 +81,18 @@ export function Calendrier({ etat, segments }: { etat: Etat; segments: string[] 
 
   return (
     <Page>
-      <EnTete titre={titre} texte={texte} actions={!vide && <Button variant="primary" icon={PlusIcon} onClick={ajouter}>{t("Ajouter un créneau", "Add a slot")}</Button>} />
+      <EnTete
+        titre={titre}
+        texte={texte}
+        actions={
+          !vide && (
+            <>
+              {premierRempli && <Button variant="secondary" icon={CopyIcon} loading={prepare} onClick={copierLaSemaine}>{t("Copier la semaine", "Copy the week")}</Button>}
+              <Button variant="primary" icon={PlusIcon} onClick={ajouter}>{t("Ajouter un créneau", "Add a slot")}</Button>
+            </>
+          )
+        }
+      />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {ecrans.length > 1 && (
           <>
@@ -99,8 +130,8 @@ export function Calendrier({ etat, segments }: { etat: Etat; segments: string[] 
         </div>
       </div>
 
-      {refus && <div className="mb-4"><Message ton="error" texte={refus} /></div>}
-      {!tous && programme && ecran && vide && <RienDePrevu ecran={ecran.label} programme={programme} pages={pages} ajouter={ajouter} />}
+      {raison && <div className="mb-4"><Message ton="error" texte={raison} /></div>}
+      {!tous && programme && ecran && vide && <RienDePrevu ecran={ecran.label} programme={programme} pages={pages} ajouter={ajouter} {...(premierRempli && { copier: () => void copier({ source: premierRempli, sources: remplis, cible: ecran.id }) })} />}
       {!tous && programme && !vide && (
         <Carte
           attend={attend}
@@ -322,7 +353,7 @@ export function ListeDuJour({ programme, pages, jour, maintenant, ouvrir }: Prop
 
 /* ---------------------------------------------------------------------------- Vide */
 
-export function RienDePrevu({ ecran, programme, pages, ajouter }: { ecran: string; programme: Programme; pages: readonly PageEnregistree[]; ajouter: () => void }) {
+export function RienDePrevu({ ecran, programme, pages, ajouter, copier }: { ecran: string; programme: Programme; pages: readonly PageEnregistree[]; ajouter: () => void; copier?: () => void }) {
   const page = programme.usual.url || programme.usual.id ? nomDePageVue(programme.usual, pages) : null;
   return (
     <div className="mx-auto mt-6 max-w-[640px]">
@@ -338,7 +369,10 @@ export function RienDePrevu({ ecran, programme, pages, ajouter }: { ecran: strin
           <Etape numero={2} titre={t("Choisissez les jours et les heures", "Choose the days and times")}>{t("Du lundi au samedi, de 11:30 à 14:30.", "Monday to Saturday, from 11:30 to 14:30.")}</Etape>
           <Etape numero={3} titre={t("L’écran suit le programme", "The display follows the schedule")}>
             {page ? t(`À 14:30, « ${page} » revient tout seul.`, `At 14:30, “${page}” comes back by itself.`) : t("À 14:30, il revient tout seul à sa page habituelle.", "At 14:30, it goes back to its usual page by itself.")}
-            <div className="mt-4"><Button variant="primary" icon={PlusIcon} className="max-sm:h-11 max-sm:w-full max-sm:justify-center" onClick={ajouter}>{t("Ajouter un créneau", "Add a slot")}</Button></div>
+            <div className="mt-4 flex flex-wrap gap-2 max-sm:[&>*]:h-11 max-sm:[&>*]:w-full max-sm:[&>*]:justify-center">
+              <Button variant="primary" icon={PlusIcon} onClick={ajouter}>{t("Ajouter un créneau", "Add a slot")}</Button>
+              {copier && <Button variant="secondary" icon={CopyIcon} onClick={copier}>{t("Copier un autre écran", "Copy another display")}</Button>}
+            </div>
           </Etape>
         </ol>
       </div>
