@@ -537,7 +537,7 @@ pub fn check_address(resource: &Resource, address: IpAddr) -> Result<(), RelayEr
 }
 
 /// A screen can be on any network the controller reaches, IPv6 links included. On the
-/// controller's own machine, only its agent is a screen.
+/// loopback, only the agent of this machine is a screen.
 pub fn is_display_address(address: SocketAddr, agent_port: u16) -> bool {
     address_views(address.ip())
         .into_iter()

@@ -55,6 +55,7 @@ pub(crate) enum AgentHttpError {
     InvalidUrl,
     InvalidFingerprint,
     FingerprintMismatch,
+    AddressRefused,
     AgentUnreachable,
 }
 
@@ -67,6 +68,7 @@ impl AgentHttpError {
             Self::InvalidUrl => "invalid_url",
             Self::InvalidFingerprint => "invalid_certificate_fingerprint",
             Self::FingerprintMismatch => "certificate_fingerprint_mismatch",
+            Self::AddressRefused => "agent_address_refused",
             Self::AgentUnreachable => "agent_unreachable",
         }
     }
@@ -374,6 +376,9 @@ async fn connect(
         .map_err(|_| AgentHttpError::AgentUnreachable)?
         .filter(|address| agent_port.is_none_or(|port| is_display_address(*address, port)))
         .collect();
+    if addresses.is_empty() {
+        return Err(AgentHttpError::AddressRefused);
+    }
     let socket = TcpStream::connect(addresses.as_slice())
         .await
         .map_err(|_| AgentHttpError::AgentUnreachable)?;
@@ -737,12 +742,12 @@ mod tests {
             let origin = format!("https://{name}");
             assert_eq!(
                 fetch_fingerprint(&origin, other_port, limit).await,
-                Err(AgentHttpError::AgentUnreachable),
+                Err(AgentHttpError::AddressRefused),
                 "{name}"
             );
             assert_eq!(
                 request_pairing(&origin, &fingerprint, &json!({}), other_port, limit).await,
-                Err(AgentHttpError::AgentUnreachable),
+                Err(AgentHttpError::AddressRefused),
                 "{name}"
             );
         }

@@ -132,10 +132,14 @@ impl DisplayService {
         let result = self
             .pair_agent(secrets, workspace_id, agent_url, input)
             .await;
-        let outcome = result
-            .as_ref()
-            .map_or_else(|error| error.code.as_str(), |_| "paired");
-        eprintln!("auth event=display_pairing transport=lan outcome={outcome:?} agent={address:?}");
+        // The code of a refusal can come from the host contacted: only its status is kept.
+        let (outcome, status) = match &result {
+            Ok(_) => ("paired", 200),
+            Err(error) => ("failed", error.status),
+        };
+        eprintln!(
+            "auth event=display_pairing transport=lan outcome={outcome} status={status} agent={address:?}"
+        );
         result
     }
 
