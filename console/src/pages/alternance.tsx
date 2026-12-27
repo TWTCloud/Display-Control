@@ -34,6 +34,7 @@ export function useAlternance(pages: readonly PageEnregistree[], initiales: read
     });
   const monter = (rang: number) => setLignes((l) => [...l.slice(0, rang - 1), ...l.slice(rang, rang + 1), ...l.slice(rang - 1, rang), ...l.slice(rang + 1)]);
 
+  const reste = lignes.length < PAGES.max;
   const champ = (
     <div className="flex flex-col gap-3">
       <span id="pages-dans-l-ordre" className="text-base font-medium text-kumo-default">{t("Pages, dans l’ordre", "Pages, in order")}</span>
@@ -88,11 +89,13 @@ export function useAlternance(pages: readonly PageEnregistree[], initiales: read
         />
       ) : (
         <>
-          {lignes.length < PAGES.max && <Button variant="secondary" icon={PlusIcon} className="self-start max-sm:h-11" onClick={() => ajouter("")}>{t("Ajouter une page", "Add a page")}</Button>}
-          <p className="m-0 text-sm text-pretty text-kumo-subtle">
-            {t("Une page n’est pas dans la liste ?", "A page is not in the list?")}{" "}
-            <button type="button" className={LIEN} onClick={() => setEnregistre(true)}>{t("Enregistrez-la", "Save it")}</button>.
-          </p>
+          {reste && <Button variant="secondary" icon={PlusIcon} className="self-start max-sm:h-11" onClick={() => ajouter("")}>{t("Ajouter une page", "Add a page")}</Button>}
+          {(reste || lignes.some(({ page }) => !page)) && (
+            <p className="m-0 text-sm text-pretty text-kumo-subtle">
+              {t("Une page n’est pas dans la liste ?", "A page is not in the list?")}{" "}
+              <button type="button" className={LIEN} onClick={() => setEnregistre(true)}>{t("Enregistrez-la", "Save it")}</button>.
+            </p>
+          )}
         </>
       )}
     </div>
