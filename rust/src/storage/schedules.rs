@@ -37,6 +37,7 @@ pub const PAGE_COLORS: [&str; 7] = [
 const MAX_NAME: usize = 80;
 /// Computing what comes next takes the square of their number.
 const MAX_SLOTS: i64 = 200;
+const MAX_REFRESHES: i64 = 200;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ScheduleError {
@@ -61,6 +62,8 @@ pub enum ScheduleError {
     UnknownSlot,
     #[error("the display has too many slots")]
     TooManySlots,
+    #[error("the display has too many refreshes")]
+    TooManyRefreshes,
     #[error("the schedule changed in the meantime")]
     Changed,
     #[error("the slot overlaps another one")]
@@ -1002,15 +1005,21 @@ fn start_program(db: &Connection, screen: &Screen, now: Timestamp) -> Result<(),
 }
 
 fn few_enough_slots(db: &Connection, screen: &Screen, now: Timestamp) -> Result<(), ScheduleError> {
-    let running: i64 = db.query_row(
-        "SELECT count(*) FROM schedule_slots WHERE display_id = ?
-         AND (weekdays > 0 AND last_day IS NULL OR COALESCE(last_day, first_day) >= ?)",
-        params![screen.id, oldest_running_day(now)],
-        |row| row.get(0),
-    )?;
-    (running <= MAX_SLOTS)
+    (running(db, "schedule_slots", screen, now)? <= MAX_SLOTS)
         .then_some(())
         .ok_or(ScheduleError::TooManySlots)
+}
+
+/// How many rows of the table are not over.
+fn running(db: &Connection, table: &str, screen: &Screen, now: Timestamp) -> rusqlite::Result<i64> {
+    db.query_row(
+        &format!(
+            "SELECT count(*) FROM {table} WHERE display_id = ?
+             AND (weekdays > 0 AND last_day IS NULL OR COALESCE(last_day, first_day) >= ?)"
+        ),
+        params![screen.id, oldest_running_day(now)],
+        |row| row.get(0),
+    )
 }
 
 /// Returns the identifier of the stored slot.
@@ -1235,6 +1244,9 @@ fn insert_refresh(
             minute(refresh.time),
         ],
     )?;
+    if running(db, "schedule_refreshes", screen, now)? > MAX_REFRESHES {
+        return Err(ScheduleError::TooManyRefreshes);
+    }
     // A refresh that was due before it existed is not a missed one.
     page_loaded(db, screen, now)?;
     Ok(id)
@@ -1878,6 +1890,34 @@ mod tests {
             ),
             Err(ScheduleError::TooManySlots)
         );
+    }
+
+    #[test]
+    fn a_display_has_two_hundred_refreshes_at_most_without_the_past_ones() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let now = local("2027-01-04T08:00");
+        let add = |day: Date, minutes: i32| {
+            let refresh = Refresh {
+                id: String::new(),
+                days: Days::Once(day),
+                time: Time::midnight().wrapping_add(jiff::Span::new().minutes(minutes)),
+            };
+            store.add_refresh(&hall(), &refresh, now).map(|_| ())
+        };
+        add(Date::constant(2026, 12, 1), 0).unwrap();
+        let friday = Date::constant(2027, 1, 8);
+        (0..150).for_each(|minutes| add(friday, minutes).unwrap());
+
+        let week = Date::constant(2027, 1, 4);
+        assert_eq!(
+            store.copy_to_next_week(&hall(), week, now),
+            Err(ScheduleError::TooManyRefreshes)
+        );
+        assert_eq!(fixture.rows("schedule_refreshes"), 151);
+        (150..200).for_each(|minutes| add(friday, minutes).unwrap());
+        assert_eq!(add(friday, 200), Err(ScheduleError::TooManyRefreshes));
+        assert_eq!(fixture.rows("schedule_refreshes"), 201);
     }
 
     #[test]

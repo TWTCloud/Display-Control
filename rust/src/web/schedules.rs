@@ -2,6 +2,7 @@
 
 //! What each display follows, for the console: the week to draw, and its changes.
 
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -730,6 +731,9 @@ fn copy_program(app: &App, source: &Display, form: &ScheduleForm) -> Result<Mess
             ),
             format!("The single days of “{label}” are copied to the next week."),
         ));
+    }
+    if targets.iter().collect::<BTreeSet<_>>().len() < targets.len() {
+        return Err(ScheduleError::UnknownDisplay.into());
     }
     let program = app.schedules.program_from(&screen(source), first)?;
     let mut screens = Vec::new();

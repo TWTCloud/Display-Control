@@ -430,6 +430,12 @@ async fn a_week_is_copied_after_showing_what_it_replaces() {
     );
     let lost = window["replaced"]["slots"][0]["id"].as_str().unwrap();
 
+    let twice = format!("first=2045-01-05&displays=window,window&replaced={lost}");
+    let refused = restaurant.post(&copy, &twice).await;
+    assert_eq!(
+        (refused.status, refused.json()["error"].clone()),
+        (404, json!("unknown_display"))
+    );
     let fields = format!("first=2045-01-05&displays=window&replaced={lost}");
     let refused = restaurant
         .post(&copy, "first=2045-01-05&displays=window&replaced=")
