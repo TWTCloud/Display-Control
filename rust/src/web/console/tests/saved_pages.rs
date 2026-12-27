@@ -84,6 +84,7 @@ async fn a_refused_page_says_why_and_changes_nothing() {
             "invalid_page_name",
         ),
         (PAGES, "name=Soir&url=ftp://a.test/", 422, "invalid_url"),
+        (PAGES, "name=Soir&url=https://le+menu", 422, "invalid_url"),
         (
             PAGES,
             "name=Soir&url=https://user:secret@a.test/",
