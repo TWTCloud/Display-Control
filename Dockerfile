@@ -2,7 +2,7 @@
 
 ARG APP_VERSION=0.1.0-dev
 ARG APP_BUILD_ID
-ARG DEBIAN_SNAPSHOT=20261218T000000Z
+ARG DEBIAN_SNAPSHOT=20261227T000000Z
 
 # Digests d’index Linux amd64 et arm64. Lors d’une mise à jour, revoir les
 # images de base et le snapshot ensemble (docs/mise-a-jour-image.md).

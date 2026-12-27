@@ -49,6 +49,7 @@ docker exec "$cid" /bin/sh -eu -c '
     test -z "$(find /app -type f \( -name "*.py" -o -name "*.pyc" \) -print -quit)"
   fi
 '
+docker exec "$cid" dpkg-query -W -f='Image: ${Package} ${Version}\n' chromium chromium-sandbox
 packages="$(docker exec "$cid" dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n')"
 if grep -Eq '^installed (python|libpython)[0-9.]*([:-]|$)' <<< "$packages"; then
   printf '%s\n' 'A Python package was found in the candidate image' >&2
