@@ -33,6 +33,7 @@ pub(super) fn router() -> Router<Arc<App>> {
 
 async fn start(
     State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(provider): Path<String>,
 ) -> Result<Response, WebError> {
@@ -49,7 +50,8 @@ async fn start(
             &format!("{}/login/oidc/{provider}", app.public_url),
         );
     }
-    match app.federation.begin_sign_in(&provider).await {
+    let ip = app.request_ip(peer, &headers);
+    match app.federation.begin_sign_in(&provider, &ip).await {
         Ok(start) => redirect(&app, &view, start),
         Err(error) => failed(&app, view, error),
     }
@@ -131,6 +133,7 @@ async fn proxy(
 
 async fn confirm(
     State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     form: Result<Form<ProofForm>, FormRejection>,
 ) -> Result<Response, WebError> {
@@ -144,7 +147,8 @@ async fn confirm(
     let Some(sid) = view.session.sid() else {
         return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
     };
-    match app.federation.begin_confirmation(sid).await {
+    let ip = app.request_ip(peer, &headers);
+    match app.federation.begin_confirmation(sid, &ip).await {
         Ok(start) => follow_provider(&app, view, start),
         Err(error) => failed(&app, view, error),
     }
@@ -201,6 +205,7 @@ async fn prove_link(
     if wait > 0 {
         return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
     }
+    let visitor = ip.clone();
     let application = Arc::clone(&app);
     let prove_local = move || async move {
         if form.password.is_empty() {
@@ -230,7 +235,11 @@ async fn prove_link(
         Ok(proven)
     };
     if let Some(provider) = provider {
-        match app.federation.begin_link(&provider, sid, prove_local).await {
+        match app
+            .federation
+            .begin_link(&provider, sid, &visitor, prove_local)
+            .await
+        {
             Ok(start) => follow_provider(&app, view, start),
             Err(error) => failed(&app, view, error),
         }
