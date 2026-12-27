@@ -52,9 +52,9 @@ et le [contrat lecteur](contracts/reader-v2-tables.md).
 Ne pas enregistrer les fichiers `.env`, les données ni les identifiants réels.
 Avant de proposer un changement, lire [CONTRIBUTING.md](CONTRIBUTING.md).
 
-La nouvelle interface web est dans `console` (React). Cargo l’embarque quand
-`console/dist` existe, et se passe de Node sinon. Elle n’est servie sous `/app/`
-qu’avec `TWT_CAST_CONSOLE_APP=1`.
+La console web est dans `console` (React). Cargo l’embarque quand `console/dist`
+existe, et se passe de Node sinon : le contrôleur sert alors les anciennes pages. Elle
+s’ouvre sous `/app/`, sauf avec `TWT_CAST_CONSOLE_APP=0`.
 
 La CI publique utilise des runners GitHub hébergés `ubuntu-24.04`, Rust 1.99 et Node 26.
 Elle exécute ces vérifications sur le commit qualifié.

@@ -7,7 +7,7 @@ import { ErreurApi } from "../api/client.ts";
 import { executer, relire, soumettre } from "../api/etat.ts";
 import { relireProgrammes } from "../api/programmes.ts";
 import {
-  ETEINT, adresseDePage, comparer, depuisMinutes, enAlternance, enMots, estUnique, heure, jourDe, libelleJour, nomDePageVue, nomDuCreneau, nomDuJour, pageDe, periode, plage, portees, proposer, propositions, resumer, resumerAlternance, resumerExtinction, resumerRafraichissement,
+  ETEINT, adresseDePage, comparer, depuisMinutes, enAlternance, enMots, estUnique, heure, jourDe, libelleJour, nomDePageVue, nomDuCreneau, nomDuJour, pageDe, periode, placeDuTexte, plage, portees, proposer, propositions, resumer, resumerAlternance, resumerExtinction, resumerRafraichissement,
   type ChoixPortee, type Conflit, type Creneau, type Horaires, type PageEnregistree, type Portee, type Programme,
 } from "../calendrier.ts";
 import { Message } from "../composants.tsx";
@@ -345,10 +345,13 @@ function Comparaison({ conflit, nouveau, noms: [nomNouveau, nomAncien], pages }:
   const { ancien, nouveau: ajoute, commun, regle } = comparer(conflit.slot, nouveau, conflit);
   const etendue = regle.fin - regle.debut;
   const place = (debut: number, fin: number): CSSProperties => ({ marginLeft: `${((debut - regle.debut) / etendue) * 100}%`, width: `${((fin - debut) / etendue) * 100}%` });
-  // Le texte évite la zone commune quand elle ouvre le créneau, s’il reste assez de place à côté.
-  const retrait = ({ debut, fin }: typeof ancien): CSSProperties => {
-    const part = (commun.fin - commun.debut) / (fin - debut);
-    return commun.debut === debut && part < 0.5 ? { paddingLeft: `calc(${part * 100}% + 8px)` } : {};
+  const retrait = (creneau: typeof ancien): CSSProperties => {
+    const texte = placeDuTexte(creneau, commun);
+    const part = (minutes: number) => `${(minutes / (creneau.fin - creneau.debut)) * 100}%`;
+    return {
+      ...(texte.debut > creneau.debut && { paddingLeft: `calc(${part(texte.debut - creneau.debut)} + 8px)` }),
+      ...(texte.fin < creneau.fin && { paddingRight: `calc(${part(creneau.fin - texte.fin)} + 4px)` }),
+    };
   };
   const reperes = Array.from({ length: Math.floor(etendue / regle.pas) + 1 }, (_, i) => regle.debut + i * regle.pas);
   const couleur = (creneau: Pick<Creneau, "page">) => pageDe({ id: creneau.page, url: "" }, pages)?.color;
@@ -364,16 +367,16 @@ function Comparaison({ conflit, nouveau, noms: [nomNouveau, nomAncien], pages }:
         ))}
       </div>
       <ol className="relative m-0 flex list-none flex-col gap-1.5 p-0">
-        <li className="h-14 max-sm:h-17" style={place(ancien.debut, ancien.fin)}>
+        <li className="h-14 max-sm:h-19" style={place(ancien.debut, ancien.fin)}>
           <div style={retrait(ancien)} className={cn("creneau", conflit.slot.off && "eteint", conflit.slot.pages.length > 0 && "alterne", estUnique(conflit.slot) && "unique", couleur(conflit.slot) && `page-${couleur(conflit.slot)}`)}>
             <b className="truncate">{nomAncien}</b>
-            <span>{t("Déjà prévu", "Already planned")} <span className="whitespace-nowrap">{heures(conflit.slot)}</span></span>
+            <span>{t("Déjà prévu", "Already planned")} <span className="inline-block max-w-full">{heures(conflit.slot)}</span></span>
           </div>
         </li>
-        <li className="h-14 max-sm:h-17" style={place(ajoute.debut, ajoute.fin)}>
+        <li className="h-14 max-sm:h-19" style={place(ajoute.debut, ajoute.fin)}>
           <div style={retrait(ajoute)} className={cn("creneau", nouveau.off && "eteint", nouveau.pages.length > 0 && "alterne", estUnique(nouveau) && "unique", nouvelle && `page-${nouvelle}`)}>
             <b className="truncate">{nomNouveau}</b>
-            <span>{t("Nouveau", "New")} <span className="whitespace-nowrap">{heures(nouveau)}</span></span>
+            <span>{t("Nouveau", "New")} <span className="inline-block max-w-full">{heures(nouveau)}</span></span>
           </div>
         </li>
         <li aria-hidden="true" style={place(commun.debut, commun.fin)} className="pointer-events-none absolute -inset-y-1 left-0 rounded border-2 border-dashed border-kumo-warning" />

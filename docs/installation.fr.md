@@ -1,6 +1,6 @@
 # Installer la bêta 0.8.3 avec Docker
 
-Cette bêta a été publiée sous l’ancien nom de TWT Cast, Display Control : son interface, son image et son service Compose le portent encore. Pour la suite, voir [passer à TWT Cast](passage-twt-cast.md).
+Cette bêta a été publiée sous l’ancien nom de TWT Cast, Display Control : son interface, son image et son service Compose le portent encore. La suivante, [0.9.0-beta1](notes-0.9.0-beta1.md), n’est pas encore publiée ; elle ouvre une nouvelle console à la même adresse. Pour y passer, voir [passer à TWT Cast](passage-twt-cast.md).
 
 [Préversion v0.8.3-beta1](https://github.com/TWTCloud/twt-cast/releases/tag/v0.8.3-beta1) · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/display-control)
 

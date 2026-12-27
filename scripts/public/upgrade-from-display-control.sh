@@ -188,5 +188,10 @@ installation verify 8780 "$work/ansible" 'Display Control'
 [[ ! -e /var/lib/display-control && ! -e /opt/display-control/.env ]]
 [[ ! -e /etc/systemd/system/display-control.service ]]
 systemctl is-enabled twt-cast.service
+# With the image of this checkout, the settings written by the role open the console.
+sudo sed -i "s|^DISPLAY_IMAGE=.*|DISPLAY_IMAGE=$image|" /opt/twt-cast/.env
+sudo systemctl restart twt-cast.service
+ready 8780 "$work/ansible" from_disk
+installation verify 8780 "$work/ansible" 'TWT Cast'
 echo '::endgroup::'
-echo 'Ansible: former installation taken over, account and display kept.'
+echo 'Ansible: former installation taken over, account and display kept, console opened by the new image.'

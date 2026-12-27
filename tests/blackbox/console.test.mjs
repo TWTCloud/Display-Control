@@ -2,7 +2,7 @@
 // La console est embarquée à la compilation : seul le binaire livré prouve qu’elle y est.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { login, startController } from "./support.mjs";
+import { formerPages, login, startController } from "./support.mjs";
 
 const account = { email: "console-owner@example.invalid", password: "synthetic-console-owner" };
 const credentials = { DISPLAY_ADMIN_EMAIL: account.email, DISPLAY_ADMIN_PASSWORD: account.password };
@@ -26,17 +26,27 @@ async function embeddedFile(client, path) {
 }
 
 test("Console web embarquée, page et fichiers servis sous /app", { timeout: 35_000 }, async (t) => {
-  const plain = await startController(t, { env: credentials });
-  assert.equal((await plain.client().request("/app/")).status, 404, "La console reste absente sans le réglage.");
-  await plain.stop();
+  const former = await startController(t, { env: { ...credentials, ...formerPages } });
+  const kept = former.client();
+  assert.equal((await kept.request("/app/")).status, 404, "Le réglage retire la console.");
+  await login(kept, account);
+  const dashboard = await kept.request("/");
+  assert.equal(dashboard.status, 200, "L’ancien tableau de bord reste en place.");
+  assert.ok(dashboard.body.includes("Tableau de bord"));
+  await former.stop();
 
-  const controller = await startController(t, { env: { ...credentials, TWT_CAST_CONSOLE_APP: "1" } });
+  const controller = await startController(t, { env: credentials });
   const browser = controller.client();
   const anonymous = await browser.request("/app/");
   assert.equal(anonymous.status, 302);
   assert.equal(anonymous.headers.location, "/login");
 
   await login(browser, account);
+  for (const [path, place] of [["/", "/app/"], ["/account", "/app/#/compte"]]) {
+    const sent = await browser.request(path);
+    assert.equal(sent.status, 302, path);
+    assert.equal(sent.headers.location, place, path);
+  }
   const page = await browser.request("/app/");
   assert.equal(page.status, 200);
   assert.equal(page.headers["content-type"], "text/html; charset=utf-8");

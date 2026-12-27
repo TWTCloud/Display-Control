@@ -13,7 +13,7 @@ import { json } from "node:stream/consumers";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { createClient, csrfToken, login, startController } from "./support.mjs";
+import { consoleState, createClient, login, startController } from "./support.mjs";
 
 const run = promisify(execFile);
 const loopback = "127.0.0.1";
@@ -190,15 +190,15 @@ test("MQTT, découverte Home Assistant, commandes LAN et dissociation", { timeou
   assert.equal(hostDiscovery.qos, 1);
 
   const pairing = await admin.request("/pair", { method: "POST", form: {
-    csrf: csrfToken((await admin.request("/")).body, "/pair"),
+    csrf: (await consoleState(admin)).csrf,
     agent_url: agent.origin, code: pairingCode,
   } });
   assert.equal(pairing.status, 302);
-  const paired = await admin.request("/");
-  assert.equal(paired.status, 200);
-  const revoke = paired.body.match(/\/displays\/([\da-f-]{36})\/revoke\b/);
-  assert.ok(revoke && uuid.test(revoke[1]), "Le tableau de bord identifie l’écran appairé.");
-  const screenKey = revoke[1].replaceAll("-", "");
+  const { csrf, displays } = await consoleState(admin);
+  assert.equal(displays.length, 1);
+  const [{ id }] = displays;
+  assert.ok(uuid.test(id), "La console identifie l’écran appairé.");
+  const screenKey = id.replaceAll("-", "");
   const assignedUrl = "https://content.example.invalid/mqtt";
 
   await mqtt.publish(hostDiscovery.command_topic, assignedUrl);
@@ -216,8 +216,7 @@ test("MQTT, découverte Home Assistant, commandes LAN et dissociation", { timeou
     { action: "power", value: "off", revision: 2 },
   ]);
 
-  const revoked = await admin.request(revoke[0], { method: "POST",
-    form: { csrf: csrfToken(paired.body, revoke[0]) } });
+  const revoked = await admin.request(`/displays/${id}/revoke`, { method: "POST", form: { csrf } });
   assert.equal(revoked.status, 302);
   assert.equal((await agent.readDisplay()).status, 401);
   // A command triggers immediate publication of the updated broker state.

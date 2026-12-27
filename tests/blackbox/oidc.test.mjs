@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { createClient, csrfToken } from "./support.mjs";
+import { createClient, csrfToken, formerPages } from "./support.mjs";
 
 const run = promisify(execFile);
 const qualification = process.env.TWT_CAST_KEYCLOAK_FIXTURE === "1";
@@ -110,6 +110,7 @@ async function startController(t, clientId, clientSecret) {
       DISPLAY_PUBLIC_HOST: "127.0.0.1",
       DISPLAY_SERVER_PORT: String(port),
       DISPLAY_PUBLIC_URL: controllerOrigin,
+      ...formerPages,
       AUTH_LOCAL_ENABLED: "false",
       AUTH_OIDC_PROVIDERS: "keycloak",
       AUTH_OIDC_KEYCLOAK_ISSUER: issuer,

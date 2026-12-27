@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { createClient, csrfToken, legacyController, login, runCli, startController, totpCode } from "./support.mjs";
+import { consoleState, createClient, csrfToken, formerPages, legacyController, login, runCli, startController, totpCode } from "./support.mjs";
 
 const email = "fixture-owner@example.invalid";
 const password = "violet-kite-fixture-password";
@@ -100,17 +100,15 @@ test("HTTPS health, first account, session cookie, CSRF, metrics and logout", { 
   expectRedirect(await browser.request("/"), "/login", "Setup does not sign in");
 
   expectRedirect(await login(browser, { email, password }), "/", "Sign in");
-  const dashboard = await browser.request("/");
-  assert.equal(dashboard.status, 200);
-  assert.ok(dashboard.body.includes("Tableau de bord"), "French dashboard title");
-  const account = await browser.request("/account");
-  assert.equal(account.status, 200);
-  assert.ok(account.body.includes("Second facteur (TOTP)"), "Account security controls");
+  expectRedirect(await browser.request("/"), "/app/", "Signed-in home");
+  const state = await consoleState(browser);
+  assert.equal(state.email, email);
+  assert.equal(state.account.can_start_totp, true, "Account security controls");
   assert.equal((await browser.request("/logout", { method: "POST" })).status, 403);
-  assert.equal((await browser.request("/account")).status, 200);
+  assert.equal((await consoleState(browser)).email, email);
   expectRedirect(await browser.request("/logout", {
     method: "POST",
-    form: { csrf: csrfToken(dashboard.body, "/logout") },
+    form: { csrf: state.csrf },
   }), "/login", "Sign out");
   assert.ok(!browser.cookieHeader().includes("__Host-session="), "Sign out clears the session cookie");
   expectRedirect(await browser.request("/account"), "/login", "Signed-out account route");
@@ -132,7 +130,7 @@ test("Base64 configuration enables the shared password mode", { timeout: 50_000 
   });
   assert.equal(wrongPassword.status, 401);
   expectRedirect(await login(browser, { password: sharedPassword }), "/", "Shared password sign in");
-  assert.equal((await browser.request("/")).status, 200);
+  expectRedirect(await browser.request("/"), "/app/", "Shared password home");
   assert.equal((await browser.request("/account")).status, 404);
 
   const cookie = browser.cookieHeader();
@@ -143,12 +141,12 @@ test("Base64 configuration enables the shared password mode", { timeout: 50_000 
     await restarted.stop();
     return reply;
   };
-  assert.equal((await restart(sharedPassword)).status, 200, "The session survives a restart");
+  expectRedirect(await restart(sharedPassword), "/app/", "The session survives a restart");
   expectRedirect(await restart("another-fixture-password"), "/login", "New shared password");
 });
 
 test("Configured account sessions survive a controller swap", { timeout: 40_000 }, async (t) => {
-  const env = { DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
+  const env = { ...formerPages, DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
   const first = await startController(t, legacyController({ env }));
   const browser = first.client();
   let pythonCookie;
@@ -191,7 +189,7 @@ test("Configured account sessions survive a controller swap", { timeout: 40_000 
 });
 
 test("TOTP challenge and one-time recovery codes", { timeout: 40_000 }, async (t) => {
-  const env = { DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
+  const env = { ...formerPages, DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
   const app = await startController(t, { env });
   const browser = app.client();
   await login(browser, { email, password });

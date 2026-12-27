@@ -97,7 +97,7 @@ pour le compte. La déconnexion ferme la session TWT Cast.
 ## Jetons d’API personnels
 
 Un programme peut piloter vos écrans avec un jeton, créé dans **Compte et accès**
-de la console (`TWT_CAST_CONSOLE_APP=1`) après la même preuve que les autres
+de la console, après la même preuve que les autres
 changements sensibles. Le jeton n’est montré qu’une fois : le contrôleur n’en garde
 que l’empreinte. Placez l’en-tête dans un fichier privé, hors de l’historique du terminal :
 

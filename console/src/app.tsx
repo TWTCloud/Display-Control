@@ -93,12 +93,7 @@ function Echec({ message }: { message: string }) {
         <EnTete
           titre={t("La console n’a pas pu s’ouvrir", "The console could not open")}
           texte={message}
-          actions={
-            <>
-              <Button variant="primary" onClick={() => void chargerEtat()}>{t("Réessayer", "Try again")}</Button>
-              <LinkButton href="/" variant="secondary">{t("Interface actuelle", "Current interface")}</LinkButton>
-            </>
-          }
+          actions={<Button variant="primary" onClick={() => void chargerEtat()}>{t("Réessayer", "Try again")}</Button>}
         />
       </Page>
     </main>

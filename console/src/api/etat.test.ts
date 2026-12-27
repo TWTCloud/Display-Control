@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { chargerEtat, dernierScan, surveiller } from "./etat.ts";
+import { chargerEtat, dernierScan, lireAncre, surveiller } from "./etat.ts";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
@@ -40,4 +40,15 @@ test("un QR code mène à la page qui reçoit son code, sans le mettre dans l’
   await chargerEtat();
   expect(replace).toHaveBeenCalledWith("#/ajouter/distant/qr");
   expect(dernierScan()).toEqual(scanned);
+});
+
+test("le code qu’un lecteur web met dans l’ancre est repris, une page de la console ne l’est pas", async () => {
+  vi.useRealTimers();
+  const replace = vi.fn();
+  vi.stubGlobal("window", { location: { replace, hash: "#abcd2345" } });
+  vi.stubGlobal("fetch", async () => Response.json({ language: "fr", message: null, scanned: null }));
+  await chargerEtat();
+  expect(replace).toHaveBeenCalledWith("#/ajouter/navigateur/qr");
+  expect(dernierScan()).toEqual({ kind: "web", code: "ABCD2345", name: "" });
+  for (const ancre of ["", "#/compte", "#/ajouter", "#ABCD234", "#ABCDEFGL"]) expect(lireAncre(ancre)).toBeNull();
 });

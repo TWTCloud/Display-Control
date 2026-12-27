@@ -136,10 +136,9 @@ Sur une machine où sont installés les paquets `display-control` de la bêta 0.
 paquets `twt-cast` les remplacent et reprennent leurs données :
 [passer à TWT Cast](https://github.com/TWTCloud/twt-cast/blob/main/docs/passage-twt-cast.md).
 
-La nouvelle interface web, en cours de portage, est incluse dans l'exécutable et
-désactivée par défaut. Pour l'ajouter sous `/app/`, écrire
-`TWT_CAST_CONSOLE_APP=1` dans `server.env` puis redémarrer le service ; les
-pages actuelles restent en place.
+La console web est incluse dans l'exécutable et s'ouvre par défaut. Pour garder
+les anciennes pages, écrire `TWT_CAST_CONSOLE_APP=0` dans `server.env` puis
+redémarrer le service.
 
 Le client se lance explicitement dans la session X11 de l'utilisateur avec
 `twt-cast-client`, et récupère ses réglages d'environnement. Aucun

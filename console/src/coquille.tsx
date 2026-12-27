@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Breadcrumbs, Button, DropdownMenu, LayerDialog, Sidebar, useSidebar } from "@cloudflare/kumo";
 import {
-  ArrowUUpLeftIcon, BookOpenIcon, BrowsersIcon, CalendarBlankIcon, CaretUpDownIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MagnifyingGlassIcon, MonitorIcon, MoonIcon,
+  BookOpenIcon, BrowsersIcon, CalendarBlankIcon, CaretUpDownIcon, FingerprintIcon, KeyboardIcon, LifebuoyIcon, ListIcon, LockKeyIcon, MagnifyingGlassIcon, MonitorIcon, MoonIcon,
   PlugsConnectedIcon, ShareNetworkIcon, SignOutIcon, SunIcon, UserCircleIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -41,7 +41,6 @@ function MenuLateral({ etat, rechercher }: { etat: Etat; rechercher: () => void 
   const pages = t("Pages enregistrées", "Saved pages");
   const ressources = t("Ressources partagées", "Shared resources");
   const compte = t("Compte et accès", "Account and access");
-  const actuelle = t("Interface actuelle", "Current interface");
   return (
     <Sidebar aria-label={t("Menu principal", "Main menu")}>
       <Sidebar.Header>
@@ -75,12 +74,6 @@ function MenuLateral({ etat, rechercher }: { etat: Etat; rechercher: () => void 
             {etat.accounts && (
               <Sidebar.MenuButton icon={LockKeyIcon} tooltip={compte} href={lien("/compte")} onClick={fermerVolet} active={section === "compte"}>{compte}</Sidebar.MenuButton>
             )}
-          </Sidebar.Menu>
-        </Sidebar.Group>
-        <Sidebar.Separator />
-        <Sidebar.Group>
-          <Sidebar.Menu>
-            <Sidebar.MenuButton icon={ArrowUUpLeftIcon} tooltip={actuelle} href="/">{actuelle}</Sidebar.MenuButton>
           </Sidebar.Menu>
         </Sidebar.Group>
       </Sidebar.Content>

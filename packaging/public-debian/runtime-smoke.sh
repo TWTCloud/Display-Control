@@ -157,13 +157,13 @@ console_reply() {
 
 start_server
 certificate_before="$(sha256sum "$state/server.pem")"
-[[ "$(console_reply)" == '404 ' ]]
-stop_server
-# The console is embedded at build time: the packaged binary has to serve it when asked.
-start_server TWT_CAST_CONSOLE_APP=1
-[[ "$(sha256sum "$state/server.pem")" == "$certificate_before" ]]
+# The console is embedded at build time: only the packaged binary proves that it is there.
 [[ "$(console_reply)" == '302 https://127.0.0.1:8780/login' ]]
+stop_server
+start_server TWT_CAST_CONSOLE_APP=0
+[[ "$(sha256sum "$state/server.pem")" == "$certificate_before" ]]
+[[ "$(console_reply)" == '404 ' ]]
 stop_server
 dpkg-query -W -f='${Package} ${Version} ${Architecture} ${Status}\n' twt-cast twt-cast-server
 echo 'Packaged server non-root HTTPS health and restart preserve TLS identity and the state directory.'
-echo 'Packaged server serves the embedded console only when TWT_CAST_CONSOLE_APP=1.'
+echo 'Packaged server serves the embedded console, unless TWT_CAST_CONSOLE_APP=0.'
