@@ -20,15 +20,15 @@ use crate::controller::dashboard_ui::{
     RemoteControls, Transport, WebControls, describe_display, render_dashboard, render_status,
 };
 use crate::controller::displays::{DisplayError, PairInput};
+use crate::controller::orders::{Delivery, Order};
 use crate::entitlements::Snapshot;
-use crate::reader::hub::{Observation, UserAction};
+use crate::reader::hub::Observation;
 use crate::relay::dashboard_ui::RelaySection;
 use crate::relay::service::ServiceError;
 use crate::remote::{
     enrolment_ui::RemoteForm, protocol as remote_protocol, store::StoreError as RemoteError,
 };
 use crate::storage::displays::{Display, UpdateChannel};
-use crate::surfaces::SurfaceError;
 
 use super::access::{View, blocking, form_or_default};
 use super::session::Session;
@@ -558,15 +558,7 @@ pub(super) async fn remote_feedback_page(
         remote_code: code,
         ..PageState::default()
     };
-    feedback_page(
-        app,
-        view,
-        workspace,
-        state,
-        "remote".into(),
-        remote_display_error(error),
-    )
-    .await
+    feedback_page(app, view, workspace, state, "remote".into(), error.into()).await
 }
 
 #[derive(Default, Deserialize)]
@@ -767,11 +759,6 @@ struct DisplaySubmission {
     value: String,
 }
 
-struct ActionOutcome {
-    label: String,
-    queued: bool,
-}
-
 async fn display_action(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -794,70 +781,18 @@ async fn display_action(
     let value = form.value.clone();
     let outcome = tokio::spawn(async move {
         if operation == "update-channel" {
-            return Ok(update_channel_action(worker, scope, display_id, &value).await);
+            return update_channel_action(worker, scope, display_id, &value).await;
         }
-        let display = blocking({
-            let worker = Arc::clone(&worker);
-            let scope = scope.clone();
-            let display_id = display_id.clone();
-            move || Ok(worker.displays.store().get(&scope, &display_id))
-        })
-        .await?;
-        let display = match display {
-            Ok(display) => display,
-            Err(error) => return Ok(Err(DisplayError::from(error))),
+        let order = Order {
+            workspace: scope,
+            display_id,
+            action: operation,
+            value,
         };
-        if display.transport == "web" {
-            let queued = blocking(move || {
-                Ok(reader_action(
-                    &worker,
-                    &scope,
-                    &display_id,
-                    &operation,
-                    &value,
-                ))
-            })
-            .await?;
-            return Ok(queued.map(|queued| ActionOutcome {
-                label: display.label,
-                queued,
-            }));
-        }
-        if display.transport == "remote" {
-            let queued = blocking(move || {
-                Ok(remote_action(
-                    &worker,
-                    &scope,
-                    &display_id,
-                    &operation,
-                    &value,
-                ))
-            })
-            .await?;
-            return Ok(queued.map(|queued| ActionOutcome {
-                label: display.label,
-                queued,
-            }));
-        }
-        let result = if operation == "revoke" {
-            worker
-                .displays
-                .revoke(&worker.secrets, &scope, &display_id)
-                .await
-        } else {
-            worker
-                .displays
-                .command(&worker.secrets, &scope, &display_id, &operation, &value)
-                .await
-                .map(|_| ())
-        };
-        Ok::<_, WebError>(result.map(|()| ActionOutcome {
-            label: display.label,
-            queued: false,
-        }))
+        worker.orders().send(order).await
     })
     .await
-    .map_err(WebError::internal)??;
+    .map_err(WebError::internal)?;
     let place = format!("display:{id}");
     match outcome {
         Ok(outcome) => {
@@ -891,7 +826,7 @@ async fn update_channel_action(
     workspace: String,
     display_id: String,
     value: &str,
-) -> Result<ActionOutcome, DisplayError> {
+) -> Result<Delivery, DisplayError> {
     let channel = parse_update_channel(value)?;
     let display = app
         .displays
@@ -904,7 +839,7 @@ async fn update_channel_action(
         })
         .await;
     }
-    Ok(ActionOutcome {
+    Ok(Delivery {
         label: display.label,
         queued: false,
     })
@@ -915,77 +850,6 @@ fn parse_update_channel(value: &str) -> Result<UpdateChannel, DisplayError> {
         code: "invalid_update_channel".into(),
         status: 422,
     })
-}
-
-fn remote_display_error(error: RemoteError) -> DisplayError {
-    DisplayError {
-        code: error.code.into(),
-        status: error.status,
-    }
-}
-
-fn remote_action(
-    app: &App,
-    workspace: &str,
-    surface: &str,
-    operation: &str,
-    value: &str,
-) -> Result<bool, DisplayError> {
-    if operation == "revoke" {
-        app.remote
-            .revoke(workspace, surface)
-            .map_err(remote_display_error)?;
-        return Ok(false);
-    }
-    let result = app
-        .remote
-        .command(workspace, surface, operation, value, epoch_seconds())
-        .map_err(remote_display_error)?;
-    Ok(result["status"] == "queued")
-}
-
-fn reader_action(
-    app: &App,
-    workspace: &str,
-    surface: &str,
-    operation: &str,
-    value: &str,
-) -> Result<bool, DisplayError> {
-    let reader = app.reader.as_ref().ok_or_else(|| DisplayError {
-        code: "reader_unavailable".into(),
-        status: 503,
-    })?;
-    let display_error = |error: SurfaceError| DisplayError {
-        code: error.code.into(),
-        status: error.status,
-    };
-    let now = epoch_seconds();
-    if operation == "revoke" {
-        reader
-            .hub
-            .revoke(workspace, surface, now)
-            .map_err(display_error)?;
-        return Ok(false);
-    }
-    reader
-        .hub
-        .command(
-            workspace,
-            surface,
-            UserAction {
-                action: operation,
-                value: Some(value),
-                command_id: None,
-                expected_revision: None,
-            },
-            now,
-        )
-        .map_err(display_error)?;
-    let observation = reader
-        .hub
-        .observation(workspace, surface, epoch_seconds())
-        .map_err(display_error)?;
-    Ok(observation.presence != "online")
 }
 
 fn action_feedback(view: &View, action: &str, value: &str, label: &str) -> String {

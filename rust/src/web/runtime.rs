@@ -151,15 +151,7 @@ async fn serve_controller(
 
     let mqtt = MqttConfig::from_environment()
         .map_err(|error| error.to_string())?
-        .map(|config| {
-            MqttBridge::start(
-                config,
-                &app.directory,
-                &app.accounts,
-                Arc::clone(&app.displays),
-                Arc::clone(&app.secrets),
-            )
-        })
+        .map(|config| MqttBridge::start(config, &app.directory, &app.accounts, app.orders()))
         .transpose()
         .map_err(|error| error.to_string())?;
 

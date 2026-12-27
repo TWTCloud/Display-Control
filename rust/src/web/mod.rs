@@ -19,6 +19,7 @@ use crate::auth::rate_limit::AttemptLimiter;
 use crate::auth::secrets::Secrets;
 use crate::auth::ui::{Locale, Screen};
 use crate::controller::displays::DisplayService;
+use crate::controller::orders::ScreenOrders;
 use crate::discovery::DisplayDiscovery;
 use crate::relay::front::RelayFront;
 use crate::remote::hub::RemoteHub;
@@ -84,6 +85,15 @@ struct App {
 }
 
 impl App {
+    fn orders(&self) -> ScreenOrders {
+        ScreenOrders {
+            displays: Arc::clone(&self.displays),
+            remote: Arc::clone(&self.remote),
+            reader: self.reader.as_ref().map(|site| Arc::clone(&site.hub)),
+            secrets: Arc::clone(&self.secrets),
+        }
+    }
+
     fn trusted(&self, address: IpAddr) -> bool {
         self.trusted_proxies
             .iter()
