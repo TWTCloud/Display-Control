@@ -19,7 +19,7 @@ use crate::controller::displays::DisplayService;
 use crate::entitlements::{Mode, Settings};
 use crate::remote::{hub::RemoteHub, store::RemoteStore};
 use crate::schedule::{Days, Refresh, Slot};
-use crate::storage::schedules::ScheduleStore;
+use crate::storage::schedules::{Reach, ScheduleStore, SlotContent};
 use crate::storage::{DATABASE_NAME, connect, schema};
 
 use super::*;
@@ -61,8 +61,9 @@ async fn agent(directory: &std::path::Path) -> (String, String, Asked) {
     let orders = Arc::clone(&asked);
     let state = || async { Json(json!({"revision": 0, "url": USUAL, "power": "on"})) };
     let order = move |Path((_, action)): Path<(String, String)>, Json(body): Json<Value>| async move {
-        let url = body["url"].as_str().unwrap_or(&action).to_owned();
-        orders.lock().unwrap().push(url);
+        let value = body["url"].as_str().or(body["power"].as_str());
+        let value = value.unwrap_or(&action).to_owned();
+        orders.lock().unwrap().push(value);
         Json(json!({"revision": body["desired_revision"]}))
     };
     let router = Router::new()
@@ -165,21 +166,29 @@ impl Bench {
             .unwrap()
             .pop()
             .unwrap_or_else(|| schedules.add_page("here", "Lunch", LUNCH).unwrap());
+        self.slot(id, start, end, SlotContent::Page(&page.id));
+    }
+
+    fn slot(&self, id: &str, start: &str, end: &str, content: SlotContent<'_>) -> String {
         let slot = Slot {
             id: String::new(),
             days: every_day(),
             start: start.parse().unwrap(),
             end: end.parse().unwrap(),
         };
+        let at = local("2027-01-04T08:00");
+        let schedules = &self.orders.schedules;
         schedules
-            .add_slot(
-                &screen(id),
-                &slot,
-                Some(&page.id),
-                &[],
-                local("2027-01-04T08:00"),
-            )
-            .unwrap();
+            .add_slot(&screen(id), &slot, content, &[], at)
+            .unwrap()
+    }
+
+    fn power(&self, id: &str) -> String {
+        self.db
+            .query_row("SELECT power FROM displays WHERE id = ?", [id], |row| {
+                row.get(0)
+            })
+            .unwrap()
     }
 
     fn refresh(&self, id: &str, time: &str) {
@@ -301,17 +310,96 @@ async fn a_screen_without_a_chosen_page_returns_to_the_one_it_opened() {
     assert_eq!(bench.asked("hall").0, "");
 }
 
+/// Slots are set around the current time when an order is recorded now.
+fn clock(now: Timestamp, minutes: i64) -> String {
+    let time = now + jiff::SignedDuration::from_mins(minutes);
+    let time = time.in_tz("Europe/Paris").unwrap().time();
+    format!("{:02}:{:02}", time.hour(), time.minute())
+}
+
+#[tokio::test]
+async fn a_screen_is_switched_off_then_on_with_the_right_page() {
+    let bench = Bench::new();
+    let (address, fingerprint, asked) = agent(bench.directory.path()).await;
+    bench.moves("bar", &address, &fingerprint);
+    bench.slot("bar", "23:00", "07:00", SlotContent::Off);
+    bench.lunch("bar", "07:00", "09:00");
+    for (at, power) in [
+        ("2027-01-04T22:59", "on"),
+        ("2027-01-04T23:00", "off"),
+        ("2027-01-05T03:00", "off"),
+        ("2027-01-05T07:00", "on"),
+        ("2027-01-05T08:00", "on"),
+    ] {
+        bench.follow_on("bar", at).await.1.unwrap();
+        assert_eq!(bench.power("bar"), power, "{at}");
+    }
+    // Nothing is loaded during the night, and the old page does not come back
+    // for an instant in the morning.
+    assert_eq!(*asked.lock().unwrap(), ["off", LUNCH, "on"]);
+}
+
+#[tokio::test]
+async fn a_screen_is_switched_on_again_when_its_night_is_removed() {
+    let bench = Bench::new();
+    let night = bench.slot("hall", "23:00", "07:00", SlotContent::Off);
+    bench.follow("2027-01-04T23:30").await.1.unwrap();
+    assert_eq!(bench.power("hall"), "off");
+    let at = local("2027-01-05T00:30");
+    let schedules = &bench.orders.schedules;
+    schedules
+        .delete_slot(&screen("hall"), &night, Reach::Always, at)
+        .unwrap();
+    bench.follow("2027-01-05T00:30").await.1.unwrap();
+    assert_eq!(bench.power("hall"), "on");
+}
+
+#[tokio::test]
+async fn a_screen_someone_switches_off_comes_back_only_if_its_schedule_switches_it_off() {
+    let now = Timestamp::now();
+    let later = now + jiff::SignedDuration::from_mins(61);
+    for (with_night, power) in [(false, "off"), (true, "on")] {
+        let bench = Bench::new();
+        let hall = screen("hall");
+        bench.lunch("hall", &clock(now, -60), &clock(now, 60));
+        if with_night {
+            let (start, end) = (clock(now, 180), clock(now, 240));
+            bench.slot("hall", &start, &end, SlotContent::Off);
+        }
+        follow(&bench.orders, &hall, now).await.1.unwrap();
+        bench.order("power", "off").await;
+        // The page chosen meanwhile does not switch it on.
+        bench.order("url", OTHER).await;
+        follow(&bench.orders, &hall, now).await.1.unwrap();
+        assert_eq!(bench.power("hall"), "off");
+        follow(&bench.orders, &hall, later).await.1.unwrap();
+        assert_eq!(bench.asked("hall").0, USUAL);
+        assert_eq!(bench.power("hall"), power, "night planned: {with_night}");
+    }
+}
+
+#[tokio::test]
+async fn a_screen_someone_switches_on_at_night_stays_on_until_the_next_change() {
+    let bench = Bench::new();
+    let now = Timestamp::now();
+    let hall = screen("hall");
+    bench.slot("hall", &clock(now, -60), &clock(now, 60), SlotContent::Off);
+    follow(&bench.orders, &hall, now).await.1.unwrap();
+    assert_eq!(bench.power("hall"), "off");
+    bench.order("power", "on").await;
+    follow(&bench.orders, &hall, now).await.1.unwrap();
+    assert_eq!(bench.power("hall"), "on");
+
+    bench.orders.schedules.resume_program(&hall).unwrap();
+    follow(&bench.orders, &hall, now).await.1.unwrap();
+    assert_eq!(bench.power("hall"), "off");
+}
+
 #[tokio::test]
 async fn a_page_someone_chose_stays_until_the_next_change() {
     let bench = Bench::new();
-    // Slots around the current time, since an order is recorded now.
     let now = Timestamp::now();
-    let clock = |minutes: i64| {
-        let time = now + jiff::SignedDuration::from_mins(minutes);
-        let time = time.in_tz("Europe/Paris").unwrap().time();
-        format!("{:02}:{:02}", time.hour(), time.minute())
-    };
-    bench.lunch("hall", &clock(-60), &clock(60));
+    bench.lunch("hall", &clock(now, -60), &clock(now, 60));
     let at = |minutes: i64| now + jiff::SignedDuration::from_mins(minutes);
     let hall = screen("hall");
     follow(&bench.orders, &hall, now).await.1.unwrap();
@@ -412,7 +500,7 @@ async fn an_order_waits_for_the_calendar_and_counts_from_when_it_was_given() {
     followed.await.unwrap().1.unwrap();
     let program = bench.orders.schedules.program(&screen("hall")).unwrap();
     let manual = program.unwrap().manual.unwrap();
-    assert_eq!(manual.url, OTHER);
+    assert_eq!(manual.url.as_deref(), Some(OTHER));
     assert!(manual.at.as_second() < released);
 }
 
@@ -422,7 +510,7 @@ async fn the_starting_page_someone_asked_for_is_a_manual_change() {
     bench.lunch("hall", "00:00", "00:00");
     bench.order("reset", "").await;
     let program = bench.orders.schedules.program(&screen("hall")).unwrap();
-    assert_eq!(program.unwrap().manual.unwrap().url, "");
+    assert_eq!(program.unwrap().manual.unwrap().url.as_deref(), Some(""));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

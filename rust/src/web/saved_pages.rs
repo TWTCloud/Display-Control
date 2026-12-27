@@ -50,6 +50,7 @@ pub(super) enum Refusal {
     Past,
     TooFar,
     Hours,
+    Power,
 }
 
 impl From<ScheduleError> for Refusal {
@@ -250,6 +251,14 @@ pub(super) fn refuse(
             text(
                 "Heure non acceptée. Indiquez une heure, par exemple 11:30.",
                 "Enter a time, such as 11:30.",
+            ),
+        ),
+        Refusal::Power => (
+            invalid,
+            "power_unavailable",
+            text(
+                "Cet écran ne peut pas s’éteindre depuis TWT Cast. Choisissez une page.",
+                "This display cannot be switched off from TWT Cast. Choose a page.",
             ),
         ),
         Refusal::Schedule(error) => match error {

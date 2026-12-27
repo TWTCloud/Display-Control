@@ -183,41 +183,77 @@ async fn send_missing(
     program: &Program,
     now: Timestamp,
 ) -> Result<(), DisplayError> {
-    let page = program.page_at(now);
     let missed_refresh = program
         .schedule
         .last_refresh(now)
         .is_some_and(|due| program.refreshed_at.is_none_or(|done| done < due));
-    let order = if page != program.url {
-        Some(if page.is_empty() {
-            ("reset", "")
-        } else {
-            ("url", page)
-        })
-    } else if missed_refresh && program.power == "on" {
-        Some(("refresh", ""))
+    let power = program.power_at(now);
+    let mut loaded = missed_refresh;
+    if power == Some("off") {
+        // Said first: it must come back on even if the schedule changes meanwhile.
+        turn_back_on(orders, screen, program, true).await?;
+        if program.power != "off" {
+            give(orders, screen, program, "power", "off").await?;
+        }
     } else {
-        None
-    };
-    if let Some((action, value)) = order {
-        let order = Order {
-            workspace: screen.workspace.clone(),
-            display_id: screen.id.clone(),
-            action: action.to_owned(),
-            value: value.to_owned(),
-        };
-        match orders.deliver(order, &program.transport).await {
-            // This screen never will: asking again would not help.
-            Err(error) if action == "refresh" && error.code == "capability_missing" => {}
-            sent => drop(sent?),
+        // The page comes before the power: the previous one is not seen again.
+        let page = program.page_at(now);
+        if page != program.url {
+            let action = if page.is_empty() { "reset" } else { "url" };
+            give(orders, screen, program, action, page).await?;
+            loaded = true;
+        } else if missed_refresh && program.power == "on" {
+            give(orders, screen, program, "refresh", "").await?;
+        }
+        if power == Some("on") {
+            if program.power != "on" {
+                give(orders, screen, program, "power", "on").await?;
+            }
+            turn_back_on(orders, screen, program, false).await?;
         }
     }
-    if order.is_some() || missed_refresh {
-        let schedules = orders.schedules.clone();
-        let target = screen.clone();
+    if loaded {
+        let (schedules, target) = (orders.schedules.clone(), screen.clone());
         blocking(move || Ok(schedules.page_loaded(&target, now)?)).await?;
     }
     Ok(())
+}
+
+async fn give(
+    orders: &ScreenOrders,
+    screen: &Screen,
+    program: &Program,
+    action: &str,
+    value: &str,
+) -> Result<(), DisplayError> {
+    let order = Order {
+        workspace: screen.workspace.clone(),
+        display_id: screen.id.clone(),
+        action: action.to_owned(),
+        value: value.to_owned(),
+    };
+    match orders.deliver(order, &program.transport).await {
+        // This screen never will: asking again would not help.
+        Err(error)
+            if matches!(action, "refresh" | "power") && error.code == "capability_missing" =>
+        {
+            Ok(())
+        }
+        sent => sent.map(drop),
+    }
+}
+
+async fn turn_back_on(
+    orders: &ScreenOrders,
+    screen: &Screen,
+    program: &Program,
+    expected: bool,
+) -> Result<(), DisplayError> {
+    if program.turns_back_on == expected {
+        return Ok(());
+    }
+    let (schedules, target) = (orders.schedules.clone(), screen.clone());
+    blocking(move || Ok(schedules.turn_back_on(&target, expected)?)).await
 }
 
 #[cfg(test)]
