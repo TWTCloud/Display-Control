@@ -7,7 +7,7 @@
  */
 import { Badge, Button, Input, LayerCard, LayerDialog, LinkButton } from "@cloudflare/kumo";
 import { CheckIcon, CopyIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { relire, soumettre, type Compte, type Etat } from "../api/etat.ts";
 import type { Reponse } from "../api/client.ts";
@@ -261,6 +261,8 @@ interface PropsFormulaire<T> extends PropsFenetre {
 }
 
 export function Formulaire<T = Reponse>({ etat, ouvert, fermer, oublier, chemin, champs, titre, texte, action, danger, children, accepte }: PropsFormulaire<T>) {
+  // Deux fenêtres se croisent quand l’une se ferme et que l’autre s’ouvre : avec un nom commun, le bouton enverrait l’ancienne.
+  const formulaire = useId();
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const [vides, setVides] = useState<string[]>([]);
@@ -286,7 +288,7 @@ export function Formulaire<T = Reponse>({ etat, ouvert, fermer, oublier, chemin,
         <LayerDialog.Title>{titre}</LayerDialog.Title>
         {texte && <LayerDialog.Description>{texte}</LayerDialog.Description>}
         <LayerDialog.Body>
-          <form id="formulaire-compte" method="post" action={chemin} noValidate className="flex flex-col gap-5" onSubmit={(e) => void envoyer(e)}>
+          <form id={formulaire} method="post" action={chemin} noValidate className="flex flex-col gap-5" onSubmit={(e) => void envoyer(e)}>
             <input type="hidden" name="csrf" value={etat.csrf} />
             {refus && <Message ton="error" texte={refus} />}
             {children}
@@ -307,7 +309,7 @@ export function Formulaire<T = Reponse>({ etat, ouvert, fermer, oublier, chemin,
           </form>
         </LayerDialog.Body>
         <LayerDialog.Actions dismissLabel={t("Annuler", "Cancel")}>
-          <LayerDialog.Action type="submit" form="formulaire-compte" loading={enCours} {...(danger ? { variant: "destructive" as const } : {})}>{action}</LayerDialog.Action>
+          <LayerDialog.Action type="submit" form={formulaire} loading={enCours} {...(danger ? { variant: "destructive" as const } : {})}>{action}</LayerDialog.Action>
         </LayerDialog.Actions>
       </LayerDialog.Content>
     </LayerDialog.Root>
