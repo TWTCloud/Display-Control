@@ -89,10 +89,7 @@ pub(super) fn authorize_link(
     now: i64,
 ) -> Result<(), FederationError> {
     verify_binding(tx, session, now)?;
-    if local_proven
-        || identity_for_sid(tx, &session.digest, now)?
-            .is_some_and(|identity| identity.confirmed(now))
-    {
+    if local_proven || take_confirmation_in(tx, &session.digest, now)?.is_some() {
         Ok(())
     } else {
         Err(FederationError::NotConfirmed)
@@ -154,6 +151,22 @@ pub(super) fn confirmed_account_in(
     } else {
         Ok(None)
     }
+}
+
+/// A confirmation proves one change only.
+pub(super) fn take_confirmation_in(
+    tx: &Transaction<'_>,
+    digest: &str,
+    now: i64,
+) -> Result<Option<String>, FederationError> {
+    let account = confirmed_account_in(tx, digest, now)?;
+    if account.is_some() {
+        tx.execute(
+            "UPDATE auth_external_sessions SET confirmed_at = NULL WHERE id_hash = ?",
+            [digest],
+        )?;
+    }
+    Ok(account)
 }
 
 pub(super) fn sign_in(
@@ -398,6 +411,32 @@ mod tests {
                 let new_session = bind(tx, token_hash(&same_account), NOW + 2)?;
                 assert_eq!(new_session.account, session.account);
                 assert!(confirmed_account_in(tx, &new_session.digest, NOW + 2)?.is_none());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn linking_uses_up_the_confirmation_unless_the_password_was_the_proof() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(DATABASE_NAME);
+        schema::migrate(&path, NOW).unwrap();
+        SessionStore::new(path)
+            .with_write_transaction(|tx| -> Result<(), FederationError> {
+                let identity = identity("keycloak-fixture", EMAIL, true);
+                let domains = BTreeSet::from(["example.test".to_owned()]);
+                let sid = sign_in(tx, "keycloak", &identity, &domains, None, 600, NOW)?;
+                let session = bind(tx, token_hash(&sid), NOW)?;
+                confirm(tx, &session, "keycloak", &identity, NOW)?;
+
+                authorize_link(tx, &session, true, NOW)?;
+                assert!(confirmed_account_in(tx, &session.digest, NOW)?.is_some());
+                authorize_link(tx, &session, false, NOW)?;
+                assert!(confirmed_account_in(tx, &session.digest, NOW)?.is_none());
+                assert!(matches!(
+                    authorize_link(tx, &session, false, NOW),
+                    Err(FederationError::NotConfirmed)
+                ));
                 Ok(())
             })
             .unwrap();

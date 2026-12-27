@@ -199,13 +199,8 @@ impl<'a> ManageAuth<'a> {
         account_id: &str,
         sid: &str,
     ) -> Result<bool, ManageError> {
-        if Federation::confirmed_account_in(tx, sid, timestamp())?.as_deref() != Some(account_id) {
-            return Ok(false);
-        }
-        Ok(tx.execute(
-            "UPDATE auth_external_sessions SET confirmed_at=NULL WHERE id_hash=? AND confirmed_at IS NOT NULL",
-            [token_hash(sid)],
-        )? == 1)
+        let confirmed = Federation::take_confirmation_in(tx, sid, timestamp())?;
+        Ok(confirmed.as_deref() == Some(account_id))
     }
 
     /// Produce the sealed value for the existing `totp_setup` cookie field.
