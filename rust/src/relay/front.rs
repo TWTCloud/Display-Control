@@ -141,7 +141,7 @@ impl RelayFront {
         (suffix == self.domain && valid_host_label(label)).then(|| label.to_owned())
     }
 
-    fn bucket(&self, request: &Request, peer: SocketAddr) -> String {
+    fn client(&self, request: &Request, peer: SocketAddr) -> String {
         let mut address = peer.ip().to_canonical();
         let in_trusted = |address: IpAddr| {
             self.trusted
@@ -158,22 +158,16 @@ impl RelayFront {
         {
             address = candidate;
         }
-        match address {
-            IpAddr::V6(address) => ipnet::Ipv6Net::new(address, 64)
-                .expect("fixed IPv6 prefix")
-                .trunc()
-                .to_string(),
-            IpAddr::V4(address) => address.to_string(),
-        }
+        address.to_string()
     }
 
     fn failure(&self, request: &Request, peer: SocketAddr) -> Response {
-        let bucket = self.bucket(request, peer);
-        let wait = self.limiter.retry_after(&bucket, None);
+        let client = self.client(request, peer);
+        let wait = self.limiter.retry_after(&client, None);
         if wait > 0 {
             return error_response(StatusCode::TOO_MANY_REQUESTS, Some(wait), None);
         }
-        self.limiter.record_failure(&bucket, None);
+        self.limiter.record_failure(&client, None);
         error_response(StatusCode::FORBIDDEN, None, None)
     }
 

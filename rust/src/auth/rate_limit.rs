@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::collections::VecDeque;
+use std::hash::{BuildHasher, RandomState};
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -14,18 +16,31 @@ const PAIR_FREE_FAILURES: usize = 5;
 const PAIR_KEPT_FAILURES: usize = PAIR_FREE_FAILURES + 6;
 const ACCOUNT_MAX_FAILURES: usize = 100;
 
+/// The network that counts as one source: a device can use every address of its IPv6 /64.
+pub(crate) fn source(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(address) => Ipv6Addr::from(u128::from(address) & (u128::MAX << 64)).into(),
+        address => address,
+    }
+}
+
+pub(crate) fn source_text(ip: &str) -> String {
+    ip.parse()
+        .map_or_else(|_| ip.to_owned(), |address| source(address).to_string())
+}
+
 #[derive(Eq, Hash, PartialEq)]
 enum Key {
     Ip(String),
     Pair { account: String, ip: String },
-    Account(String),
+    Account(u64),
 }
 
 impl Key {
     fn pair(account: &str, ip: &str) -> Self {
         Self::Pair {
             account: account.to_owned(),
-            ip: ip.to_owned(),
+            ip: source_text(ip),
         }
     }
 
@@ -52,6 +67,7 @@ pub struct AttemptLimiter {
     clock: Box<dyn Fn() -> Instant + Send + Sync>,
     failures: Mutex<Failures>,
     max_keys: usize,
+    hasher: RandomState,
 }
 
 impl Default for AttemptLimiter {
@@ -70,13 +86,19 @@ impl AttemptLimiter {
             clock: Box::new(clock),
             failures: Mutex::new(IndexMap::new()),
             max_keys,
+            hasher: RandomState::new(),
         }
+    }
+
+    /// Accounts share a fixed number of counters, so none has to be dropped to make room.
+    fn account_key(&self, account: &str) -> Key {
+        Key::Account(self.hasher.hash_one(account) % self.max_keys as u64)
     }
 
     pub fn retry_after(&self, ip: &str, account: Option<&str>) -> u64 {
         let failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         let now = (self.clock)();
-        let ip_key = Key::Ip(ip.to_owned());
+        let ip_key = Key::Ip(source_text(ip));
         let mut wait = recent(&failures, &ip_key, now)
             .nth(IP_MAX_FAILURES - 1)
             .map_or(Duration::ZERO, |first| wait_until(first, IP_WINDOW, now));
@@ -90,7 +112,7 @@ impl AttemptLimiter {
                     wait = wait.max(wait_until(last, delay.min(MAX_DELAY), now));
                 }
             }
-            let account_key = Key::Account(account.to_owned());
+            let account_key = self.account_key(account);
             let mut all = recent(&failures, &account_key, now);
             if let Some(last) = all.next()
                 && all.count() + 1 >= ACCOUNT_MAX_FAILURES
@@ -109,10 +131,10 @@ impl AttemptLimiter {
                 .back()
                 .is_some_and(|moment| now.saturating_duration_since(*moment) < key.window())
         });
-        self.append(&mut failures, Key::Ip(ip.to_owned()), now);
+        self.append(&mut failures, Key::Ip(source_text(ip)), now);
         if let Some(account) = account {
             self.append(&mut failures, Key::pair(account, ip), now);
-            self.append(&mut failures, Key::Account(account.to_owned()), now);
+            self.append(&mut failures, self.account_key(account), now);
         }
     }
 
@@ -130,8 +152,11 @@ impl AttemptLimiter {
         }
         times.push_back(now);
         failures.insert(key, times);
-        if failures.len() > self.max_keys {
-            failures.shift_remove_index(0);
+        let evictable = |key: &Key| !matches!(key, Key::Account(_));
+        if failures.keys().filter(|key| evictable(key)).count() > self.max_keys
+            && let Some(oldest) = failures.keys().position(evictable)
+        {
+            failures.shift_remove_index(oldest);
         }
     }
 }
@@ -209,5 +234,40 @@ mod tests {
         assert_eq!(limiter.retry_after("192.0.2.1", None), 600);
         limiter.record_failure("192.0.2.2", None);
         assert_eq!(limiter.retry_after("192.0.2.1", None), 0);
+    }
+
+    #[test]
+    fn one_ipv6_network_shares_its_limit_and_mapped_ipv4_addresses_do_not() {
+        let (limiter, _) = fixture(10_000);
+        for host in 1..=10 {
+            limiter.record_failure(&format!("2001:db8:0:1::{host}"), None);
+            limiter.record_failure(&format!("::ffff:192.0.2.{host}"), None);
+        }
+        assert_eq!(limiter.retry_after("2001:db8:0:1:ffff::1", None), 600);
+        assert_eq!(limiter.retry_after("2001:db8:0:2::1", None), 0);
+        assert_eq!(limiter.retry_after("::ffff:192.0.2.1", None), 0);
+        for _ in 0..9 {
+            limiter.record_failure("192.0.2.1", None);
+        }
+        assert_eq!(limiter.retry_after("::ffff:192.0.2.1", None), 600);
+    }
+
+    #[test]
+    fn an_account_keeps_its_count_while_many_other_sources_fail() {
+        let (limiter, _) = fixture(1_000);
+        for index in 0..99 {
+            limiter.record_failure(&format!("192.0.2.{index}"), Some("account"));
+        }
+        for index in 0..2_000 {
+            limiter.record_failure(
+                &format!("198.18.{}.{}", index / 250, index % 250),
+                Some(&format!("other-{index}")),
+            );
+        }
+        limiter.record_failure("192.0.2.200", Some("account"));
+        assert_eq!(limiter.retry_after("192.0.2.201", Some("account")), 60);
+        assert!((0..3).any(|index| {
+            limiter.retry_after("192.0.2.201", Some(&format!("other-{index}"))) == 0
+        }));
     }
 }

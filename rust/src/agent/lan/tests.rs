@@ -562,3 +562,19 @@ fn an_agent_restarted_during_an_outage_finds_its_page_again() {
     assert_eq!(display.effects.take(), [DisplayEffect::Pairing]);
     assert_eq!(startup(&display.restart()), DisplayEffect::Pairing);
 }
+
+#[test]
+fn one_ipv6_network_shares_its_pairing_attempts() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = open(directory.path(), Arc::new(RecordedEffects::default()));
+    let attempt = |peer: &str| {
+        let body = json!({"display_id": DISPLAY, "code": ""});
+        let answer = state.lan_pair(&body, peer.parse().unwrap());
+        answer.err().unwrap().status()
+    };
+    for host in 1..=5 {
+        assert_eq!(attempt(&format!("2001:db8:0:1::{host}")), 403);
+    }
+    assert_eq!(attempt("2001:db8:0:1::6"), 429);
+    assert_eq!(attempt("2001:db8:0:2::1"), 403);
+}
