@@ -3,8 +3,9 @@
 Display Control s’appelle désormais TWT Cast. Vos comptes, vos écrans appairés et leurs
 pages sont conservés.
 
-**Aucune version TWT Cast n’est encore publiée.** D’ici là, gardez la 0.8.3 : elle continue
-de fonctionner. La CI joue ce passage à chaque changement, depuis la vraie 0.8.3.
+**Mettez à jour dès la publication de la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première
+version de TWT Cast : la 0.8.3 ne recevra plus de correctif. La CI joue ce passage à chaque
+changement, depuis la vraie 0.8.3.
 
 Faites la mise à jour du contrôleur d’abord, puis celle des agents. Un agent 0.8.3 reste
 utilisable avec un contrôleur TWT Cast. Avec un mot de passe partagé, vous vous reconnectez
@@ -127,6 +128,10 @@ sudo systemctl enable --now display-control-server.service
 ## Ansible
 
 Voir [Reprendre une installation Display Control](../ansible/README.md#reprendre-une-installation-display-control).
+
+**Revenir en arrière.** Arrêtez le nouveau conteneur, remettez les sauvegardes de
+`/opt/display-control` et du dossier de données à leur place, puis relancez votre ancien
+déploiement.
 
 ## Ce qui garde l’ancien nom
 
