@@ -13,6 +13,7 @@ services:
       DISPLAY_DATA_DIR: /var/lib/display-control
       DISPLAY_SIGNUP_ENABLED: "false"
       DISPLAY_MQTT_ENABLED: "false"
+      TWT_CAST_CONSOLE_APP: ${TWT_CAST_CONSOLE_APP:-}
     volumes:
       - controller-data:/var/lib/display-control
     security_opt:
