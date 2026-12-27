@@ -39,8 +39,8 @@ if [[ -n "${TWT_CAST_BUILD_ORDINAL:-}" ]]; then
   [[ "$TWT_CAST_BUILD_ORDINAL" =~ ^[1-9][0-9]{0,14}$ ]] || fail 'Invalid build ordinal.'
   snapshot="r${TWT_CAST_BUILD_ORDINAL}.g${commit:0:7}"
 fi
-app_version="0.8.3-beta1.$snapshot"
-debian_version="0.8.3~beta1+$snapshot-1"
+app_version="0.9.0-beta1.$snapshot"
+debian_version="0.9.0~beta1+$snapshot-1"
 export APP_VERSION="$app_version" APP_BUILD_ID="$commit"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/twt-cast-deb.XXXXXXXX")"

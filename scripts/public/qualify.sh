@@ -65,7 +65,7 @@ if [[ $# == 1 ]]; then
   ordinal="${GITHUB_RUN_NUMBER:?}"
   [[ "$ordinal" =~ ^[1-9][0-9]{0,14}$ ]]
   export TWT_CAST_BUILD_ORDINAL="$ordinal"
-  build_args+=(--build-arg "APP_VERSION=0.8.3-beta1.r${ordinal}.g${GITHUB_SHA:0:7}")
+  build_args+=(--build-arg "APP_VERSION=0.9.0-beta1.r${ordinal}.g${GITHUB_SHA:0:7}")
 fi
 
 # The promotion admission and product name checkers are runner-side tooling.
