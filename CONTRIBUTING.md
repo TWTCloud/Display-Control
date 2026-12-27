@@ -1,4 +1,4 @@
-# Contribuer à Display Control
+# Contribuer à TWT Cast
 
 Le projet est sous [GNU AGPL version 3](LICENSE).
 

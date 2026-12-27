@@ -46,7 +46,7 @@ utiliser `cargo update -p` depuis `rust/` avec le nom de la dépendance.
 La construction Docker et la recette Debian utilisent le verrou avec `--locked`.
 La CI contrôle les licences des dépendances Cargo avec
 `cargo deny --locked check licenses`. Le lecteur JavaScript reste embarqué
-depuis `display_control/reader` et conserve sa suite `node --test`.
+depuis `twt_cast/reader` et conserve sa suite `node --test`.
 
 ## Dépendances de la console
 

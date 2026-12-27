@@ -349,7 +349,7 @@ impl Chromium {
     pub fn launch(options: Options<'_>) -> Result<Self, String> {
         let policy = Arc::new(Navigation::new(&options)?);
         let profile = tempfile::Builder::new()
-            .prefix("display-control-chromium-")
+            .prefix("twt-cast-chromium-")
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .map_err(|_| PROFILE_ERROR.to_owned())?;
@@ -896,7 +896,7 @@ fn trust_tunnel(home: &Path, certificate: &str) -> Result<(), String> {
         run(&["-N", "--empty-password"], None)?;
         // P trusts the exact self-signed TLS peer in this view. It is not a CA trust entry.
         run(
-            &["-A", "-t", "P,,", "-n", "Display Control local TLS peer"],
+            &["-A", "-t", "P,,", "-n", "TWT Cast local TLS peer"],
             Some(&certificate_path),
         )?;
         Ok(())

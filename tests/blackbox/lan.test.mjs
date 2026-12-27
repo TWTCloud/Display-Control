@@ -16,7 +16,7 @@ const contentUrl = "https://content.example.invalid/panneau";
 const agentFixture = fileURLToPath(new URL("./fixtures/lan_agent.py", import.meta.url));
 
 async function startAgent(t, controllerOrigin) {
-  const directory = await mkdtemp(join(tmpdir(), "display-control-lan-"));
+  const directory = await mkdtemp(join(tmpdir(), "twt-cast-lan-"));
   let stop = async () => {};
   t.after(async () => {
     try {

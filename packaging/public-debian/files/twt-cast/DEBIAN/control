@@ -1,0 +1,14 @@
+Package: twt-cast
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: amd64
+Maintainer: TWT Cloud <98914022+williamboglietti@users.noreply.github.com>
+Homepage: https://github.com/TWTCloud/twt-cast
+Depends: libc6 (>= 2.41), libgcc-s1, ca-certificates, openssl
+Conflicts: display-control
+Replaces: display-control
+Description: TWT Cast shared controller and kiosk agent code
+ Native TWT Cast executable and embedded web assets.
+ Install twt-cast-server for the controller or twt-cast-client
+ for the graphical agent. This package does not start a service.

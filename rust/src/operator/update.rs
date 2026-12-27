@@ -21,16 +21,16 @@ use crate::updates::{
 mod install;
 
 const USAGE: &str = concat!(
-    "usage: display-control update plan <installation-id> <stable|test>\n",
+    "usage: twt-cast update plan <installation-id> <stable|test>\n",
     "                                   <installed-receipt.json> <candidate-receipt.json>\n",
     "                                   <debian-directory>\n",
     "                                   [--authorize-downgrade <installed-sha256> <candidate-sha256>]\n",
-    "       display-control update apply <installation-id> <stable|test>\n",
+    "       twt-cast update apply <installation-id> <stable|test>\n",
     "                                    <candidate-receipt.json> <debian-directory>\n",
     "                                    [--agent-channel <absolute-path> --agent-uid <uid>]\n",
     "                                    [--qualified-receipt-sha256 <expected-sha256>] [--dry-run]\n",
     "                                    [--authorize-downgrade <installed-sha256> <candidate-sha256>]\n",
-    "       display-control update fetch <stable|test> <new-directory>",
+    "       twt-cast update fetch <stable|test> <new-directory>",
 );
 const MAX_RECEIPT_BYTES: u64 = 64 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
@@ -403,9 +403,9 @@ mod tests {
         let debian = root.join(label);
         fs::create_dir(&debian).unwrap();
         let packages = [
-            ("display-control", "amd64"),
-            ("display-control-client", "amd64"),
-            ("display-control-server", "all"),
+            ("twt-cast", "amd64"),
+            ("twt-cast-client", "amd64"),
+            ("twt-cast-server", "all"),
         ]
         .map(|(name, architecture)| {
             let file = format!("{name}_{version}_{architecture}.deb");
@@ -425,7 +425,7 @@ mod tests {
         let receipt = root.join(format!("{label}.json"));
         let bytes = serde_json::to_vec(&json!({
             "schema_version": 1,
-            "source_repository": "https://github.com/TWTCloud/Display-Control",
+            "source_repository": "https://github.com/TWTCloud/twt-cast",
             "source_commit": format!("{ordinal:040x}"),
             "candidate_ordinal": ordinal,
             "image": {

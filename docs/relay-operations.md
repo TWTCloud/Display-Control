@@ -67,7 +67,7 @@ recette.
 
 Le fichier `<DISPLAY_DATA_DIR>/relay.json` est lu **une fois au démarrage**.
 Avec le Compose de référence, le chemin dans le conteneur est
-`/var/lib/display-control/relay.json`, fourni depuis le répertoire de données de
+`/var/lib/twt-cast/relay.json`, fourni depuis le répertoire de données de
 l'hôte agent. Le créer sur cet hôte avec les permissions privées et le bon UID ;
 sur POSIX, aucun droit groupe/autres (`0600`). Aucun symlink, FIFO ou reload par
 message distant. Après modification, redémarrer le processus agent concerné.

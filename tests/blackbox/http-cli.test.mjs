@@ -147,7 +147,7 @@ test("Configured account sessions survive a controller swap", { timeout: 40_000 
   } finally {
     await first.stop();
   }
-  const migratedDirectory = await mkdtemp(join(tmpdir(), "display-control-cookie-migration-"));
+  const migratedDirectory = await mkdtemp(join(tmpdir(), "twt-cast-cookie-migration-"));
   t.after(() => rm(migratedDirectory, { recursive: true, force: true }));
   // The archived controller reads its original schema when verifying the cookie Rust renewed.
   await cp(first.directory, migratedDirectory, { recursive: true });

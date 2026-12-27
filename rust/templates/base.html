@@ -2,11 +2,11 @@
 <!doctype html>
 <html lang="{{ page.locale }}"{% if page.on_display %} class="device"{% endif %}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ page.text.title }} · Display Control</title>
+<title>{{ page.text.title }} · TWT Cast</title>
 <style>{{ page.css|safe }}</style></head>
 <body class="{{ page.tone }}" data-timezone="{{ page.screen.timezone }}" data-state="{{ page.state }}" data-low-power="{{ page.screen.low_power }}"><div class="screen">
 <header class="{% if !page.show_clock %}no-clock{% endif %}{% if page.has_nav %} with-nav{% endif %}"><div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"/><path d="M11 28h10"/></svg>
-<span>Display Control</span><span class="brand-release">BETA{% if let Some(version) = page.screen.version %} · v{{ version }}{% endif %}</span></div>
+<span>TWT Cast</span><span class="brand-release">BETA{% if let Some(version) = page.screen.version %} · v{{ version }}{% endif %}</span></div>
 {% if page.show_clock %}
 <time id="clock" aria-label="{{ page.screen.locale.text("Heure locale", "Local time") }}">--:--:--</time>
 <time id="date" aria-label="{{ page.screen.locale.text("Date locale", "Local date") }}"></time>

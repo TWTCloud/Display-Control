@@ -25,13 +25,13 @@ const VIEW_ERROR: &str = "Impossible d’afficher la page du kiosque.";
 pub(super) fn configure_style(display: &gdk::Display) -> Result<(), String> {
     let css = gtk::CssProvider::new();
     css.load_from_data(
-        b"#display-control-kiosk { background-color: #0b1018; }
-        #display-control-loading { background: #141f31; border: 1px solid #30405a;
+        b"#twt-cast-kiosk { background-color: #0b1018; }
+        #twt-cast-loading { background: #141f31; border: 1px solid #30405a;
             border-radius: 12px; padding: 12px 18px; }
-        #display-control-loading label { color: #e4edff; font-size: 14px; }
-        #display-control-loading trough { background: #283448; min-height: 4px;
+        #twt-cast-loading label { color: #e4edff; font-size: 14px; }
+        #twt-cast-loading trough { background: #283448; min-height: 4px;
             border-radius: 2px; border: 0; }
-        #display-control-loading progress { background: #91b6ff; min-height: 4px;
+        #twt-cast-loading progress { background: #91b6ff; min-height: 4px;
             border-radius: 2px; border: 0; }",
     )
     .map_err(|_| VIEW_ERROR.to_owned())?;
@@ -98,7 +98,7 @@ impl Loading {
         window.set_resizable(false);
 
         let frame = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        frame.set_widget_name("display-control-loading");
+        frame.set_widget_name("twt-cast-loading");
         frame.set_size_request(260, 72);
         let label = gtk::Label::new(Some("Chargement en cours…"));
         label.set_halign(gtk::Align::Start);
@@ -183,12 +183,12 @@ impl KioskWindow {
     pub fn new(output: Output, display: &gdk::Display, interactive: bool, low_power: bool) -> Self {
         let backdrop = gtk::Window::new(gtk::WindowType::Toplevel);
         let title = if interactive {
-            "Display Control · Contrôleur".to_owned()
+            "TWT Cast · Contrôleur".to_owned()
         } else {
-            format!("Display Control · {}", output.name)
+            format!("TWT Cast · {}", output.name)
         };
         backdrop.set_title(&title);
-        backdrop.set_widget_name("display-control-kiosk");
+        backdrop.set_widget_name("twt-cast-kiosk");
         backdrop.set_decorated(false);
         backdrop.set_focus_on_map(interactive);
 

@@ -1,0 +1,14 @@
+[Unit]
+Description=TWT Cast server
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ twt_cast_install_dir }}/compose
+ExecStart=/usr/bin/docker compose --env-file {{ twt_cast_install_dir }}/.env -f {{ twt_cast_install_dir }}/compose/compose.yaml up -d
+ExecStop=/usr/bin/docker compose --env-file {{ twt_cast_install_dir }}/.env -f {{ twt_cast_install_dir }}/compose/compose.yaml down
+
+[Install]
+WantedBy=multi-user.target

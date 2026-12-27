@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-ARG APPLICATION_IMAGE=display-control-qualification:local
+ARG APPLICATION_IMAGE=twt-cast-qualification:local
 FROM ${APPLICATION_IMAGE}
 
 USER root

@@ -3,7 +3,8 @@
 set -euo pipefail
 
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-[[ "${GITHUB_REPOSITORY,,}" == twtcloud/display-control ]]
+# The repository ID survives the rename from TWTCloud/Display-Control.
+[[ "${GITHUB_REPOSITORY_ID:-}" == 1488884945 ]]
 [[ "$(uname -m)" == x86_64 && "$(git rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]
 case "$(docker info --format '{{.Architecture}}')" in x86_64|amd64) ;; *) exit 1 ;; esac
 [[ $# -le 1 ]]
@@ -13,9 +14,9 @@ fi
 
 root="$(git rev-parse --show-toplevel)"
 work="$(mktemp -d "${RUNNER_TEMP:?}/public-debian-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}.XXXXXXXX")"
-builder_image="display-control-deb-builder:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-server_image="display-control-deb-server:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-client_image="display-control-deb-client:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+builder_image="twt-cast-deb-builder:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+server_image="twt-cast-deb-server:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+client_image="twt-cast-deb-client:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 cleanup() {
   docker image rm "$client_image" "$server_image" "$builder_image" >/dev/null 2>&1 || true
   rm -rf -- "$work"
@@ -36,7 +37,7 @@ docker build --platform linux/amd64 --file "$work/Builder.Dockerfile" --tag "$bu
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
   --cap-drop ALL --security-opt no-new-privileges \
   --env CARGO_HOME=/work/cargo --env GIT_CONFIG_GLOBAL=/dev/null --env TMPDIR=/work \
-  --env DISPLAY_CONTROL_BUILD_ORDINAL \
+  --env TWT_CAST_BUILD_ORDINAL \
   --mount "type=bind,source=$root,target=/checkout,readonly" \
   --mount "type=bind,source=$work,target=/work" \
   "$builder_image" /bin/bash /checkout/packaging/public-debian/build.sh /work/a /work/b
@@ -48,8 +49,8 @@ app_version="$(jq -er .application_version "$work/a/build-manifest.json")"
 debian_version="$(jq -er .debian_version "$work/a/build-manifest.json")"
 dpkg --compare-versions "$debian_version" gt 0.8.3~beta1-1
 dpkg --compare-versions "$debian_version" lt 0.8.3~beta2-1
-if [[ -n "${DISPLAY_CONTROL_BUILD_ORDINAL:-}" ]]; then
-  [[ "$debian_version" == "0.8.3~beta1+r${DISPLAY_CONTROL_BUILD_ORDINAL}.g${GITHUB_SHA:0:7}-1" ]]
+if [[ -n "${TWT_CAST_BUILD_ORDINAL:-}" ]]; then
+  [[ "$debian_version" == "0.8.3~beta1+r${TWT_CAST_BUILD_ORDINAL}.g${GITHUB_SHA:0:7}-1" ]]
 fi
 
 git show "$GITHUB_SHA:packaging/public-debian/runtime-smoke.sh" > "$work/a/runtime-smoke.sh"
@@ -58,15 +59,15 @@ FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0
 COPY *.deb /debs/
 COPY runtime-smoke.sh /qualification/runtime-smoke.sh
 # debian:slim excludes documentation while unpacking. Install the full
-# Display Control payload in this disposable image so dpkg can verify it.
+# TWT Cast payload in this disposable image so dpkg can verify it.
 RUN printf '%s\n' \
-      'path-include /usr/share/doc/display-control*' \
+      'path-include /usr/share/doc/twt-cast*' \
       'path-include /usr/share/man/man1' \
-      'path-include /usr/share/man/man1/display-control*.1.gz' \
-      > /etc/dpkg/dpkg.cfg.d/zz-display-control-qualification
+      'path-include /usr/share/man/man1/twt-cast*.1.gz' \
+      > /etc/dpkg/dpkg.cfg.d/zz-twt-cast-qualification
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      /debs/display-control_*_amd64.deb \
-      /debs/display-control-server_*_all.deb \
+      /debs/twt-cast_*_amd64.deb \
+      /debs/twt-cast-server_*_all.deb \
       curl file jq lintian \
     && ! dpkg-query -W libgtk-3-0t64 \
     && ! dpkg-query -W libwebkit2gtk-4.1-0 \
@@ -75,12 +76,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ! dpkg-query -W libnss3-tools \
     && ! dpkg-query -W python3-pyqt6.qtwebengine \
     && lintian --fail-on error /debs/*.deb \
-    && systemd-analyze verify /usr/lib/systemd/system/display-control-server.service \
+    && systemd-analyze verify /usr/lib/systemd/system/twt-cast-server.service \
     && useradd --system --no-create-home dc-qa \
     && rm -rf /var/lib/apt/lists/*
 FROM server AS client
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      /debs/display-control-client_*_amd64.deb \
+      /debs/twt-cast-client_*_amd64.deb \
     && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
 

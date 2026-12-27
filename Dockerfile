@@ -44,23 +44,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /src
 COPY rust ./rust
-COPY display_control/reader ./display_control/reader
-COPY display_control/fonts ./display_control/fonts
-COPY display_control/screens.css ./display_control/screens.css
+COPY twt_cast/reader ./twt_cast/reader
+COPY twt_cast/fonts ./twt_cast/fonts
+COPY twt_cast/screens.css ./twt_cast/screens.css
 COPY --from=console /src/console/dist ./console/dist
 WORKDIR /src/rust
 ENV CARGO_TARGET_DIR=/build/target \
     CARGO_INCREMENTAL=0 \
     CARGO_PROFILE_RELEASE_STRIP=symbols \
-    DISPLAY_CONTROL_REQUIRE_CONSOLE=1
+    TWT_CAST_REQUIRE_CONSOLE=1
 RUN APP_VERSION="$APP_VERSION" APP_BUILD_ID="$APP_BUILD_ID" \
-    cargo build --release --locked --bin display-control
+    cargo build --release --locked --bin twt-cast
 
 FROM debian AS runtime
 ARG APP_VERSION
 ARG DISPLAY_UID=1000
 ARG DISPLAY_GID=1000
-LABEL org.opencontainers.image.source="https://github.com/TWTCloud/Display-Control" \
+LABEL org.opencontainers.image.title="TWT Cast" \
+      org.opencontainers.image.description="Diffusez sur tous vos écrans" \
+      org.opencontainers.image.source="https://github.com/TWTCloud/twt-cast" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="$APP_VERSION"
 
@@ -75,20 +77,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-get clean && rm -rf /var/lib/apt/lists/* && \
     ! command -v python && ! command -v python3
 
+# Les fichiers Compose et les réglages de la bêta 0.8.3 désignent les données par
+# /var/lib/display-control : ce lien garde ce chemin valable.
 RUN groupadd --gid "$DISPLAY_GID" display && \
     useradd --uid "$DISPLAY_UID" --gid display --create-home --shell /usr/sbin/nologin display && \
-    install -d -o display -g display /var/lib/display-control && \
-    mkdir -p /app/display_control && \
-    printf '%s\n' "$APP_VERSION" > /app/display_control/build_version.txt
+    install -d -o display -g display /var/lib/twt-cast && \
+    ln -s twt-cast /var/lib/display-control && \
+    mkdir -p /app/twt_cast && \
+    printf '%s\n' "$APP_VERSION" > /app/twt_cast/build_version.txt
 
-COPY --from=builder /build/target/release/display-control /usr/local/bin/display-control
+COPY --from=builder /build/target/release/twt-cast /usr/local/bin/twt-cast
 COPY LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv /app/
 RUN { printf 'binary\tbinary_version\tsource\tsource_version\n'; \
       dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n'; } \
     > /app/THIRD_PARTY_DEBIAN_RUNTIME.tsv
 
 # Une session D-Bus privée couvre les rôles graphiques sous X11. Le processus
-# Display Control reçoit directement les signaux du conteneur après exec.
+# TWT Cast reçoit directement les signaux du conteneur après exec.
 RUN printf '%s\n' \
     '#!/bin/sh' \
     'set -eu' \
@@ -100,11 +105,11 @@ RUN printf '%s\n' \
     '    fi' \
     '    ;;' \
     'esac' \
-    'exec /usr/local/bin/display-control "$@"' \
-    > /usr/local/bin/display-control-container && \
-    chmod 0755 /usr/local/bin/display-control-container
+    'exec /usr/local/bin/twt-cast "$@"' \
+    > /usr/local/bin/twt-cast-container && \
+    chmod 0755 /usr/local/bin/twt-cast-container
 
 ENV LIBGL_ALWAYS_SOFTWARE=true
 WORKDIR /app
 USER display
-CMD ["/usr/local/bin/display-control-container"]
+CMD ["/usr/local/bin/twt-cast-container"]

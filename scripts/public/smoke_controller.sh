@@ -10,7 +10,7 @@ candidate="$1"
 tested_image_id="${2:-$(docker image inspect "$candidate" --format '{{.Id}}')}"
 [[ "$tested_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
 [[ "$(docker image inspect "$candidate" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
-receipt_dir="$(mktemp -d "${RUNNER_TEMP:?}/display-controller.XXXXXX")"
+receipt_dir="$(mktemp -d "${RUNNER_TEMP:?}/twt-cast-controller.XXXXXX")"
 dc=(docker compose --env-file /dev/null --project-name "$project"
     -f compose/controller.yaml -f "$receipt_dir/qualification.yaml")
 cleanup() {
@@ -21,19 +21,19 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 {
-  printf 'services:\n  display-control:\n    ports: !override\n      - "127.0.0.1::8780"\n'
+  printf 'services:\n  twt-cast:\n    ports: !override\n      - "127.0.0.1::8780"\n'
   printf '    image: "%s"\n    pull_policy: never\n' "$candidate"
 } > "$receipt_dir/qualification.yaml"
 "${dc[@]}" config --quiet
 "${dc[@]}" up -d --pull never
-cid="$("${dc[@]}" ps -q display-control)"
+cid="$("${dc[@]}" ps -q twt-cast)"
 test -n "$cid"
-endpoint="$("${dc[@]}" port display-control 8780)"
+endpoint="$("${dc[@]}" port twt-cast 8780)"
 [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 [[ "$(docker inspect "$cid" --format '{{.Image}}')" == "$tested_image_id" ]]
 [[ "$(docker exec "$cid" id -u)" == 1000 ]]
 docker exec "$cid" /bin/sh -eu -c '
-  executable=$(command -v display-control)
+  executable=$(command -v twt-cast)
   test -x "$executable"
   test "$(od -An -N4 -tx1 "$executable" | tr -d "[:space:]")" = 7f454c46
   # Verify installed browser dependencies for the graphical role during
@@ -57,7 +57,7 @@ fi
 # Read only the public certificate through the local Docker channel. Never export
 # the private key or setup code; no real account is created by this smoke.
 for attempt in {1..30}; do
-  if docker exec "$cid" cat /var/lib/display-control/server.pem > "$receipt_dir/server.pem" 2>/dev/null; then
+  if docker exec "$cid" cat /var/lib/twt-cast/server.pem > "$receipt_dir/server.pem" 2>/dev/null; then
     break
   fi
   if [[ "$attempt" == 30 ]]; then
@@ -81,7 +81,7 @@ for attempt in {1..30}; do
   sleep 1
 done
 docker exec "$cid" /bin/sh -eu -c '
-  setup=/var/lib/display-control/setup.code
+  setup=/var/lib/twt-cast/setup.code
   test -f "$setup"
   test -s "$setup"
   test "$(stat -c "%a" "$setup")" = 600

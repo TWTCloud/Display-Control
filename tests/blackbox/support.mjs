@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const loopback = "127.0.0.1";
-export const legacySource = process.env.DISPLAY_CONTROL_LEGACY_SOURCE ?? "/contract-tests/fixtures/legacy";
+export const legacySource = process.env.TWT_CAST_LEGACY_SOURCE ?? "/contract-tests/fixtures/legacy";
 
 export function legacyController(options = {}) {
   return { ...options, cwd: legacySource, command: ["python3", "-B", "-m", "display_control"] };
@@ -20,9 +20,9 @@ export function legacyController(options = {}) {
 function commandLine(command) {
   if (command === undefined) {
     try {
-      command = JSON.parse(process.env.DISPLAY_CONTROL_COMMAND ?? '["display-control"]');
+      command = JSON.parse(process.env.TWT_CAST_COMMAND ?? '["twt-cast"]');
     } catch {
-      throw new TypeError("DISPLAY_CONTROL_COMMAND must be a JSON array of command arguments");
+      throw new TypeError("TWT_CAST_COMMAND must be a JSON array of command arguments");
     }
   }
   if (!Array.isArray(command) || !command[0] || !command.every((argument) => typeof argument === "string")) {
@@ -126,7 +126,7 @@ export function createClient({ port, ca, authority = loopback + ":" + port }) {
 
 export async function startController(t, { command, cwd, directory, env = {} } = {}) {
   const ownsDirectory = directory === undefined;
-  directory ??= await mkdtemp(join(tmpdir(), "display-control-blackbox-"));
+  directory ??= await mkdtemp(join(tmpdir(), "twt-cast-blackbox-"));
   let stop = async () => {};
   t.after(async () => {
     await stop();

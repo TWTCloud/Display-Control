@@ -41,7 +41,7 @@ macro_rules! asset {
             $name,
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../display_control/reader/",
+                "/../twt_cast/reader/",
                 $name
             )),
         )

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+case "$1" in
+    remove|purge)
+        if [[ -d /run/systemd/system ]]; then
+            systemctl daemon-reload
+        fi
+        ;;
+esac
+# Never remove /var/lib/twt-cast, /etc/twt-cast or their display-control predecessors here.

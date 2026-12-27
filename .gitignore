@@ -15,4 +15,4 @@ __pycache__/
 *.sqlite3
 *.pem
 *.key
-/display_control/build_version.txt
+/twt_cast/build_version.txt

@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+set -eu
+
+case "${DISPLAY_ROLE-client}" in
+  [Cc][Ll][Ii][Ee][Nn][Tt]|[Bb][Oo][Tt][Hh])
+    if [ -x /usr/lib/twt-cast/twt-cast-kiosk ]; then
+      exec /usr/lib/twt-cast/twt-cast-kiosk "$@"
+    fi
+    ;;
+esac
+exec /usr/lib/twt-cast/twt-cast "$@"

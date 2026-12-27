@@ -4,13 +4,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createReaderApi, createPlayer, readerBootstrapRoute } from "../display_control/reader/player.js";
-import { createConnection } from "../display_control/reader/connection.js";
-import { createTabLease } from "../display_control/reader/instance.js";
-import { createPairing } from "../display_control/reader/pairing.js";
+import { createReaderApi, createPlayer, readerBootstrapRoute } from "../twt_cast/reader/player.js";
+import { createConnection } from "../twt_cast/reader/connection.js";
+import { createTabLease } from "../twt_cast/reader/instance.js";
+import { createPairing } from "../twt_cast/reader/pairing.js";
 
 test("the pairing screen keeps a square quiet zone and bounded rendering", async () => {
-  const stylesheet = await readFile(new URL("../display_control/screens.css", import.meta.url), "utf8");
+  const stylesheet = await readFile(new URL("../twt_cast/screens.css", import.meta.url), "utf8");
   const qrRule = stylesheet.match(/\.qr\s*\{([^}]+)\}/)?.[1];
   assert.match(qrRule ?? "", /width:\s*clamp\(280px, 25vw, 360px\)/);
   assert.doesNotMatch(qrRule ?? "", /border-radius/);
@@ -90,7 +90,7 @@ test("the gesture that reveals the player controls never presses a hidden button
 });
 
 test("the player controls stay readable at rest", async () => {
-  const stylesheet = await readFile(new URL("../display_control/reader/reader.css", import.meta.url), "utf8");
+  const stylesheet = await readFile(new URL("../twt_cast/reader/reader.css", import.meta.url), "utf8");
   const atRest = stylesheet.match(/\.player-controls\s*\{[^}]*?opacity:\s*([.\d]+)/)?.[1];
   assert.ok(Number(atRest) >= .85, `opacity ${atRest}`);
 });

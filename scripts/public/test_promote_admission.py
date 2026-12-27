@@ -16,7 +16,7 @@ SHA = "a" * 40
 
 
 class AdmissionTests(unittest.TestCase):
-    def invoke(self, name="TWTCloud/Display-Control", *, repo_id=1488884945,
+    def invoke(self, name="TWTCloud/twt-cast", *, repo_id=1488884945,
                private=False, event_name="workflow_dispatch", ref="refs/heads/main",
                workflow_sha=SHA, workflow_name=None):
         event = {"repository": {"id": repo_id, "full_name": name,
@@ -37,7 +37,7 @@ class AdmissionTests(unittest.TestCase):
             return PROMOTE.admission("v0.8.3-beta1")
 
     def test_both_names_of_the_received_id_are_accepted(self):
-        for name in ("TWTCloud/Display-Control", "TWTCloud/Display-Control-Public"):
+        for name in ("TWTCloud/twt-cast", "TWTCloud/Display-Control", "TWTCloud/Display-Control-Public"):
             with self.subTest(name=name):
                 self.assertEqual(self.invoke(name)[2]["id"], 1488884945)
 

@@ -1,6 +1,6 @@
-# Portage de Display Control vers Rust
+# Portage de TWT Cast vers Rust
 
-La référence de développement est le dépôt public `TWTCloud/Display-Control` sur `main`. Les comparaisons partent de la révision Python `f54e45e98e44f1f244618ac9bf4c55cb340b1735` du 19 décembre 2026. La référence de migration est la source Python de `v0.8.3-beta1`, à la révision publique `f5b649e470021d58e3e82a3fc35201d091ab75fd`. Le lecteur navigateur conserve ses fichiers JavaScript sous `display_control/reader/`.
+La référence de développement est le dépôt public `TWTCloud/twt-cast` sur `main`. Les comparaisons partent de la révision Python `f54e45e98e44f1f244618ac9bf4c55cb340b1735` du 19 décembre 2026. La référence de migration est la source Python de `v0.8.3-beta1`, à la révision publique `f5b649e470021d58e3e82a3fc35201d091ab75fd`. Le lecteur navigateur conserve ses fichiers JavaScript sous `twt_cast/reader/`.
 
 Le projet Cargo commence dans `rust/`. Il suit les versions de la pile de [status-page](https://github.com/TWTCloud/status-page/blob/main/Cargo.toml) avec Axum 0.8, Askama 0.16, rusqlite 0.43 avec l'API de sauvegarde, rustls 0.23 et Rust 1.95 au minimum. Le lot d'identité verrouille `one-auth` 0.2.0 avec ses fonctionnalités par défaut désactivées. Le `Cargo.lock` est versionné dès le premier lot Rust. Le serveur, l'agent et les commandes partagent les mêmes types de configuration, de protocole et de stockage là où leurs contrats se recouvrent.
 
@@ -21,7 +21,7 @@ Chaque ligne correspond à une PR vers `main`. Le processus Python reste le poin
 | 9 | MQTT et intégration Home Assistant | Comparer sujets, QoS, publications retenues, commande et retrait de découverte avec un broker Mosquitto jetable. |
 | 10 | E-mail | Jouer inscription, vérification, récupération, délais et modes TLS avec un SMTP de test. Vérifier les messages et liens reçus avec les mêmes scénarios. |
 | 11 | Agent kiosque, sorties et alimentation | Intégrer Chromium piloté via le paquet Debian, retenu par William après le panel et les deux rotations. Qualifier les deux contrôleurs, les transitions et le lecteur complet sous Xvfb avant la fusion. |
-| 12 | Identité one-auth ([#40](https://github.com/TWTCloud/Display-Control/issues/40)) | Prouver la connexion Keycloak, la confirmation sensible et la déconnexion. Qualifier le mode proxy et le mode local. Consigner la décision dans la [spec des comptes](lot-5-comptes.md#4-choix-didentité-q1). |
+| 12 | Identité one-auth ([#40](https://github.com/TWTCloud/twt-cast/issues/40)) | Prouver la connexion Keycloak, la confirmation sensible et la déconnexion. Qualifier le mode proxy et le mode local. Consigner la décision dans la [spec des comptes](lot-5-comptes.md#4-choix-didentité-q1). |
 | 13 | Bascule de la distribution | Après décision sur le moteur, qualifier l'image Debian 13 et les paquets Rust. Depuis `main`, alimenter le canal test. Promouvoir les fichiers testés et le même digest vers stable sur décision de William. Choisir le canal par écran, stable par défaut, avec accord explicite pour tout retour à une version antérieure. Prévoir un mode d'essai sans publication et la documentation fr/en. |
 
 Le lot 13 conserve les noms des exécutables et des paquets publics, l'unité systemd, les pages de manuel et les chemins de configuration. L'image de qualification et les paquets proviennent des mêmes sources Rust et du même verrou Cargo. Adapter les recettes de construction, `scripts/public/qualify.sh`, les smoke tests et la veille Dependabot, puis retirer le produit Python, ses dépendances et ses tests. La recette historique de promotion et les contrôles qui lui sont propres restent gérés par leur workflow. Les fixtures de compatibilité utilisent les révisions Python historiques en CI. Le [guide fr/en des canaux](../update-channels.md) décrit le reçu, la promotion du même digest, la préférence par écran et le mode d'essai.
@@ -117,7 +117,7 @@ Le contrôleur Python sert les pages HTML en français. Préserver les chaînes 
 
 ## Choix du moteur de kiosque
 
-Lors de l'essai préliminaire de la page d'appairage, Chromium piloté utilise 19,2 Mio de PSS de plus en médiane que sa référence QtWebEngine à 720p. WebKitGTK réduit la mémoire et le délai médian d'affichage aux deux résolutions de sa série. William a retenu Chromium piloté via le paquet Debian après l'essai du lecteur complet et les deux rotations. Le pilote final utilise une fenêtre d'application légère pour les états locaux du kiosque. [Mesures de l'agent final](https://github.com/TWTCloud/Display-Control/pull/53)
+Lors de l'essai préliminaire de la page d'appairage, Chromium piloté utilise 19,2 Mio de PSS de plus en médiane que sa référence QtWebEngine à 720p. WebKitGTK réduit la mémoire et le délai médian d'affichage aux deux résolutions de sa série. William a retenu Chromium piloté via le paquet Debian après l'essai du lecteur complet et les deux rotations. Le pilote final utilise une fenêtre d'application légère pour les états locaux du kiosque. [Mesures de l'agent final](https://github.com/TWTCloud/twt-cast/pull/53)
 
 Réutiliser les scénarios de [kiosk-performance.md](../kiosk-performance.md) avec Xvfb en 1280 × 720 et 1920 × 1080. Comparer dans le même environnement local la page d'appairage avec QR et compteur, le pied de page, le responsive, l'absence de barre de défilement et l'état hors ligne. Garder les animations bornées et tester `DISPLAY_LOW_POWER=1`. Épingler le navigateur, les polices et la configuration de rendu dans le rapport. Les valeurs historiques de l'Atom donnent le contexte. Les mesures comparables sous Xvfb proviennent d'une paire QtWebEngine/candidat du même environnement.
 
@@ -146,7 +146,7 @@ La page fictive conserve son cadrage, ses retours à la ligne, son pied de page 
 
 Avec `DISPLAY_LOW_POWER=1`, une paire à chaque résolution a aussi affiché le code, le QR et le pied de page en plein écran. À 720p, WebKitGTK a rendu l'image utile en 244,5 ms contre 361,6 ms pour QtWebEngine. À 1080p, les délais ont été de 251,2 et 380,8 ms.
 
-Le pilote local historique prend une image Python construite depuis la source et un répertoire vide. Il produit les captures, les différences et les relevés bruts. Depuis le [commit du lot 1](https://github.com/TWTCloud/Display-Control/tree/06fd626/scripts/public), lancer la série avec l'architecture native et un contexte Docker Unix local.
+Le pilote local historique prend une image Python construite depuis la source et un répertoire vide. Il produit les captures, les différences et les relevés bruts. Depuis le [commit du lot 1](https://github.com/TWTCloud/twt-cast/tree/06fd626/scripts/public), lancer la série avec l'architecture native et un contexte Docker Unix local.
 
 ```sh
 DOCKER_CONTEXT="$contexte_local" KIOSK_PILOT_ENGINE=webkitgtk \

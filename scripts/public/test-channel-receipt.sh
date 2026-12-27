@@ -8,7 +8,7 @@ trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 receipt_tool=(bash "$(dirname "${BASH_SOURCE[0]}")/channel-receipt.sh")
-repository='https://github.com/TWTCloud/Display-Control'
+repository='https://github.com/TWTCloud/twt-cast'
 commit='1234567890123456789012345678901234567890'
 other_commit='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 ordinal=724
@@ -37,7 +37,7 @@ reject() {
 }
 
 mkdir -p "$layout/blobs/sha256" "$work/rootfs" "$debs" "$work/staging"
-printf 'Fictitious Display Control filesystem.\n' > "$work/rootfs/fixture.txt"
+printf 'Fictitious TWT Cast filesystem.\n' > "$work/rootfs/fixture.txt"
 tar -C "$work/rootfs" -cf "$work/layer.tar" fixture.txt
 gzip -n -c "$work/layer.tar" > "$work/layer.tar.gz"
 layer_digest="$(hash "$work/layer.tar.gz")"
@@ -66,9 +66,9 @@ jq -n --arg manifest_type "$manifest_type" \
     annotations:{"org.opencontainers.image.ref.name":"candidate"}}]}
 ' > "$layout/index.json"
 
-for package in display-control display-control-client display-control-server; do
+for package in twt-cast twt-cast-client twt-cast-server; do
   architecture=amd64
-  if [[ "$package" == display-control-server ]]; then
+  if [[ "$package" == twt-cast-server ]]; then
     architecture=all
   fi
   stage="$work/staging/$package"
@@ -77,7 +77,7 @@ for package in display-control display-control-client display-control-server; do
 Package: $package
 Version: $version
 Architecture: $architecture
-Maintainer: Display Control Test <display-control@example.invalid>
+Maintainer: TWT Cast Test <twt-cast@example.invalid>
 Description: Fictitious qualification package
 CONTROL
   file="${package}_${version}_${architecture}.deb"
@@ -118,7 +118,7 @@ reject 'different expected ordinal' "${receipt_tool[@]}" verify "$commit" "$((or
 jq '.unexpected = "changed"' "$receipt" > "$work/edited.json"
 reject 'edited receipt' "${receipt_tool[@]}" verify "$commit" "$ordinal" "$layout" "$debs" "$work/edited.json"
 
-archive="$debs/display-control_${version}_amd64.deb"
+archive="$debs/twt-cast_${version}_amd64.deb"
 cp "$archive" "$work/archive-original"
 printf 'X' | dd of="$archive" bs=1 count=1 conv=notrunc 2>/dev/null
 reject 'changed archive bytes' "${receipt_tool[@]}" dry-run "${input[@]}" "$work/bad-promotion"

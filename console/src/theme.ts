@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 
 export type ChoixTheme = "systeme" | "clair" | "sombre";
 
-const CLE = "display-control-theme";
+const CLE = "twt-cast-theme";
 const prefereSombre = () => window.matchMedia("(prefers-color-scheme: dark)");
 const abonnes = new Set<() => void>();
 let choix: ChoixTheme = "systeme";

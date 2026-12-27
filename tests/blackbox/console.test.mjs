@@ -30,7 +30,7 @@ test("Console web embarquée, page et fichiers servis sous /app", { timeout: 35_
   assert.equal((await plain.client().request("/app/")).status, 404, "La console reste absente sans le réglage.");
   await plain.stop();
 
-  const controller = await startController(t, { env: { ...credentials, DISPLAY_CONTROL_CONSOLE_APP: "1" } });
+  const controller = await startController(t, { env: { ...credentials, TWT_CAST_CONSOLE_APP: "1" } });
   const browser = controller.client();
   const anonymous = await browser.request("/app/");
   assert.equal(anonymous.status, 302);

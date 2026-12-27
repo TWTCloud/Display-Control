@@ -1,0 +1,34 @@
+#!/bin/bash
+set -e
+
+# Takes over a controller installed by the display-control-server package, the
+# former name of this one: same data, same activation. The former package has
+# already stopped its service and never removes its data.
+take_over_display_control() {
+    local base former wants=/etc/systemd/system/multi-user.target.wants
+    if [[ ! -e /var/lib/twt-cast && ! -L /var/lib/twt-cast && ! -e /var/lib/private/twt-cast ]]; then
+        # DynamicUser keeps the data under /var/lib/private, behind a link.
+        for base in /var/lib/private /var/lib; do
+            former="$base/display-control"
+            if [[ -d "$former" && ! -L "$former" ]]; then
+                mv -T -- "$former" "$base/twt-cast"
+                rm -f -- /var/lib/display-control
+                # Settings may name a file by its former path.
+                ln -s twt-cast /var/lib/display-control
+                break
+            fi
+        done
+    fi
+    if [[ -L "$wants/display-control-server.service" ]]; then
+        systemctl enable twt-cast-server.service
+        rm -f -- "$wants/display-control-server.service"
+    fi
+}
+
+if [[ "$1" == configure ]]; then
+    take_over_display_control
+    if [[ -d /run/systemd/system ]]; then
+        systemctl daemon-reload
+    fi
+fi
+# Deliberately no start/restart: the operator starts the controller.

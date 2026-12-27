@@ -252,7 +252,7 @@ function PremierEcran({ etat }: { etat: Etat }) {
       <header className="mb-6 text-center">
         <h1 className="m-0 text-[32px] leading-[1.15] font-semibold tracking-[-0.025em] text-balance text-kumo-default md:text-[40px]">{t("Ajoutez votre premier écran", "Add your first display")}</h1>
         <p className="mx-auto mt-3 mb-0 max-w-[500px] text-lg text-balance text-kumo-subtle">
-          {t("Display Control affiche une page web en plein écran, et vous laisse la changer d’ici.", "Display Control shows a web page full screen, and lets you change it from here.")}
+          {t("TWT Cast affiche une page web en plein écran, et vous laisse la changer d’ici.", "TWT Cast shows a web page full screen, and lets you change it from here.")}
         </p>
       </header>
       <Avis etat={etat} />
@@ -261,8 +261,8 @@ function PremierEcran({ etat }: { etat: Etat }) {
         <ol className="m-0 flex list-none flex-col gap-6 rounded-[14px] bg-kumo-base p-5 ring ring-kumo-line md:p-7">
           <Etape numero={1} titre={t("Préparez l’appareil qui servira d’écran", "Prepare the device that will act as a display")}>
             {etat.features.reader
-              ? t("Un ordinateur Linux branché à l’écran, avec l’agent Display Control. Ou, plus simple pour essayer, le navigateur d’une tablette ou d’un téléviseur.", "A Linux computer connected to the display, with the Display Control agent. Or, simpler for a first try, the browser of a tablet or TV.")
-              : t("Un ordinateur Linux branché à l’écran, avec l’agent Display Control.", "A Linux computer connected to the display, with the Display Control agent.")}
+              ? t("Un ordinateur Linux branché à l’écran, avec l’agent TWT Cast. Ou, plus simple pour essayer, le navigateur d’une tablette ou d’un téléviseur.", "A Linux computer connected to the display, with the TWT Cast agent. Or, simpler for a first try, the browser of a tablet or TV.")
+              : t("Un ordinateur Linux branché à l’écran, avec l’agent TWT Cast.", "A Linux computer connected to the display, with the TWT Cast agent.")}
           </Etape>
           <Etape numero={2} titre={t("Lisez le code qu’il affiche", "Read the code it shows")}>
             {t("Dès qu’il est prêt, l’appareil affiche un code court et un QR code.", "As soon as it is ready, the device shows a short code and a QR code.")}

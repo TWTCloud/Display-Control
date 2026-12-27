@@ -9,7 +9,7 @@ use qrcode::{EcLevel, QrCode, render::svg};
 
 const FONT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../display_control/fonts/hanken-grotesk-latin-wght-normal.woff2"
+    "/../twt_cast/fonts/hanken-grotesk-latin-wght-normal.woff2"
 ));
 
 /// The kiosk loads its pages without a server, so the font travels inside the page.
@@ -27,7 +27,7 @@ static SCREEN_CSS: LazyLock<String> = LazyLock::new(|| {
         *FONT_CSS,
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../display_control/screens.css"
+            "/../twt_cast/screens.css"
         ))
     )
 });

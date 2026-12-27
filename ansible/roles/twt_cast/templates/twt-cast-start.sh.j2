@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+export DISPLAY_XAUTHORITY="${XAUTHORITY:-{{ ansible_facts['getent_passwd'][twt_cast_user][4] }}/.Xauthority}"
+if command -v xdotool >/dev/null 2>&1; then
+  xdotool mousemove 0 0 || true
+fi
+docker compose --env-file {{ twt_cast_install_dir }}/.env \
+  -f {{ twt_cast_install_dir }}/compose/compose.yaml up -d
