@@ -281,6 +281,8 @@ faire.
 - **Conflit** : l’ancien créneau « laisse sa place ». Supprimer le nouveau ensuite ne la lui rend pas.
 - **Modifier un seul jour** : le créneau de ce jour passe devant, et les heures libérées affichent la page
   habituelle. Les autres jours ne changent pas.
+- **Jour annulé** : il le reste quand les heures du créneau répété changent. Supprimer le créneau d’un seul jour
+  rend ce jour au programme de la semaine.
 - **Changement à la main** : une fois terminé, une modification du calendrier ne le fait pas revenir. Quand plus
   rien n’est prévu, il devient la page habituelle.
 - **Copie vers un autre écran** : elle part du lundi affiché, ou d’aujourd’hui si la semaine est commencée. Elle
@@ -292,6 +294,8 @@ faire.
 - **Écran local éteint ou débranché** : un ordre qui part au même moment peut attendre une dizaine de secondes,
   le temps que l’essai en cours échoue.
 - **Dernière nuit** : après minuit, un créneau commencé la veille ne se modifie plus « seulement ce jour-là ».
+  Si une nuit est coupée en morceaux par un autre créneau, le morceau d’après minuit compte pour le lendemain :
+  une copie qui commence ce jour-là le remplace. L’aperçu de la copie le montre.
 
 ## À établir
 
