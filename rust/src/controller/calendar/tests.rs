@@ -3,6 +3,7 @@
 use std::net::TcpListener;
 
 use axum::extract::Path;
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use axum_server::tls_rustls::RustlsConfig;
@@ -37,6 +38,11 @@ type Asked = Arc<std::sync::Mutex<Vec<String>>>;
 /// The agent of a local display that answers. Returns its address, its
 /// fingerprint and what it was asked.
 async fn agent(directory: &std::path::Path) -> (String, String, Asked) {
+    agent_at(directory, 0).await
+}
+
+/// The same agent, once it has followed that many orders.
+async fn agent_at(directory: &std::path::Path, revision: i64) -> (String, String, Asked) {
     let certificate = directory.join("agent.pem");
     let key = directory.join("agent.key");
     let output = std::process::Command::new("openssl")
@@ -59,12 +65,18 @@ async fn agent(directory: &std::path::Path) -> (String, String, Asked) {
 
     let asked = Asked::default();
     let orders = Arc::clone(&asked);
-    let state = || async { Json(json!({"revision": 0, "url": USUAL, "power": "on"})) };
+    let state =
+        move || async move { Json(json!({"revision": revision, "url": USUAL, "power": "on"})) };
     let order = move |Path((_, action)): Path<(String, String)>, Json(body): Json<Value>| async move {
         let value = body["url"].as_str().or(body["power"].as_str());
         let value = value.unwrap_or(&action).to_owned();
+        if body["desired_revision"].as_i64() <= Some(revision) {
+            let refusal = json!({"error": "stale_revision"});
+            return (StatusCode::CONFLICT, Json(refusal));
+        }
         orders.lock().unwrap().push(value);
-        Json(json!({"revision": body["desired_revision"]}))
+        let answer = json!({"revision": body["desired_revision"]});
+        (StatusCode::OK, Json(answer))
     };
     let router = Router::new()
         .route("/v1/displays/{id}", get(state))
@@ -642,6 +654,23 @@ async fn a_missed_refresh_is_caught_up_once_and_only_for_the_same_page() {
         .unwrap();
     bench.follow("2027-01-06T07:00").await.1.unwrap();
     assert_eq!(bench.refreshed_at(), Some(local("2027-01-06T07:00")));
+}
+
+/// Put back from a backup, a controller is behind the screens it gave orders to since.
+#[tokio::test]
+async fn a_screen_ahead_of_a_restored_controller_follows_the_next_page() {
+    let bench = Bench::new();
+    let (address, fingerprint, asked) = agent_at(bench.directory.path(), 7).await;
+    bench.moves("bar", &address, &fingerprint);
+    let ScreenOrders {
+        displays, secrets, ..
+    } = &*bench.orders;
+    displays
+        .command(secrets, "here", "bar", "url", LUNCH)
+        .await
+        .unwrap();
+    assert_eq!(*asked.lock().unwrap(), [LUNCH]);
+    assert_eq!(bench.asked("bar"), (LUNCH.into(), 8));
 }
 
 #[tokio::test]

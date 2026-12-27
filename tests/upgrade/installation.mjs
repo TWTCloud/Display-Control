@@ -2,7 +2,8 @@
 
 // Fills an installation of the published beta, then checks what an upgrade kept.
 //   node installation.mjs prepare PORT DIRECTORY
-//   node installation.mjs verify PORT DIRECTORY PRODUCT_NAME
+//   node installation.mjs verify PORT DIRECTORY PRODUCT_NAME [NEXT_PAGE]
+// NEXT_PAGE is given to the screen at the end: the way back must cope with it.
 // DIRECTORY holds server.pem and, for an installation without a configured password,
 // setup.code: its account then has a second factor. UPGRADE_PASSWORD is the password.
 
@@ -14,7 +15,7 @@ import { enrolScreen, fixtureUrl, sendForm } from "../blackbox/legacy-screen.mjs
 import { consoleState, createClient, login, totpCode } from "../blackbox/support.mjs";
 import { connectWire } from "../blackbox/wire.mjs";
 
-const [phase, port, directory, product] = process.argv.slice(2);
+const [phase, port, directory, product, nextPage] = process.argv.slice(2);
 const password = process.env.UPGRADE_PASSWORD;
 const ca = await readFile(join(directory, "server.pem"));
 const app = { port: Number(port), ca };
@@ -48,8 +49,23 @@ async function prepare() {
   await writeFile(stateFile, JSON.stringify(state), { mode: 0o600 });
 }
 
+async function changePage(wire, saved) {
+  const { screen } = saved;
+  const { csrf } = await consoleState(client);
+  const order = await client.request(`/displays/${screen.binding.surface_id}/url`, {
+    method: "POST", form: { csrf, value: nextPage },
+  });
+  assert.equal(order.status, 302);
+  const state = await wire.read("state");
+  assert.deepEqual(state.content, { kind: "web_url", url: nextPage });
+  assert.equal(state.revision, screen.revision + 1);
+  screen.resume.surfaces[0].applied_revision = state.revision;
+  await writeFile(stateFile, JSON.stringify(saved), { mode: 0o600 });
+}
+
 async function verify() {
-  const { email, secret, screen, ca: formerCa } = JSON.parse(await readFile(stateFile, "utf8"));
+  const saved = JSON.parse(await readFile(stateFile, "utf8"));
+  const { email, secret, screen, ca: formerCa } = saved;
   assert.equal(ca.toString(), formerCa, "Le certificat du contrôleur est conservé.");
 
   const loginPage = await client.request("/login");
@@ -75,8 +91,10 @@ async function verify() {
   const [binding] = (await wire.read("welcome")).surfaces;
   assert.equal(binding.surface_id, screen.binding.surface_id, "L’écran est toujours appairé.");
   const [state] = (await wire.read("snapshot")).surfaces;
-  assert.equal(state.revision, screen.revision);
+  const followed = screen.resume.surfaces[0].applied_revision;
+  assert.equal(state.revision, followed > screen.revision ? followed + 1 : screen.revision);
   assert.deepEqual(state.content, { kind: "web_url", url: fixtureUrl });
+  if (nextPage) await changePage(wire, saved);
 }
 
 try {
