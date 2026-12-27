@@ -133,6 +133,7 @@ partagé.
 `controller.sqlite3.v8-*.bak` avant de migrer la base vers le schéma v9.
 Les sessions locales Python encore valides restent utilisables après la
 migration et le redémarrage du contrôleur Rust avec les mêmes données et clés.
+Avec un mot de passe partagé, il faut se reconnecter une fois.
 
 Pour revenir au contrôleur Python v0.8.3-beta1, arrêtez le contrôleur Rust puis
 restaurez le jeu de données v8 dans un répertoire distinct, en plaçant la
