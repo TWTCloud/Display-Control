@@ -2067,6 +2067,28 @@ mod tests {
     }
 
     #[test]
+    fn a_copied_single_day_lets_the_night_before_end() {
+        let (fixture, _, brunch, _) = with_lunch_every_day();
+        let store = &fixture.store;
+        let now = local("2027-01-06T08:00");
+        let monday = Date::constant(2027, 1, 11);
+        let night = slot(weekly(&EVERY_DAY), "22:00", "02:00");
+        store
+            .add_slot(&bar(), &night, Some(&brunch.id), &[], now)
+            .unwrap();
+        let early = slot(Days::Once(monday), "00:00", "03:00");
+        store.add_slot(&hall(), &early, None, &[], now).unwrap();
+
+        let replaced = store.program_from(&bar(), monday).unwrap();
+        let replaced: Vec<_> = replaced.ids().map(str::to_owned).collect();
+        store
+            .copy_program(&hall(), &[bar()], monday, &replaced, now)
+            .unwrap();
+        assert_eq!(page_on(&fixture, &bar(), "2027-01-11T01:00"), EVENING);
+        assert_eq!(page_on(&fixture, &bar(), "2027-01-11T02:30"), "");
+    }
+
+    #[test]
     fn a_copy_to_several_displays_is_whole_or_nothing() {
         let (fixture, ..) = with_lunch_every_day();
         let nowhere = Screen {

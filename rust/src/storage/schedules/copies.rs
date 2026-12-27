@@ -10,7 +10,7 @@ use rusqlite::{Connection, OpenFlags, params};
 
 use super::{
     ScheduleError, ScheduleStore, Screen, SlotPage, connect, day_columns, few_enough_slots,
-    insert_apart, insert_refresh, refreshes, slots, start_program,
+    insert_apart, insert_refresh, on_day, refreshes, slots, start_program,
 };
 use crate::schedule::{Days, Refresh, Slot};
 
@@ -66,8 +66,14 @@ impl ScheduleStore {
                 if !left.is_empty() {
                     return Err(ScheduleError::Changed);
                 }
-                to.iter()
-                    .try_for_each(|screen| add(db, screen, &copied, now))
+                to.iter().try_for_each(|screen| {
+                    let mut kept = slots(db, screen)?;
+                    // The last night may still run: a single day must not hide
+                    // its end, even if it repeats.
+                    let last_night = day.yesterday().map(|day| nights_of(&kept, day));
+                    kept.extend(last_night.unwrap_or_default());
+                    add(db, screen, &copied, &kept, now)
+                })
             })?;
             to.iter()
                 .try_for_each(|screen| few_enough_slots(db, screen, now))
@@ -96,9 +102,16 @@ impl ScheduleStore {
         let today = self.time_zone(&screen.workspace)?.to_datetime(now).date();
         self.edit_slots(screen, now, |db| {
             let copied = a_week_later(db, screen, week, today)?;
-            add(db, screen, &copied, now)
+            add(db, screen, &copied, &slots(db, screen)?, now)
         })
     }
+}
+
+fn nights_of(planned: &[(Slot, SlotPage)], day: Date) -> Vec<(Slot, SlotPage)> {
+    let that_day = planned.iter().filter(|(slot, _)| slot.days.includes(day));
+    that_day
+        .map(|(slot, page)| (on_day(slot, day), page.clone()))
+        .collect()
 }
 
 fn planned_from(db: &Connection, screen: &Screen, day: Date) -> rusqlite::Result<Excerpt> {
@@ -137,12 +150,11 @@ fn add(
     db: &Connection,
     screen: &Screen,
     copied: &Excerpt,
+    kept: &[(Slot, SlotPage)],
     now: Timestamp,
 ) -> Result<(), ScheduleError> {
-    // The last night of what was planned before may still run.
-    let kept = slots(db, screen)?;
     for (slot, page) in &copied.slots {
-        insert_apart(db, screen, slot, page.id(), &kept)?;
+        insert_apart(db, screen, slot, page.id(), kept)?;
     }
     for refresh in &copied.refreshes {
         insert_refresh(db, screen, refresh, now)?;
