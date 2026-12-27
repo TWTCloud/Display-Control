@@ -177,7 +177,7 @@ fn add(
     now: Timestamp,
 ) -> Result<(), ScheduleError> {
     for (slot, page) in &copied.slots {
-        insert_apart(db, screen, slot, page.content(), kept)?;
+        insert_apart(db, screen, slot, &page.content(), kept)?;
     }
     for refresh in &copied.refreshes {
         insert_refresh(db, screen, refresh, now)?;

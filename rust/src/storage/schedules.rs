@@ -95,22 +95,35 @@ pub enum SlotPage {
         id: String,
         url: String,
     },
+    /// Several pages, one after the other, over and over.
+    Rotation(Vec<Turn>),
     Usual,
     /// The screen is off.
     Off,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub page_id: String,
+    pub url: String,
+    pub seconds: u32,
 }
 
 impl SlotPage {
     pub fn id(&self) -> Option<&str> {
         match self {
             Self::Saved { id, .. } => Some(id),
-            Self::Usual | Self::Off => None,
+            Self::Rotation(_) | Self::Usual | Self::Off => None,
         }
     }
 
     fn content(&self) -> SlotContent<'_> {
         match self {
             Self::Saved { id, .. } => SlotContent::Page(id),
+            Self::Rotation(turns) => {
+                let turns = turns.iter();
+                SlotContent::Rotation(turns.map(|turn| (&*turn.page_id, turn.seconds)).collect())
+            }
             Self::Usual => SlotContent::Usual,
             Self::Off => SlotContent::Off,
         }
@@ -118,12 +131,27 @@ impl SlotPage {
 }
 
 /// What a new slot asks for.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SlotContent<'a> {
     /// The identifier of a saved page.
     Page(&'a str),
+    /// The identifier of each page, and how many seconds it stays.
+    Rotation(Vec<(&'a str, u32)>),
     Usual,
     Off,
+}
+
+impl<'a> SlotContent<'a> {
+    fn pages(&self) -> Vec<(&'a str, Option<u32>)> {
+        match self {
+            Self::Page(page) => vec![(page, None)],
+            Self::Rotation(turns) => turns
+                .iter()
+                .map(|(page, turn)| (*page, Some(*turn)))
+                .collect(),
+            Self::Usual | Self::Off => Vec::new(),
+        }
+    }
 }
 
 /// Which days a change of a repeated slot is for.
@@ -208,8 +236,37 @@ impl Program {
         match self.slot_page_at(now) {
             Some(SlotPage::Off) => None,
             Some(SlotPage::Saved { url, .. }) => Some(url),
+            Some(SlotPage::Rotation(turns)) => self.turn_at(turns, now).map(|(turn, _)| &*turn.url),
             Some(SlotPage::Usual) | None => Some(&self.usual_url),
         }
+    }
+
+    /// When something else is to be shown: at the end of a turn, or when the
+    /// schedule changes.
+    pub fn next_change(&self, now: Timestamp) -> Option<Timestamp> {
+        let chosen = self
+            .manual_at(now)
+            .is_some_and(|manual| manual.url.is_some());
+        let turn = match self.slot_page_at(now) {
+            Some(SlotPage::Rotation(turns)) if !chosen => self.turn_at(turns, now),
+            _ => None,
+        };
+        let end = turn.map(|(_, end)| end);
+        end.into_iter().chain(self.schedule.next_change(now)).min()
+    }
+
+    /// The page whose turn it is, and the end of its turn. It only depends on
+    /// when the slot started: nothing has to be remembered.
+    fn turn_at<'a>(&self, turns: &'a [Turn], now: Timestamp) -> Option<(&'a Turn, Timestamp)> {
+        let start = self.schedule.followed_since(now)?.as_second();
+        let round = turns.iter().map(|turn| i64::from(turn.seconds)).sum();
+        let elapsed = now.as_second() - start;
+        let mut end = now.as_second() - elapsed.checked_rem_euclid(round)?;
+        turns.iter().find_map(|turn| {
+            end += i64::from(turn.seconds);
+            let running = now.as_second() < end;
+            running.then_some((turn, Timestamp::from_second(end).ok()?))
+        })
     }
 
     /// `on`, `off`, or nothing when the schedule leaves the power alone.
@@ -569,7 +626,7 @@ impl ScheduleStore {
         now: Timestamp,
     ) -> Result<String, ScheduleError> {
         self.edit_slots(screen, now, |db| {
-            place_slot(db, screen, slot, content, giving_way)
+            place_slot(db, screen, slot, &content, giving_way)
         })
     }
 
@@ -595,7 +652,7 @@ impl ScheduleStore {
             let days_off = days_off(&old, reach, &planned);
             let days_off = days_off.filter(|day| slot.days.includes(*day));
             hidden.extend(days_off.map(|day| on_day(slot, day)));
-            let id = place_slot(db, screen, slot, content, giving_way)?;
+            let id = place_slot(db, screen, slot, &content, giving_way)?;
             for hidden in hidden {
                 show_usual_page(db, screen, &hidden)?;
             }
@@ -961,17 +1018,17 @@ fn place_slot(
     db: &Connection,
     screen: &Screen,
     slot: &Slot,
-    content: SlotContent<'_>,
+    content: &SlotContent<'_>,
     giving_way: &[&str],
 ) -> Result<String, ScheduleError> {
-    if let SlotContent::Page(page) = content {
+    for (page, _) in content.pages() {
         saved_page(db, &screen.workspace, page)?;
     }
     for id in giving_way {
         let (old, page) = slot_named(db, screen, id)?;
         db.execute("DELETE FROM schedule_slots WHERE id = ?", [id])?;
         for part in old.beside(slot) {
-            insert_slot(db, screen, &part, page.content())?;
+            insert_slot(db, screen, &part, &page.content())?;
         }
     }
     for (other, page) in slots(db, screen)? {
@@ -1086,7 +1143,7 @@ fn show_usual_page(db: &Connection, screen: &Screen, hidden: &Slot) -> Result<()
         db,
         screen,
         hidden,
-        SlotContent::Usual,
+        &SlotContent::Usual,
         &planned,
     )?)
 }
@@ -1096,7 +1153,7 @@ fn insert_apart(
     db: &Connection,
     screen: &Screen,
     slot: &Slot,
-    content: SlotContent<'_>,
+    content: &SlotContent<'_>,
     others: &[(Slot, SlotPage)],
 ) -> rusqlite::Result<()> {
     for part in slot.apart(others.iter().map(|(other, _)| other)) {
@@ -1121,7 +1178,7 @@ fn insert_slot(
     db: &Connection,
     screen: &Screen,
     slot: &Slot,
-    content: SlotContent<'_>,
+    content: &SlotContent<'_>,
 ) -> rusqlite::Result<String> {
     let id = Uuid::new_v4().to_string();
     let (weekdays, first, last) = day_columns(&slot.days);
@@ -1140,15 +1197,17 @@ fn insert_slot(
             minute(slot.end),
             match content {
                 SlotContent::Page(_) => "page",
+                SlotContent::Rotation(_) => "rotation",
                 SlotContent::Usual => "usual",
                 SlotContent::Off => "off",
             },
         ],
     )?;
-    if let SlotContent::Page(page) = content {
+    for (position, (page, seconds)) in (0_i64..).zip(content.pages()) {
         db.execute(
-            "INSERT INTO schedule_slot_pages (slot_id, position, page_id) VALUES (?, 0, ?)",
-            [id.as_str(), page],
+            "INSERT INTO schedule_slot_pages (slot_id, position, page_id, seconds)
+             VALUES (?, ?, ?, ?)",
+            params![id, position, page, seconds],
         )?;
     }
     Ok(id)
@@ -1275,13 +1334,13 @@ fn refreshes(db: &Connection, screen: &Screen) -> rusqlite::Result<Vec<Refresh>>
 
 fn slots(db: &Connection, screen: &Screen) -> rusqlite::Result<Vec<(Slot, SlotPage)>> {
     let mut query = db.prepare(
-        "SELECT s.weekdays, s.first_day, s.last_day, s.start_minute, s.end_minute, s.id, p.id, p.url,
-            s.action
-         FROM schedule_slots s
-         LEFT JOIN schedule_slot_pages c ON c.slot_id = s.id AND c.position = 0
-         LEFT JOIN saved_pages p ON p.id = c.page_id
-         WHERE s.workspace_id = ? AND s.display_id = ? AND s.action IN ('page', 'usual', 'off')
-         ORDER BY s.first_day, s.start_minute",
+        "SELECT weekdays, first_day, last_day, start_minute, end_minute, id, action
+         FROM schedule_slots WHERE workspace_id = ? AND display_id = ?
+         ORDER BY first_day, start_minute",
+    )?;
+    let mut pages = db.prepare(
+        "SELECT p.id, p.url, c.seconds FROM schedule_slot_pages c
+         JOIN saved_pages p ON p.id = c.page_id WHERE c.slot_id = ? ORDER BY c.position",
     )?;
     let rows = query.query_map([&screen.workspace, &screen.id], |row| {
         let slot = Slot {
@@ -1290,9 +1349,22 @@ fn slots(db: &Connection, screen: &Screen) -> rusqlite::Result<Vec<(Slot, SlotPa
             start: clock(row, 3)?,
             end: clock(row, 4)?,
         };
-        let page = match (row.get(6)?, row.get(7)?) {
-            (Some(id), Some(url)) => SlotPage::Saved { id, url },
-            _ if row.get_ref(8)?.as_str()? == "off" => SlotPage::Off,
+        let page = match row.get_ref(6)?.as_str()? {
+            "page" => pages.query_row([&slot.id], |page| {
+                let (id, url) = (page.get(0)?, page.get(1)?);
+                Ok(SlotPage::Saved { id, url })
+            })?,
+            "rotation" => {
+                let turns = pages.query_map([&slot.id], |page| {
+                    Ok(Turn {
+                        page_id: page.get(0)?,
+                        url: page.get(1)?,
+                        seconds: page.get(2)?,
+                    })
+                })?;
+                SlotPage::Rotation(turns.collect::<rusqlite::Result<_>>()?)
+            }
+            "off" => SlotPage::Off,
             _ => SlotPage::Usual,
         };
         Ok((slot, page))
@@ -2259,6 +2331,79 @@ mod tests {
         // The first display keeps its own schedule.
         assert_eq!(fixture.page_at("2027-01-11T12:00"), LUNCH);
         assert_eq!(lunch.url, LUNCH);
+    }
+
+    #[test]
+    fn several_pages_take_turns_from_the_start_of_their_slot() {
+        let fixture = Fixture::new();
+        let lunch = fixture.page("Lunch");
+        let brunch = fixture.store.add_page("here", "Brunch", EVENING).unwrap();
+        let turns = vec![(lunch.id.as_str(), 30), (brunch.id.as_str(), 15)];
+        let noon = slot(weekly(&EVERY_DAY), "11:30", "14:30");
+        let now = local("2027-01-04T08:00");
+        let content = SlotContent::Rotation(turns);
+        fixture
+            .store
+            .add_slot(&hall(), &noon, content, &[], now)
+            .unwrap();
+        let program = fixture.store.program(&hall()).unwrap().unwrap();
+        for (at, page, next) in [
+            ("08:00", "", "11:30:00"),
+            ("11:30:00", LUNCH, "11:30:30"),
+            ("11:30:29", LUNCH, "11:30:30"),
+            ("11:30:30", EVENING, "11:30:45"),
+            ("11:30:45", LUNCH, "11:31:15"),
+            ("13:00:31", EVENING, "13:00:45"),
+            // The slot ends in the middle of a turn.
+            ("14:29:50", EVENING, "14:30:00"),
+            ("14:30:00", "", "11:30:00"),
+        ] {
+            let at = local(&format!("2027-01-06T{at}"));
+            assert_eq!(program.page_at(at), page, "{at}");
+            let next = next.parse::<Time>().unwrap();
+            let time_zone = &program.schedule.time_zone;
+            let change = program.next_change(at).unwrap();
+            assert_eq!(time_zone.to_datetime(change).time(), next, "{at}");
+        }
+    }
+
+    #[test]
+    fn a_rotation_keeps_its_pages_wherever_it_goes() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let lunch = fixture.page("Lunch");
+        let brunch = store.add_page("here", "Brunch", EVENING).unwrap();
+        let now = local("2027-01-04T08:00");
+        let noon = slot(weekly(&EVERY_DAY), "11:30", "14:30");
+        let turns = |other| SlotContent::Rotation(vec![(lunch.id.as_str(), 30), (other, 15)]);
+        let unknown = store.add_slot(&hall(), &noon, turns("unknown"), &[], now);
+        assert_eq!(unknown, Err(ScheduleError::UnknownPage));
+        let old = store
+            .add_slot(&hall(), &noon, turns(&brunch.id), &[], now)
+            .unwrap();
+        // Both pages are used, and stay known by the parts of a slot and its copies.
+        for page in [&lunch, &brunch] {
+            let deleted = store.delete_page("here", &page.id);
+            assert!(matches!(deleted, Err(ScheduleError::PageInUse(_))));
+        }
+        let snack = slot(weekly(&[Weekday::Wednesday]), "12:00", "13:00");
+        store
+            .add_slot(&hall(), &snack, SlotContent::Usual, &[&old], now)
+            .unwrap();
+        let monday = Date::constant(2027, 1, 4);
+        store
+            .copy_program(&hall(), &[(bar(), true)], monday, &[], now)
+            .unwrap();
+        for screen in [hall(), bar()] {
+            for (at, page) in [
+                ("2027-01-06T11:30:35", EVENING),
+                ("2027-01-06T12:30:35", ""),
+                ("2027-01-06T13:00:35", EVENING),
+                ("2027-01-07T13:00:05", LUNCH),
+            ] {
+                assert_eq!(page_on(&fixture, &screen, at), page, "{screen:?} {at}");
+            }
+        }
     }
 
     #[test]

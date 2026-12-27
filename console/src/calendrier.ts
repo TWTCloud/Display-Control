@@ -22,6 +22,8 @@ export interface PageVue {
   url: string;
   /** L’écran est éteint : il ne montre aucune page. */
   off?: boolean;
+  /** Combien de pages alternent. Celle du moment change trop vite pour être nommée. */
+  turns?: number;
 }
 
 export const ETEINT: PageVue = { id: null, url: "", off: true };
@@ -33,10 +35,18 @@ export interface Jours {
   last: string | null;
 }
 
+/** Le tour d’une page, quand plusieurs alternent. */
+export interface Tour {
+  page: string;
+  seconds: number;
+}
+
 export interface Creneau extends Jours {
   id: string;
   /** `null` pour la page habituelle. */
   page: string | null;
+  /** Celles qui alternent, dans l’ordre. Vide pour une seule page. */
+  pages: Tour[];
   /** L’écran s’éteint, puis se rallume à la fin. */
   off: boolean;
   start: string;
@@ -235,22 +245,31 @@ export const plageDe = ({ debut, fin }: Pick<Morceau, "debut" | "fin">): string 
 /* --------------------------------------------------------------------------- Pages */
 
 /** La page d’un créneau, habituelle ou enregistrée. */
-export function adresseDePage(creneau: Pick<Creneau, "page" | "off">, programme: Programme, pages: readonly PageEnregistree[]): PageVue {
+export function adresseDePage(creneau: Pick<Creneau, "page" | "pages" | "off">, programme: Programme, pages: readonly PageEnregistree[]): PageVue {
   if (creneau.off) return ETEINT;
+  if (creneau.pages.length > 0) return enAlternance(creneau.pages);
   if (creneau.page === null) return programme.usual;
   return { id: creneau.page, url: pages.find((page) => page.id === creneau.page)?.url ?? "" };
 }
 
 export const pageDe = (vue: PageVue, pages: readonly PageEnregistree[]): PageEnregistree | undefined => pages.find((page) => page.id === vue.id);
 
-const ecranEteint = () => t("Écran éteint", "Display off");
+export const enAlternance = (tours: readonly Tour[]): PageVue => ({ id: null, url: "", turns: tours.length });
 
-export const nomDePageVue = (vue: PageVue, pages: readonly PageEnregistree[]): string =>
-  vue.off ? ecranEteint() : (pageDe(vue, pages)?.name ?? (adresseCourte(vue.url) || t("Aucune page choisie", "No page chosen")));
+export function nomDePageVue(vue: PageVue, pages: readonly PageEnregistree[]): string {
+  if (vue.off) return t("Écran éteint", "Display off");
+  if (vue.turns) return t(`${vue.turns} pages en alternance`, `${vue.turns} pages taking turns`);
+  return pageDe(vue, pages)?.name ?? (adresseCourte(vue.url) || t("Aucune page choisie", "No page chosen"));
+}
 
 /** Le nom d’un créneau, quel que soit l’écran : la page habituelle n’y est pas la même. */
-export const nomDuCreneau = (creneau: Pick<Creneau, "page" | "off">, pages: readonly PageEnregistree[]): string =>
-  creneau.off ? ecranEteint() : (pages.find((page) => page.id === creneau.page)?.name ?? t("Page habituelle", "Usual page"));
+export function nomDuCreneau(creneau: Pick<Creneau, "page" | "pages" | "off">, pages: readonly PageEnregistree[]): string {
+  if (creneau.off) return nomDePageVue(ETEINT, pages);
+  if (creneau.pages.length > 0) return nomDePageVue(enAlternance(creneau.pages), pages);
+  return pages.find((page) => page.id === creneau.page)?.name ?? t("Page habituelle", "Usual page");
+}
+
+export const montre = (creneau: Pick<Creneau, "page" | "pages">, id: string): boolean => creneau.page === id || creneau.pages.some((tour) => tour.page === id);
 
 /** Ce que quelqu’un a changé à la main. `null` quand l’écran suit son programme. */
 export function aLaMain({ now, slots }: Pick<Programme, "now" | "slots">): "page" | "eteint" | "rallume" | null {
@@ -267,8 +286,8 @@ export const pageA = (url: string, pages: readonly PageEnregistree[]): PageEnreg
 export function ouSAffiche(id: string, programmes: readonly Programme[], noms: Record<string, string>): string {
   const nommer = (liste: readonly Programme[]) => enumerer(liste.map((p) => noms[p.id] ?? ""));
   const habituelles = programmes.filter((p) => p.usual.id === id);
-  const prevues = programmes.filter((p) => p.slots.some((c) => c.page === id));
-  const jours = new Set(prevues.flatMap((p) => p.slots.filter((c) => c.page === id).map(enMots)));
+  const prevues = programmes.filter((p) => p.slots.some((c) => montre(c, id)));
+  const jours = new Set(prevues.flatMap((p) => p.slots.filter((c) => montre(c, id)).map(enMots)));
   const [unique] = jours;
   const parties = [
     ...(habituelles.length > 0 ? [t(`Page habituelle de ${nommer(habituelles)}`, `Usual page of ${nommer(habituelles)}`)] : []),
@@ -376,6 +395,21 @@ const quandEnMots = (horaires: Horaires): string => {
 
 export const resumer = (page: string, ecran: string, horaires: Horaires, aujourdhui: string): string =>
   t(`« ${page} » s’affichera sur « ${ecran} » ${quandEnMots(horaires)}.`, `“${page}” will be shown on “${ecran}” ${quandEnMots(horaires)}.`) + periode(horaires, aujourdhui);
+
+/** « 1 minute 30 secondes ». */
+export const dureeEnMots = (secondes: number): string =>
+  ([[Math.floor(secondes / 3600), "hour"], [Math.floor(secondes / 60) % 60, "minute"], [secondes % 60, "second"]] as const)
+    .filter(([nombre]) => nombre > 0)
+    .map(([nombre, unit]) => new Intl.NumberFormat(t("fr-FR", "en-GB"), { style: "unit", unit, unitDisplay: "long" }).format(nombre))
+    .join(" ");
+
+export function resumerAlternance(tours: readonly Tour[], ecran: string, horaires: Horaires, aujourdhui: string): string {
+  const tour = dureeEnMots(tours.reduce((somme, { seconds }) => somme + seconds, 0));
+  return (
+    t(`${tours.length} pages alterneront sur « ${ecran} » ${quandEnMots(horaires)}. Le tour complet dure ${tour}.`, `${tours.length} pages will take turns on “${ecran}” ${quandEnMots(horaires)}. A full round lasts ${tour}.`) +
+    periode(horaires, aujourdhui)
+  );
+}
 
 export const resumerExtinction = (ecran: string, horaires: Horaires, aujourdhui: string): string =>
   t(`« ${ecran} » s’éteindra ${quandEnMots(horaires)}, puis se rallumera.`, `“${ecran}” will turn off ${quandEnMots(horaires)}, then back on.`) + periode(horaires, aujourdhui);

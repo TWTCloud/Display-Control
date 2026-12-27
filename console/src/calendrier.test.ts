@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
 import {
-  ETEINT, aLaMain, adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerExtinction, resumerRafraichissement, suite,
+  ETEINT, aLaMain, adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerAlternance, resumerExtinction, resumerRafraichissement, suite,
   type Conflit, type Creneau, type Passage, type Programme,
 } from "./calendrier.ts";
 
 const LUNDI = "2027-01-11";
 
-const creneau = (champs: Partial<Creneau> = {}): Creneau => ({ id: "midi", page: "p1", off: false, weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30", ...champs });
+const creneau = (champs: Partial<Creneau> = {}): Creneau => ({ id: "midi", page: "p1", pages: [], off: false, weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30", ...champs });
 const programme = (champs: Partial<Programme> = {}): Programme => ({
   id: "salle",
   switches_off: true,
@@ -94,8 +94,8 @@ test("une page se nomme, sinon son adresse la désigne", () => {
   expect(nomDePageVue({ id: "p1", url: "https://resto.example.org/midi" }, pages)).toBe("Menu du midi");
   expect(nomDePageVue({ id: null, url: "https://resto.example.org/" }, pages)).toBe("resto.example.org");
   expect(nomDePageVue({ id: null, url: "" }, pages)).toBe("Aucune page choisie");
-  expect(adresseDePage({ page: null, off: false }, programme(), pages)).toEqual({ id: null, url: "https://resto.example.org/accueil" });
-  expect(adresseDePage({ page: "p1", off: false }, programme(), pages)).toEqual({ id: "p1", url: "https://resto.example.org/midi" });
+  expect(adresseDePage(creneau({ page: null }), programme(), pages)).toEqual({ id: null, url: "https://resto.example.org/accueil" });
+  expect(adresseDePage(creneau(), programme(), pages)).toEqual({ id: "p1", url: "https://resto.example.org/midi" });
 });
 
 test("un écran éteint se nomme comme une page", () => {
@@ -105,6 +105,19 @@ test("un écran éteint se nomme comme une page", () => {
   expect(lignesDe({ slots: [nuit], refreshes: [] }, [])).toEqual([{ id: "nuit", titre: "Écran éteint", texte: "Tous les jours, de 23:00 à 7:00" }]);
   const horaires = { weekdays: nuit.weekdays, first: nuit.first, last: "", start: nuit.start, end: nuit.end };
   expect(resumerExtinction("Salle", horaires, "2027-01-13")).toBe("«\u00a0Salle\u00a0» s’éteindra tous les jours, de 23:00 à 7:00 le lendemain, puis se rallumera.");
+});
+
+test("des pages en alternance se nomment par leur nombre", () => {
+  const soir = creneau({ id: "soir", page: null, pages: [{ page: "p1", seconds: 30 }, { page: "p2", seconds: 15 }, { page: "p3", seconds: 15 }], weekdays: [2, 3, 4, 5, 6], start: "17:30", end: "23:00" });
+  const vue = adresseDePage(soir, programme(), []);
+  expect(vue).toEqual({ id: null, url: "", turns: 3 });
+  expect(nomDePageVue(vue, [])).toBe("3 pages en alternance");
+  expect(lignesDe({ slots: [soir], refreshes: [] }, [])).toEqual([{ id: "soir", titre: "3 pages en alternance", texte: "Du mardi au samedi, de 17:30 à 23:00" }]);
+  expect(ouSAffiche("p2", [programme({ slots: [creneau(), soir] })], { salle: "Salle" })).toBe("Salle, du mardi au samedi");
+  const horaires = { weekdays: soir.weekdays, first: soir.first, last: "", start: soir.start, end: soir.end };
+  expect(resumerAlternance(soir.pages, "Salle", horaires, "2027-01-13").replaceAll("\u00a0", " ")).toBe("3 pages alterneront sur « Salle » du mardi au samedi, de 17:30 à 23:00. Le tour complet dure 1 minute.");
+  const [premiere] = soir.pages;
+  expect(resumerAlternance([premiere!, { page: "p2", seconds: 60 }], "Salle", horaires, "2027-01-13").replaceAll("\u00a0", " ")).toContain("Le tour complet dure 1 minute 30 secondes.");
 });
 
 test("un changement à la main dit ce qui a changé", () => {

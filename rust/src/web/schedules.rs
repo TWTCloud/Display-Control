@@ -2,6 +2,7 @@
 
 //! What each display follows, for the console: the week to draw, and its changes.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use axum::extract::{Form, Path, Query, State, rejection::FormRejection};
@@ -18,7 +19,7 @@ use crate::schedule::{Days, Refresh, Slot};
 use crate::storage::displays::Display;
 use crate::storage::schedules::{
     Conflict, Excerpt, Program, Reach, SavedPage, ScheduleError, Screen, SlotContent, SlotPage,
-    UsualPage,
+    Turn, UsualPage,
 };
 
 use super::access::{View, blocking, form_or_default};
@@ -113,6 +114,10 @@ async fn read(
     view.json(&app, StatusCode::OK, body)
 }
 
+/// A display loads each page again when its turn comes.
+const SECONDS_OF_A_TURN: RangeInclusive<u32> = 10..=3600;
+const PAGES_OF_A_ROTATION: RangeInclusive<usize> = 2..=20;
+
 struct Week {
     now: Timestamp,
     days: Vec<Date>,
@@ -133,9 +138,16 @@ impl Week {
             let saved = self.pages.iter().find(|page| page.url == url);
             json!({ "id": saved.map(|page| &page.id), "url": present(url) })
         };
-        let slot = |slot: &Slot| {
-            let page = program.slot_pages.get(&slot.id);
-            describe_slot(slot, page.unwrap_or(&SlotPage::Usual))
+        let content = |slot: &Slot| program.slot_pages.get(&slot.id).unwrap_or(&SlotPage::Usual);
+        let slot = |slot: &Slot| describe_slot(slot, content(slot));
+        let scheduled = |instant| match schedule.slot_at(instant).map(content) {
+            Some(SlotPage::Off) => json!({ "id": null, "url": "", "off": true }),
+            // The page of the moment would be over before the console reads it again.
+            Some(SlotPage::Rotation(turns)) => {
+                json!({ "id": null, "url": "", "turns": turns.len() })
+            }
+            Some(SlotPage::Saved { url, .. }) => page(url),
+            Some(SlotPage::Usual) | None => page(&program.usual_url),
         };
         let midnight = |day: Date| {
             let midnight = day.to_datetime(Time::midnight());
@@ -147,6 +159,7 @@ impl Week {
         let to = to.map_or(from, midnight);
 
         let manual = program.manual_at(self.now);
+        let chosen = manual.is_some_and(|manual| manual.url.is_some());
         let current = schedule.slot_at(self.now);
         let power = program.power_at(self.now);
         // Someone switched it off, and no slot will switch it on again.
@@ -161,7 +174,10 @@ impl Week {
             "switches_off": display.switches_off(),
             "usual": page(&program.usual_url),
             "now": {
-                "page": page(program.page_at(self.now)),
+                "page": match current.map(content) {
+                    Some(SlotPage::Rotation(_)) if !chosen => scheduled(self.now),
+                    _ => page(program.page_at(self.now)),
+                },
                 "off": left_off || power == Some("off"),
                 "source": match (manual, current) {
                     _ if left_off => "manual",
@@ -171,10 +187,7 @@ impl Week {
                 },
                 "slot": current.map(|slot| &slot.id),
                 "until": until.map(clock),
-                "then": until.map(|instant| match program.scheduled_page_at(instant) {
-                    Some(url) => page(url),
-                    None => json!({ "id": null, "url": "", "off": true }),
-                }),
+                "then": until.map(scheduled),
             },
             "slots": schedule.slots.iter().map(slot).collect::<Vec<_>>(),
             "runs": schedule
@@ -216,6 +229,14 @@ fn describe_slot(slot: &Slot, page: &SlotPage) -> Value {
     body["id"] = json!(slot.id);
     body["page"] = json!(page.id());
     body["off"] = json!(*page == SlotPage::Off);
+    let turns: &[Turn] = match page {
+        SlotPage::Rotation(turns) => turns,
+        _ => &[],
+    };
+    body["pages"] = turns
+        .iter()
+        .map(|turn| json!({ "page": turn.page_id, "seconds": turn.seconds }))
+        .collect();
     body["start"] = json!(hour(slot.start));
     body["end"] = json!(hour(slot.end));
     body
@@ -251,8 +272,11 @@ fn minutes(time: DateTime) -> String {
 #[serde(default)]
 struct ScheduleForm {
     csrf: String,
-    /// `off` to switch the display off. Empty to show `page`.
+    /// `off` to switch the display off, `rotation` to show `pages` one after
+    /// the other. Empty to show `page`.
     action: String,
+    /// `id:30,id:15` for pages that stay 30 then 15 seconds.
+    pages: String,
     /// A saved page. Empty for the usual page.
     page: String,
     url: String,
@@ -342,9 +366,20 @@ impl ScheduleForm {
         match (self.action.as_str(), self.page()) {
             ("off", _) if display.switches_off() => Ok(SlotContent::Off),
             ("off", _) => Err(Refusal::Power),
+            ("rotation", _) => Ok(SlotContent::Rotation(self.turns()?)),
             (_, Some(page)) => Ok(SlotContent::Page(page)),
             (_, None) => Ok(SlotContent::Usual),
         }
+    }
+
+    fn turns(&self) -> Result<Vec<(&str, u32)>, Refusal> {
+        let turns = listed(&self.pages)
+            .into_iter()
+            .map(turn)
+            .collect::<Option<Vec<_>>>();
+        turns
+            .filter(|turns| PAGES_OF_A_ROTATION.contains(&turns.len()))
+            .ok_or(Refusal::Rotation)
     }
 
     fn page(&self) -> Option<&str> {
@@ -357,6 +392,15 @@ fn date(value: &str) -> Result<Date, Refusal> {
         Ok(day) if day > LAST_DAY => Err(Refusal::TooFar),
         day => day.map_err(|_| Refusal::Days),
     }
+}
+
+/// Reads `id:30`.
+fn turn(value: &str) -> Option<(&str, u32)> {
+    let (page, seconds) = value.split_once(':')?;
+    let seconds = seconds.parse().ok()?;
+    SECONDS_OF_A_TURN
+        .contains(&seconds)
+        .then_some((page, seconds))
 }
 
 fn time(value: &str) -> Result<Time, Refusal> {
@@ -717,6 +761,9 @@ fn copy_program(app: &App, source: &Display, form: &ScheduleForm) -> Result<Mess
 fn program_showable(app: &App, display: &Display, program: &Excerpt) -> Result<(), Refusal> {
     program.slots.iter().try_for_each(|(_, page)| match page {
         SlotPage::Saved { url, .. } => showable(app, display, url),
+        SlotPage::Rotation(turns) => turns
+            .iter()
+            .try_for_each(|turn| showable(app, display, &turn.url)),
         SlotPage::Usual | SlotPage::Off => Ok(()),
     })
 }
@@ -738,11 +785,15 @@ fn today(app: &App, workspace: &str) -> Result<(Timestamp, Date), Refusal> {
 }
 
 fn page_showable(app: &App, display: &Display, form: &ScheduleForm) -> Result<(), Refusal> {
-    let Some(id) = form.page() else {
-        return Ok(());
+    let turns = match form.action.as_str() {
+        "rotation" => form.turns()?,
+        _ => Vec::new(),
     };
-    let page = app.schedules.page(&display.workspace_id, id)?;
-    showable(app, display, &page.url)
+    let pages = turns.into_iter().map(|(page, _)| page);
+    pages.chain(form.page()).try_for_each(|id| {
+        let page = app.schedules.page(&display.workspace_id, id)?;
+        showable(app, display, &page.url)
+    })
 }
 
 fn showable(app: &App, display: &Display, url: &str) -> Result<(), Refusal> {

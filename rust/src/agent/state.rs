@@ -469,6 +469,9 @@ impl AgentState {
         inner.displays.insert(output.to_owned(), next);
         if let Some(receipt) = receipt {
             inner.commands.insert(receipt.command_id.clone(), receipt);
+            // A screen that alternates pages gets thousands of orders a day.
+            let forgotten = inner.commands.len().saturating_sub(SAVED_RECEIPTS);
+            inner.commands.drain(..forgotten);
         }
         self.publish_update_channel(inner, channel)
     }

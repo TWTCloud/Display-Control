@@ -40,7 +40,7 @@ const programme = (champs: Partial<Programme> = {}): Programme => ({
   switches_off: true,
   usual: { id: "accueil", url: "https://resto.example.org/accueil" },
   now: { page: { id: "midi", url: "" }, off: false, source: "slot", slot: "c1", until: "2027-01-13T14:30", then: { id: "accueil", url: "" } },
-  slots: [{ id: "c1", page: "midi", off: false, weekdays: [3], first: "2027-01-04", last: null, start: "11:30", end: "14:30" }],
+  slots: [{ id: "c1", page: "midi", pages: [], off: false, weekdays: [3], first: "2027-01-04", last: null, start: "11:30", end: "14:30" }],
   runs: [{ slot: "c1", start: "2027-01-13T11:30", end: "2027-01-13T14:30" }],
   refreshes: [],
   ...champs,
@@ -66,7 +66,7 @@ test("une page changée à la main suspend le programme, jusqu’à une heure co
 });
 
 test("la fiche dit ce qui se passe après un écran éteint ou rallumé à la main", () => {
-  const nuit = { id: "nuit", page: null, off: true, weekdays: [3], first: "2027-01-04", last: null, start: "23:00", end: "07:00" };
+  const nuit = { id: "nuit", page: null, pages: [], off: true, weekdays: [3], first: "2027-01-04", last: null, start: "23:00", end: "07:00" };
   const main = (now: Partial<Programme["now"]>) =>
     renderToStaticMarkup(<ChangeeALaMain programme={programme({ slots: [...programme().slots, nuit], now: { ...programme().now, source: "manual", ...now } })} pages={pages} maintenant="2027-01-13T13:10" />);
   const eteint = main({ off: true });
@@ -75,6 +75,10 @@ test("la fiche dit ce qui se passe après un écran éteint ou rallumé à la ma
   const rallume = main({ slot: "nuit", until: "2027-01-14T07:00" });
   expect(rallume).toContain("Écran rallumé à la main");
   expect(rallume).toContain("reste affichée jusqu’à 7:00 demain");
+  const memePage = main({ slot: "nuit", until: "2027-01-14T07:00", then: { id: "midi", url: "" } });
+  expect(memePage).toContain("L’écran reste allumé jusqu’à 7:00 demain, puis suit de nouveau son programme.");
+  expect(memePage).not.toContain("prend le relais");
+  expect(main({ then: { id: null, url: "", turns: 3 } })).toContain("puis 3 pages s’affichent à tour de rôle.");
   const avantLaNuit = main({ until: "2027-01-13T23:00", then: { id: null, url: "", off: true } });
   expect(avantLaNuit).toContain("reste affichée jusqu’à 23:00, puis l’écran s’éteint.");
 });

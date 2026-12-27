@@ -183,6 +183,15 @@ impl Bench {
             .unwrap()
     }
 
+    /// `LUNCH` for 30 seconds, then `OTHER` for 15.
+    fn rotation(&self, id: &str, start: &str, end: &str) {
+        let schedules = &self.orders.schedules;
+        let lunch = schedules.add_page("here", "Lunch", LUNCH).unwrap();
+        let other = schedules.add_page("here", "Other", OTHER).unwrap();
+        let turns = vec![(lunch.id.as_str(), 30), (other.id.as_str(), 15)];
+        self.slot(id, start, end, SlotContent::Rotation(turns));
+    }
+
     fn power(&self, id: &str) -> String {
         self.db
             .query_row("SELECT power FROM displays WHERE id = ?", [id], |row| {
@@ -544,6 +553,46 @@ async fn a_screen_someone_switches_on_at_night_stays_on_until_the_next_change() 
     bench.orders.schedules.resume_program(&hall).unwrap();
     follow(&bench.orders, &hall, now).await.1.unwrap();
     assert_eq!(bench.power("hall"), "off");
+}
+
+#[tokio::test]
+async fn several_pages_take_turns_on_a_screen() {
+    let bench = Bench::new();
+    bench.rotation("hall", "11:30", "14:30");
+    let (_, before) = bench.asked("hall");
+    for (at, page, next, orders) in [
+        ("11:30:00", LUNCH, "11:30:30", 1),
+        ("11:30:12", LUNCH, "11:30:30", 1),
+        ("11:30:30", OTHER, "11:30:45", 2),
+        ("12:00:00", LUNCH, "12:00:30", 3),
+    ] {
+        let next = Some(local(&format!("2027-01-04T{next}")));
+        let followed = bench.follow(&format!("2027-01-04T{at}")).await;
+        assert_eq!(followed, (next, Ok(())), "{at}");
+        assert_eq!(bench.asked("hall"), (page.into(), before + orders), "{at}");
+    }
+}
+
+#[tokio::test]
+async fn a_page_someone_chose_stops_the_turns() {
+    let bench = Bench::new();
+    let now = Timestamp::now();
+    bench.rotation("hall", &clock(now, -5), &clock(now, 30));
+    bench.order("url", USUAL).await;
+    let (_, before) = bench.asked("hall");
+    let (next, sent) = follow(&bench.orders, &screen("hall"), now).await;
+    assert_eq!(sent, Ok(()));
+    assert_eq!(bench.asked("hall"), (USUAL.into(), before));
+    assert!(next.unwrap() > now + jiff::SignedDuration::from_mins(20));
+}
+
+#[tokio::test]
+async fn a_screen_that_does_not_answer_is_not_tried_at_each_turn() {
+    let bench = Bench::new();
+    bench.rotation("bar", "11:30", "14:30");
+    let (next, sent) = bench.follow_on("bar", "2027-01-04T12:00").await;
+    assert!(sent.is_err());
+    assert_eq!(next, Some(local("2027-01-04T14:30")));
 }
 
 #[tokio::test]

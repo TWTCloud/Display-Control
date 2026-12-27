@@ -132,11 +132,12 @@ async fn a_week_is_filled_from_the_console() {
         json!([
             {
                 "id": null, "page": lunch, "weekdays": [1, 3], "first": MONDAY, "last": null,
-                "start": "11:30", "end": "14:30", "off": false,
+                "start": "11:30", "end": "14:30", "off": false, "pages": [],
             },
             {
                 "id": null, "page": null, "weekdays": [], "first": "2045-01-04",
                 "last": "2045-01-04", "start": "12:00", "end": "13:00", "off": false,
+                "pages": [],
             },
         ])
     );
@@ -460,6 +461,92 @@ async fn a_week_is_copied_after_showing_what_it_replaces() {
     assert_eq!(read().await["next_week"]["slots"], json!([]));
     let hall = restaurant.hall("from=2045-01-13").await;
     assert_eq!(hall["runs"][0]["start"], "2045-01-13T18:00");
+}
+
+#[tokio::test]
+async fn several_pages_take_turns_in_a_slot() {
+    let restaurant = Restaurant::new().await;
+    let workspace = restaurant.bench.app.accounts.origin_workspace().unwrap();
+    let schedules = &restaurant.bench.app.schedules;
+    let evening = schedules
+        .add_page(&workspace, "Menu du soir", OTHER)
+        .unwrap();
+    let (lunch, evening) = (&restaurant.lunch, &evening.id);
+    let slots = format!("{HALL}/slots");
+    let noon = format!("action=rotation&weekdays=1&first={MONDAY}&start=11:30&end=14:30");
+    for pages in [
+        String::new(),
+        format!("{lunch}:30"),
+        format!("{lunch}:30,{evening}:9"),
+        format!("{lunch}:30,{evening}:3601"),
+        format!("{lunch}:30,{evening}"),
+        format!("{lunch}:30,{evening}:x"),
+        vec![format!("{lunch}:30"); 21].join(","),
+    ] {
+        let refused = restaurant
+            .post(&slots, &format!("{noon}&pages={pages}"))
+            .await;
+        assert_eq!(
+            (refused.status, refused.json()["error"].clone()),
+            (422, json!("rotation_invalid")),
+            "{pages}"
+        );
+    }
+    let pages = format!("{noon}&pages={lunch}:30,{evening}:15");
+    restaurant.accepted(&slots, &pages).await;
+    let slot = restaurant.hall("").await["slots"][0].take();
+    assert_eq!(slot["page"], Value::Null);
+    assert_eq!(
+        slot["pages"],
+        json!([
+            { "page": lunch, "seconds": 30 },
+            { "page": evening, "seconds": 15 },
+        ])
+    );
+
+    // A browser only shows secure pages, whatever their turn.
+    let plain = "http://menu.example.test/plain";
+    let plain = schedules.add_page(&workspace, "Menu local", plain).unwrap();
+    let pages = format!("{noon}&pages={lunch}:30,{}:15", plain.id);
+    let refused = restaurant.post(&format!("{WINDOW}/slots"), &pages).await;
+    assert_eq!(refused.status, 422);
+    restaurant
+        .accepted(
+            &slots.replace("hall", "window"),
+            &format!("{noon}&pages={lunch}:30,{evening}:15"),
+        )
+        .await;
+}
+
+/// The page of the moment would be over before the console reads it again.
+#[tokio::test]
+async fn a_display_says_that_its_pages_take_turns() {
+    let restaurant = Restaurant::new().await;
+    let lunch = &restaurant.lunch;
+    // Every day from now on: they take turns as this test runs.
+    let always = format!(
+        "action=rotation&pages={lunch}:30,{lunch}:15&weekdays=1,2,3,4,5,6,7&first=2020-01-01&start=00:00&end=00:00"
+    );
+    restaurant.accepted(&format!("{HALL}/slots"), &always).await;
+    let turns = json!({ "id": null, "url": "", "turns": 2 });
+    let now = restaurant.hall("").await["now"].take();
+    assert_eq!((&now["page"], &now["then"]), (&turns, &turns));
+
+    let sql = format!("UPDATE displays SET url = '{OTHER}' WHERE id = 'hall'");
+    restaurant.bench.database().execute(&sql, []).unwrap();
+    let workspace = restaurant.bench.app.accounts.origin_workspace().unwrap();
+    let hall = Screen {
+        workspace,
+        id: "hall".into(),
+    };
+    let schedules = &restaurant.bench.app.schedules;
+    schedules
+        .page_chosen(&hall, jiff::Timestamp::now())
+        .unwrap();
+    let now = restaurant.hall("").await["now"].take();
+    assert_eq!(now["source"], "manual");
+    assert_eq!(now["page"], json!({ "id": null, "url": OTHER }));
+    assert_eq!(now["then"], turns);
 }
 
 #[tokio::test]
