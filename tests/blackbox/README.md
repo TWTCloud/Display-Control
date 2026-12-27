@@ -6,6 +6,11 @@ Il vérifie HTTP, les commandes, les sessions, l'appairage, WebSocket v1 et v2,
 le relais, MQTT, l'e-mail et la livraison de la console web. Les trames du lecteur s'appuient sur les fixtures du
 [contrat lecteur v2](../../contracts/reader-v2-tables.md).
 
+`console-browser.test.mjs` ouvre la console dans le Chromium de l'image, avec
+Playwright : QR codes, lecteur web, page affichée et remise à zéro, ressources, jetons
+d'API, sessions et chevauchement au format téléphone. Chaque appareil a son contexte, sans
+session partagée. Les scénarios des anciennes pages utilisent `TWT_CAST_CONSOLE_APP=0`.
+
 La commande de démarrage et celle de la CLI sont choisies par
 `TWT_CAST_COMMAND`. Ce réglage de test contient les arguments au format
 JSON et prend par défaut la valeur `["twt-cast"]`, le binaire livré

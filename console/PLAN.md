@@ -4,8 +4,9 @@ Interface de la maquette (branche `design/maquette-display-control`) portée dan
 
 ## Principes
 
-- La console est servie sous `/app/`, **seulement si** `TWT_CAST_CONSOLE_APP=1`. Sans la variable, `/` et toutes
-  les pages actuelles gardent leur fonctionnement. Leur apparence change dans les deux cas : c’est le lot 5.
+- La console est servie sous `/app/`, **par défaut depuis le 27 décembre 2026**. `/`, `/account` et les liens des QR codes
+  y mènent. Avec `TWT_CAST_CONSOLE_APP=0`, ou sans fichiers de console à la compilation, les pages du serveur gardent
+  leur fonctionnement. Leur apparence change dans les deux cas : c’est le lot 5.
 - Le moteur ne change pas. La console lit un état en JSON et envoie **les mêmes formulaires** que les pages actuelles,
   avec le même cookie, le même jeton CSRF et les mêmes contrôles ; seul le format de la réponse est négocié
   (`Accept: application/json`).
@@ -25,18 +26,19 @@ Interface de la maquette (branche `design/maquette-display-control`) portée dan
 
 ## Parité
 
-« Serveur » : la page actuelle reste la seule, ou reste en place à côté de la console. « Fait » : porté et essayé ;
-en attendant, la console renvoie vers la page actuelle.
+« Serveur » : la page actuelle reste la seule. « Fait » : porté et essayé. Les lots 6 et 7 et le nom facultatif sont
+essayés dans Chromium à chaque changement (`tests/blackbox/console-browser.test.mjs`) ; le nettoyage du nom annoncé et la
+panne du contrôleur le sont par les tests Rust.
 
 | Fonction actuelle | Route | Cible | Lot | Fait |
 |---|---|---|---|---|
 | Liste des écrans, états, limite d’écrans | `/` | Console | 2 | Oui |
 | Page affichée, rafraîchir, alimentation, canal, dissocier | `/displays/{id}/{action}` | Console | 2 | Oui |
-| Écrans détectés, sous le nom qu’ils annoncent (100 caractères au plus, caractères invisibles retirés), appairage par code | `/pair/discovered` | Console | 3 | Oui ; nettoyage du nom codé, à essayer |
-| Appairage par adresse, pré-rempli par QR code (`/?pair=…`) | `/pair` | Console ; le lien du QR code ouvre `/`, qui renvoie à la console quand elle est activée | 3 | Oui |
-| Nom facultatif donné à l’ajout par adresse et code (constat C18, sauf le changement de nom ensuite) | `/pair` | Console et serveur | 3 | Codé, à essayer |
+| Écrans détectés, sous le nom qu’ils annoncent (100 caractères au plus, caractères invisibles retirés), appairage par code | `/pair/discovered` | Console | 3 | Oui |
+| Appairage par adresse, pré-rempli par QR code (`/?pair=…`) | `/pair` | Console ; le lien du QR code ouvre `/`, qui y renvoie | 3 | Oui |
+| Nom facultatif donné à l’ajout par adresse et code (constat C18, sauf le changement de nom ensuite) | `/pair` | Console et serveur | 3 | Oui |
 | Écran distant : code et confirmation, jeton | `/remote/claim`, `/remote/tokens` | Console ; `/?claim=…` suit la même règle | 3 | Oui |
-| Lecteur web : code, confirmation, remplacement | `/claim`, `/reader/claim` | Console ; `/claim` reste | 3 | Oui |
+| Lecteur web : code, confirmation, remplacement | `/claim`, `/reader/claim` | Console ; `/claim` y renvoie, sauf sans session | 3 | Oui |
 | Ressources partagées : activer, désactiver, affecter, retirer | `/relay/{resource}/{action}` | Console | 4 | Oui |
 | Mot de passe, second facteur, codes de secours, suppression | `/account/…` | Console | 4 | Oui |
 | Liaison et confirmation d’identité externe | `/account/identity/…` | Serveur (envois venus d’un autre site), ouverte depuis la console | 4 | Oui |
@@ -46,16 +48,16 @@ en attendant, la console renvoie vers la page actuelle.
 | Écran prêt, erreurs | `/pairing/success/{ticket}` | Serveur, restylée | 5 | Oui |
 | Agent : appairage, état, lien du QR code | agent | Serveur, restylée | 5 | Oui |
 | Lecteur web affiché sur l’écran | `/reader/…` | Inchangé | | |
-| Code du QR repris par la console, sans le mettre dans son adresse | `/?pair=…`, `/?claim=…` | Console | 6 | Codé, à essayer |
-| Retour à la console après une connexion demandée depuis elle | `/app/`, `/login` | Console | 6 | Codé, à essayer |
-| Alerte « Réseaux élargis » sur chaque ressource, sans ouvrir son détail | `/` | Console | 6 | Codé, à essayer |
-| Titre d’onglet propre à chaque page | toutes | Console | 6 | Codé, à essayer |
-| Adresse de page mal écrite refusée avant l’envoi, comme le champ `url` actuel | `/displays/{id}/url` | Console | 6 | Codé, à essayer |
-| Remettre à zéro la page : l’écran revient à celle affichée juste après son ajout, sans page choisie | `/displays/{id}/reset` (nouvelle) | Console, sur la fiche ; pas de bouton sur la page actuelle | 6 | Codé, à essayer |
-| Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Codé, à essayer |
-| Jetons d’API personnels : créer, lister, révoquer (nouveau, sans page serveur) | `/account/api-tokens`, `/account/api-tokens/revoke` | Console | 7 | Codé, à essayer |
-| Sessions ouvertes du compte : appareil, dernière activité, en fermer une ou toutes les autres | `/app/api/sessions…` | Console seule : la page actuelle ne les montre pas | 6 | Codé, à essayer |
-| Bouton des messages lu « Fermer » au lieu de « Close » | toutes | Console | 6 | Codé, à essayer |
+| Code du QR repris par la console, sans le mettre dans son adresse | `/?pair=…`, `/?claim=…` | Console | 6 | Oui |
+| Retour à la console après une connexion demandée depuis elle | `/app/`, `/login` | Console | 6 | Oui |
+| Alerte « Réseaux élargis » sur chaque ressource, sans ouvrir son détail | `/` | Console | 6 | Oui |
+| Titre d’onglet propre à chaque page | toutes | Console | 6 | Oui |
+| Adresse de page mal écrite refusée avant l’envoi, comme le champ `url` actuel | `/displays/{id}/url` | Console | 6 | Oui |
+| Remettre à zéro la page : l’écran revient à celle affichée juste après son ajout, sans page choisie | `/displays/{id}/reset` (nouvelle) | Console, sur la fiche ; pas de bouton sur la page actuelle | 6 | Oui |
+| Mauvaise méthode ou panne : page d’erreur avec retour, ou JSON pour la console | toutes sauf `/v1/` et `/v2/` | Console et serveur | 6 | Oui |
+| Jetons d’API personnels : créer, lister, révoquer (nouveau, sans page serveur) | `/account/api-tokens`, `/account/api-tokens/revoke` | Console | 7 | Oui |
+| Sessions ouvertes du compte : appareil, dernière activité, en fermer une ou toutes les autres | `/app/api/sessions…` | Console seule : la page actuelle ne les montre pas | 6 | Oui |
+| Bouton des messages lu « Fermer » au lieu de « Close » | toutes | Console | 6 | Oui |
 | Horloge de l’en-tête, au fuseau du contrôleur | `/` | Non portée : absente de la maquette | | Non |
 | Étiquette « BETA » de l’en-tête | toutes | Non portée : la console affiche la version en pied de page | | Non |
 
@@ -126,5 +128,4 @@ création et jamais journalisé, annulation confirmée, copie possible en HTTP s
 ## Hors périmètre
 
 Ce que la maquette liste comme absent du code (invitations, rôles, jetons d’API, noms d’écrans détectés, remise à
-zéro d’une page, sessions ouvertes) n’est développé que si une ligne des tableaux ci-dessus le dit. Faire de la
-console la page d’accueil par défaut reste une décision à prendre.
+zéro d’une page, sessions ouvertes) n’est développé que si une ligne des tableaux ci-dessus le dit.

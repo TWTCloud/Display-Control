@@ -11,6 +11,9 @@ Faites la mise à jour du contrôleur d’abord, puis celle des agents. Un agent
 utilisable avec un contrôleur TWT Cast. Avec un mot de passe partagé, vous vous reconnectez
 une fois.
 
+L’adresse du contrôleur ouvre ensuite la nouvelle console, avec les mêmes comptes. Pour
+garder les anciennes pages, ajoutez `TWT_CAST_CONSOLE_APP=0` à ses réglages.
+
 Un retour arrière rend les données telles qu’elles étaient avant la mise à jour : ce qui a
 changé depuis est perdu, y compris un mot de passe changé ou un accès retiré.
 
