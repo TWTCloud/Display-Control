@@ -503,6 +503,18 @@ fn a_screen_without_a_chosen_page_waits_for_the_controller() {
 }
 
 #[test]
+fn only_the_last_orders_are_remembered() {
+    let mut display = PairedDisplay::new();
+    for power in ["off", "on"].iter().cycle().take(102) {
+        display.command(LanAction::Power, "power", power);
+    }
+    let inner = display.state.inner().unwrap();
+    assert_eq!(inner.commands.len(), 100);
+    let last = inner.commands.values().last().unwrap();
+    assert_eq!(last.revision, 102);
+}
+
+#[test]
 fn a_screen_turned_off_stays_off_during_an_outage() {
     let mut display = PairedDisplay::new();
     display.command(LanAction::Url, "url", PAGE);
