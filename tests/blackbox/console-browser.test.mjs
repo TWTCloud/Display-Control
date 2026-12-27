@@ -237,9 +237,8 @@ test("Console dans Chromium, jetons d’API, sessions ouvertes et page d’erreu
 
   await button(page, "Révoquer Supervision").click();
   await confirmWithPassword("Révoquer");
-  // Une fenêtre ouverte masque les boutons derrière elle : attendre d’abord sa fermeture.
-  await gone(dialog);
-  await gone(button(page, "Révoquer Supervision"));
+  await visible(page.getByRole("dialog", { name: "Jeton révoqué" }));
+  await gone(page.locator('[aria-label="Révoquer Supervision"]'));
   assert.equal((await useToken()).status, 401, "Un jeton révoqué est refusé.");
 
   await page.getByRole("button", { name: /^Fermer la session : / }).click();
