@@ -161,6 +161,7 @@ impl<'a> ManageAuth<'a> {
                 return Ok(PasswordChange::IncorrectPassword);
             }
             SessionStore::end_other_sessions_in(tx, account_id, sid)?;
+            SessionStore::end_account_challenges_in(tx, account_id)?;
             Ok(PasswordChange::Changed)
         })
     }
@@ -188,6 +189,7 @@ impl<'a> ManageAuth<'a> {
                 return Ok(PasswordChange::Unavailable);
             }
             SessionStore::end_other_sessions_in(tx, account_id, sid)?;
+            SessionStore::end_account_challenges_in(tx, account_id)?;
             Ok(PasswordChange::Changed)
         })
     }
@@ -740,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn password_change_keeps_current_session_and_pending_challenge() {
+    fn password_change_keeps_only_the_current_session() {
         let fixture = Fixture::new();
         let current = fixture.session();
         let other = fixture.session();
@@ -780,7 +782,7 @@ mod tests {
         );
         assert_eq!(
             fixture.sessions.challenge_account(&challenge, NOW).unwrap(),
-            Some(account_id.clone())
+            None
         );
     }
 
