@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { enrolScreen, fixtureUrl, sendForm } from "../blackbox/legacy-screen.mjs";
-import { createClient, login, totpCode } from "../blackbox/support.mjs";
+import { consoleState, createClient, login, totpCode } from "../blackbox/support.mjs";
 import { connectWire } from "../blackbox/wire.mjs";
 
 const [phase, port, directory, product] = process.argv.slice(2);
@@ -60,9 +60,15 @@ async function verify() {
     // The code used to enable it may still be the current one, and it serves once.
     await sendForm(client, "/login/totp", "/login/totp", { code: totpCode(secret, 1) });
   }
-  const dashboard = await client.request("/");
-  assert.equal(dashboard.status, 200, "Le compte se connecte.");
-  assert.ok(dashboard.body.includes(fixtureUrl), "La page affectée est conservée.");
+  const home = await client.request("/");
+  if (product === "TWT Cast") {
+    assert.equal(home.headers.location, "/app/", "La console remplace l’ancienne page.");
+    const { displays } = await consoleState(client);
+    assert.equal(displays[0].url, fixtureUrl, "La page affectée est conservée.");
+  } else {
+    assert.equal(home.status, 200, "Le compte se connecte.");
+    assert.ok(home.body.includes(fixtureUrl), "La page affectée est conservée.");
+  }
 
   const wire = await connectWire(context, { ...app, path: "/v2/readers/ws" });
   wire.send(screen.resume);

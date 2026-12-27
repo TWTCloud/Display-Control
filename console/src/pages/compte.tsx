@@ -175,7 +175,7 @@ export function Bloc({ titre, children }: { titre: string; children: ReactNode }
   );
 }
 
-/** Ces envois mènent à un autre site, puis à la page actuelle du compte : ce sont des formulaires du navigateur. */
+/** Ces envois mènent à un autre site, qui renvoie ensuite ici : ce sont des formulaires du navigateur. */
 function Identite({ csrf, compte, identite, lier }: { csrf: string; compte: Compte; identite: NonNullable<Compte["identity"]>; lier: (service: Service) => void }) {
   const services: Service[] = [
     ...identite.providers.map(({ name, label }) => ({ chemin: `/account/identity/link/${encodeURIComponent(name)}`, label })),
@@ -229,7 +229,7 @@ export interface PropsFenetre {
   oublier: () => void;
 }
 
-/** Un champ du formulaire de la page actuelle, sous le même nom. */
+/** Un champ du formulaire attendu par le contrôleur, sous le même nom. */
 interface Champ {
   nom: "current" | "password" | "confirmation" | "code";
   libelle: string;
@@ -384,7 +384,7 @@ function Lier({ service, ...props }: PropsFenetre & { service: Service }) {
       {...props}
       chemin={service.chemin}
       titre={t(`Lier ${service.label} ?`, `Link ${service.label}?`)}
-      texte={t("Vous quittez la console. Une fois la liaison faite, la page actuelle du compte s’ouvre.", "You will leave the console. Once linked, the current account page opens.")}
+      texte={t("Vous quittez la console, puis vous y revenez une fois la liaison faite.", "You will leave the console, then come back to it once linked.")}
       action={t("Continuer", "Continue")}
       champs={preuve(props.compte)}
     />

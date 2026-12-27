@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createClient, csrfToken, login, startController } from "./support.mjs";
+import { createClient, csrfToken, formerPages, login, startController } from "./support.mjs";
 import { connectWire } from "./wire.mjs";
 
 const adminHost = "controller.example.test";
@@ -99,6 +99,7 @@ test("Relais HTTP v2, approbation, bootstrap, GET/HEAD et révocation", { timeou
   const account = { email: "relay-owner@example.test", password: "synthetic-relay-password" };
   const app = await startController(t, {
     env: {
+      ...formerPages,
       DISPLAY_PUBLIC_URL: "https://" + adminHost,
       DISPLAY_RELAY_DOMAIN: relayDomain,
       DISPLAY_ADMIN_EMAIL: account.email,

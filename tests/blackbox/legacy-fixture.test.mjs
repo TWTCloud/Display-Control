@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { enrolScreen, fixtureUrl, sendForm } from "./legacy-screen.mjs";
-import { legacyController, login, runCli, startController } from "./support.mjs";
+import { consoleState, legacyController, login, runCli, startController } from "./support.mjs";
 import { connectWire } from "./wire.mjs";
 
 const run = promisify(execFile);
@@ -174,7 +174,7 @@ test("Base et sauvegarde réelles de v0.8.3-beta1, reprise du compte et de l’�
   const untouched = await startController(t, { directory: opened });
   try {
     assert.ok(untouched.ca.equals(fixture.ca), "Le certificat du contrôleur est conservé.");
-    const response = await untouched.client().request("/", { headers: { Cookie: fixture.cookie } });
+    const response = await untouched.client().request("/app/api/state", { headers: { Cookie: fixture.cookie } });
     assert.equal(response.status, 200, "La session reste valide sur l’ouverture de la base d’origine.");
     assert.ok(response.body.includes(fixtureUrl), "La page affectée est conservée.");
   } finally {
@@ -225,9 +225,8 @@ test("Base et sauvegarde réelles de v0.8.3-beta1, reprise du compte et de l’�
     assert.equal(response.headers.location, "/login");
     const client = app.client();
     await login(client, account);
-    const dashboard = await client.request("/");
-    assert.equal(dashboard.status, 200);
-    assert.ok(dashboard.body.includes(fixtureUrl), "La restauration retrouve le compte et l’affectation.");
+    const { displays } = await consoleState(client);
+    assert.equal(displays[0].url, fixtureUrl, "La restauration retrouve le compte et l’affectation.");
 
     const wire = await connectWire(t, { port: app.port, ca: app.ca, path: "/v2/readers/ws" });
     wire.send(fixture.screen.resume);

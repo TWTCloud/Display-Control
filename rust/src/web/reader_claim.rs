@@ -11,6 +11,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::reader::claim_ui::{
     ClaimFields, ConfirmFields, Replacement, describe_request, render_reader_claim,
@@ -20,6 +21,7 @@ use crate::storage::displays::Display;
 
 use super::access::{View, blocking, form_or_default};
 use super::dashboard::redirect_with_feedback;
+use super::session::Session;
 use super::{App, WebError, epoch_seconds};
 
 pub(super) fn router() -> Router<Arc<App>> {
@@ -54,6 +56,12 @@ impl FormFields {
     }
 }
 
+/// The form filled in before signing in, for the console. Read by `console/src/api/etat.ts`.
+pub(super) fn take_pending(session: &mut Session) -> Option<Value> {
+    let form: FormFields = serde_json::from_value(session.take("web_claim")?).ok()?;
+    Some(json!({ "kind": "web", "code": form.code, "name": form.name }))
+}
+
 async fn claim_page(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -63,6 +71,14 @@ async fn claim_page(
     if app.reader.is_none() {
         return view.error(&app, StatusCode::NOT_FOUND, None);
     }
+    let workspace = view
+        .principal(&app)
+        .await?
+        .map(|principal| principal.workspace_id);
+    // The browser carries over the fragment of the player's QR code, which holds the code.
+    if app.console.is_some() && workspace.is_some() {
+        return view.redirect(&app, StatusCode::FOUND, "/app/");
+    }
     let pending = view
         .session
         .take("web_claim")
@@ -71,10 +87,6 @@ async fn claim_page(
         replace_surface_id: query.replace,
         ..FormFields::default()
     });
-    let workspace = view
-        .principal(&app)
-        .await?
-        .map(|principal| principal.workspace_id);
     render_claim(&app, view, workspace, form, StatusCode::OK, None).await
 }
 
@@ -161,8 +173,7 @@ async fn preview(
     let Some(principal) = view.principal(&app).await? else {
         // The console keeps the code to itself: it must not reach the cookie.
         if !view.wants_json() {
-            view.session
-                .insert("web_claim", serde_json::json!(form.for_login()));
+            view.session.insert("web_claim", json!(form.for_login()));
         }
         return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
     };

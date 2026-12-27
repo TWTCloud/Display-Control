@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { csrfToken, login, startController } from "./support.mjs";
+import { csrfToken, formerPages, login, startController } from "./support.mjs";
 import { connectWire } from "./wire.mjs";
 
 const adminHost = "controller.example.test";
@@ -17,6 +17,7 @@ const timeout = 40_000;
 async function localController(t) {
   const account = { email: "operator@example.test", password: "synthetic-operator-password" };
   const controller = await startController(t, { env: {
+    ...formerPages,
     DISPLAY_PUBLIC_URL: adminOrigin,
     DISPLAY_READER_URL: readerOrigin,
     DISPLAY_ADMIN_EMAIL: account.email,
