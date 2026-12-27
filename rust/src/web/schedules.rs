@@ -650,7 +650,7 @@ fn describe_excerpt(excerpt: &Excerpt) -> Value {
 
 fn copy_program(app: &App, source: &Display, form: &ScheduleForm) -> Result<Message, Refusal> {
     let (now, today) = today(app, &source.workspace_id)?;
-    let day = form.first.parse().map_err(|_| Refusal::Days)?;
+    let day = date(&form.first)?;
     let (monday, first) = week_of(day, today);
     let label = &source.label;
     let targets = listed(&form.displays);

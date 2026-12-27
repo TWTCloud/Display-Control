@@ -499,6 +499,11 @@ async fn a_copy_is_refused_where_its_pages_cannot_be_shown() {
             422,
             "invalid_days",
         ),
+        (
+            "first=9999-12-31&displays=window".to_owned(),
+            422,
+            "too_far_days",
+        ),
     ] {
         let refused = restaurant.post(&copy, &fields).await;
         assert_eq!(refused.json()["error"], error, "{fields}");
