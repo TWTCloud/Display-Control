@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
 import {
-  adresseDePage, ajouterJours, comparer, enMots, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, proposer, propositions, resumer, resumerRafraichissement, suite,
+  adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerRafraichissement, suite,
   type Conflit, type Creneau, type Passage, type Programme,
 } from "./calendrier.ts";
 
@@ -117,6 +117,30 @@ test("un ajout part de la semaine affichée : le créneau s’y voit aussitôt",
   // Un jour déjà passé garde son jour de la semaine, mais rien ne commence avant aujourd’hui.
   expect(proposer({ jour: "2027-01-11", plage: { debut: 870, fin: 1440 } }, maintenant)).toEqual({ weekdays: [1], first: "2027-01-13", jour: "2027-01-13", start: "14:30", end: "00:00" });
   expect(proposer({ jour: "2027-01-13" }, "2027-01-13T23:10")).toMatchObject({ start: "22:00", end: "00:00" });
+});
+
+test("un passage se rattache au jour où son créneau commence", () => {
+  const nuit = creneau({ start: "18:30", end: "02:00" });
+  expect(jourDuPassage({ creneau: nuit, passage: passage("2027-01-15T18:30", "2027-01-16T02:00") })).toBe("2027-01-15");
+  // Il n’en reste que la fin, après un créneau d’un seul jour.
+  expect(jourDuPassage({ creneau: nuit, passage: passage("2027-01-16T01:00", "2027-01-16T02:00") })).toBe("2027-01-15");
+  expect(jourDuPassage({ creneau: creneau(), passage: passage("2027-01-15T12:00", "2027-01-15T14:30") })).toBe("2027-01-15");
+});
+
+test("un créneau répété se modifie pour un jour, à partir d’un jour ou partout", () => {
+  const choix = (jour: string, champs: Partial<Creneau> = {}) => portees(creneau(champs), jour, "2027-01-13").map(({ portee, jour, titre }) => [portee, jour, titre]);
+  const partout = ["always", "2027-01-04", "Toutes les semaines"];
+  expect(choix("2027-01-15")).toEqual([
+    ["day", "2027-01-15", "Seulement le vendredi 15 janvier"],
+    ["following", "2027-01-15", "À partir du vendredi 15 janvier"],
+    partout,
+  ]);
+  // Le passé ne se réécrit pas.
+  expect(choix("2027-01-12")).toEqual([["following", "2027-01-13", "À partir d’aujourd’hui"], partout]);
+  // Rien n’existe avant ce jour-là : « à partir de » voudrait dire « partout ».
+  expect(choix("2027-01-15", { first: "2027-01-15" }).map(([portee]) => portee)).toEqual(["day", "always"]);
+  expect(choix("2027-01-12", { last: "2027-01-12" }).map(([portee]) => portee)).toEqual(["always"]);
+  expect(choix("2027-01-15", { weekdays: [], first: "2027-01-15" }).map(([portee]) => portee)).toEqual(["always"]);
 });
 
 test("un conflit propose de déplacer l’un ou l’autre créneau", () => {

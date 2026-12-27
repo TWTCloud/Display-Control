@@ -3,7 +3,7 @@
 import { cn } from "@cloudflare/kumo";
 import { ClockIcon } from "@phosphor-icons/react";
 import type { CSSProperties } from "react";
-import { adresseDePage, enMinutes, estUnique, jourDe, libelleFuseau, nomDePageVue, pageDe, type Libre, type Morceau, type PageEnregistree, type Programme } from "../calendrier.ts";
+import { adresseDePage, enMinutes, estUnique, jourDe, jourDuPassage, libelleFuseau, nomDePageVue, pageDe, type Libre, type Morceau, type PageEnregistree, type Programme } from "../calendrier.ts";
 import { t } from "../langue.ts";
 import type { Sujet } from "./fenetres-calendrier.tsx";
 
@@ -38,7 +38,7 @@ export function BoutonCreneau({ morceau, programme, pages, enCours, lignes, ouvr
       type="button"
       title={`${nom}, ${heures}`}
       className={cn("creneau", couleur && `page-${couleur}`, estUnique(creneau) && "unique", enCours && "actuel", lignes === 1 && "court")}
-      onClick={() => ouvrir({ nom: "creneau", programme, creneau })}
+      onClick={() => ouvrir({ nom: "creneau", programme, creneau, jour: jourDuPassage(morceau) })}
     >
       <b>{nom}</b>
       <span className={cn(lignes < 2 && "sr-only")}>{heures}</span>

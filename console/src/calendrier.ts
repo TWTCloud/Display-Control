@@ -279,6 +279,42 @@ export function proposer({ jour, plage }: { jour: string; plage?: { debut: numbe
   };
 }
 
+/** Le jour où commence un passage, même quand il n’en reste que la fin, après minuit. */
+export const jourDuPassage = ({ creneau, passage }: Pick<Morceau, "creneau" | "passage">): string => {
+  const jour = jourDe(passage.start);
+  return enMinutes(passage.start) < enMinutes(creneau.start) ? ajouterJours(jour, -1) : jour;
+};
+
+/** Les jours qu’un changement concerne, tels que le contrôleur les nomme. */
+export type Portee = "day" | "following" | "always";
+
+export interface ChoixPortee {
+  portee: Portee;
+  /** Le premier jour concerné. */
+  jour: string;
+  titre: string;
+  texte: string;
+}
+
+export function portees(creneau: Creneau, jour: string, aujourdhui: string): ChoixPortee[] {
+  const depart = jour < aujourdhui ? aujourdhui : jour;
+  const [ceJour, repete] = [libelleJour(jour, "long"), !estUnique(creneau)];
+  return [
+    ...(repete && jour === depart
+      ? [{ portee: "day" as const, jour, titre: t(`Seulement le ${ceJour}`, `Only on ${ceJour}`), texte: t("Pour un jour férié, une fermeture, un menu spécial.", "For a public holiday, a closure, a special menu.") }]
+      : []),
+    ...(repete && creneau.first < depart && (creneau.last === null || depart <= creneau.last)
+      ? [{
+          portee: "following" as const,
+          jour: depart,
+          titre: jour === depart ? t(`À partir du ${ceJour}`, `From ${ceJour} on`) : t("À partir d’aujourd’hui", "From today on"),
+          texte: t("Pour de nouveaux tarifs : les jours d’avant ne changent pas.", "For new prices: the days before do not change."),
+        }]
+      : []),
+    { portee: "always", jour: creneau.first, titre: t("Toutes les semaines", "Every week"), texte: t("Pour corriger une erreur partout.", "To fix a mistake everywhere.") },
+  ];
+}
+
 /** Ce qui borne une répétition, à la suite d’une phrase. Rien pour un seul jour. */
 export const periode = ({ weekdays, first, last }: { weekdays: number[]; first: string; last: string | null }, aujourdhui: string): string =>
   [
