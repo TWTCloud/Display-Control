@@ -11,10 +11,10 @@ use uuid::Uuid;
 
 use super::{
     account_sessions, api_tokens, backup, connect, entitlement_schema, reader_schema, relay_schema,
-    restore_schema, version,
+    restore_schema, schedules, version,
 };
 
-pub const LATEST: i64 = 12;
+pub const LATEST: i64 = 13;
 
 type Step = fn(&Connection, i64) -> rusqlite::Result<()>;
 
@@ -31,6 +31,7 @@ const STEPS: [Step; LATEST as usize] = [
     display_update_channels,
     api_tokens::migrate,
     account_sessions::migrate,
+    schedules::migrate,
 ];
 
 #[derive(Debug, Error)]
@@ -530,6 +531,87 @@ mod tests {
             )
             .is_err(),
         );
+    }
+
+    #[test]
+    fn existing_displays_keep_their_page_and_start_without_a_schedule() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("controller.sqlite3");
+        let mut db = open(&path);
+        apply_steps(&mut db, 0, &STEPS[..12], NOW).unwrap();
+        db.execute_batch(
+            "INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,state,
+                url,power,revision,workspace_id)
+             SELECT 'fixture','','','HDMI-1','Display','fixture-ticket','paired',
+                'https://menu.example.test/','off',7,id FROM workspaces WHERE lan_access=1;",
+        )
+        .unwrap();
+        drop(db);
+
+        let copy = migrate(&path, NOW).unwrap().unwrap();
+        assert_eq!(version(&open(&copy)).unwrap(), 12);
+        let db = open(&path);
+        assert_eq!(version(&db).unwrap(), LATEST);
+        assert_eq!(
+            scalar::<i64>(
+                &db,
+                "SELECT count(*) FROM displays WHERE id='fixture' AND power='off' AND revision=7
+                    AND url='https://menu.example.test/'",
+            ),
+            1
+        );
+        for table in ["saved_pages", "schedule_slots", "display_programs"] {
+            let rows: i64 = scalar(&db, &format!("SELECT count(*) FROM {table}"));
+            assert_eq!(rows, 0, "{table}");
+        }
+        assert_eq!(
+            scalar::<Option<String>>(&db, "SELECT timezone FROM workspaces"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_schedule_never_mixes_two_workspaces_and_keeps_the_pages_it_uses() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("controller.sqlite3");
+        migrate(&path, NOW).unwrap();
+        let db = open(&path);
+        db.execute_batch(
+            "INSERT INTO workspaces (id, created_at) VALUES ('here', 1), ('elsewhere', 1);
+             INSERT INTO displays (id,agent_url,agent_fingerprint,display_id,label,ticket,state,
+                workspace_id,transport)
+             VALUES ('hall','','','hall','Hall','hall','paired','here','remote'),
+                ('shop','','','shop','Shop','shop','paired','elsewhere','remote');
+             INSERT INTO saved_pages VALUES
+                ('lunch','here','Lunch','https://a.test/','sage'),
+                ('other','elsewhere','Other','https://b.test/','sage');
+             INSERT INTO schedule_slots VALUES
+                ('slot','here','hall',1,'2027-01-01',NULL,1,2,'page');
+             INSERT INTO schedule_slot_pages VALUES ('slot',0,'lunch',NULL);
+             INSERT INTO display_programs (display_id,workspace_id,usual_page_id)
+                VALUES ('hall','here','lunch');",
+        )
+        .unwrap();
+        for refused in [
+            "INSERT INTO schedule_slots VALUES ('s','here','shop',1,'2027-01-01',NULL,1,2,'page')",
+            "INSERT INTO schedule_refreshes VALUES ('r','here','shop',1,'2027-01-01',NULL,1)",
+            "INSERT INTO display_programs (display_id,workspace_id) VALUES ('shop','here')",
+            "INSERT INTO display_programs (display_id,workspace_id,usual_page_id)
+                VALUES ('shop','elsewhere','lunch')",
+            "UPDATE display_programs SET usual_page_id='other'",
+            "INSERT INTO schedule_slot_pages VALUES ('slot',1,'other',NULL)",
+            "UPDATE schedule_slot_pages SET page_id='other'",
+            "UPDATE schedule_slots SET display_id='shop'",
+            "DELETE FROM saved_pages WHERE id='lunch'",
+        ] {
+            assert!(db.execute(refused, []).is_err(), "{refused}");
+        }
+        db.execute_batch(
+            "UPDATE display_programs SET usual_page_id=NULL;
+             DELETE FROM schedule_slots;
+             DELETE FROM saved_pages WHERE id='lunch';",
+        )
+        .unwrap();
     }
 
     #[test]

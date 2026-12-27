@@ -923,7 +923,7 @@ async fn feedback_page(
     dashboard(app, view, scope, state).await
 }
 
-fn display_message(code: &str) -> (&'static str, &'static str) {
+pub(super) fn display_message(code: &str) -> (&'static str, &'static str) {
     match code {
         "invalid_enrolment_code" => (
             "Code incorrect. Ce code d’écran est incorrect ou a expiré.",

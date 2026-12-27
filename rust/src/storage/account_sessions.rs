@@ -148,7 +148,7 @@ mod tests {
         schema::migrate(&path, NOW).unwrap();
         let db = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
         db.execute_batch(
-            "INSERT INTO workspaces VALUES ('one',1,0), ('two',1,0);
+            "INSERT INTO workspaces (id,created_at,lan_access) VALUES ('one',1,0), ('two',1,0);
              INSERT INTO users (id,email,password_hash,created_at,workspace_id)
              VALUES ('owner','owner@example.invalid','synthetic',1,'one'),
                     ('other','other@example.invalid','synthetic',1,'two');",

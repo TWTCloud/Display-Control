@@ -41,6 +41,7 @@ mod relay_admin;
 mod remote_admin;
 mod remote_socket;
 mod runtime;
+mod saved_pages;
 mod session;
 mod setup;
 mod update_preference;

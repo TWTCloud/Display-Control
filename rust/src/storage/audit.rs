@@ -25,6 +25,16 @@ const RELAY_COLUMNS: &[(&str, &[&str])] = &[
         &["workspace_id", "screen_id", "resource_key"],
     ),
 ];
+const SCHEDULE_COLUMNS: &[(&str, &[&str])] = &[
+    ("saved_pages", &["id", "workspace_id"]),
+    ("schedule_slots", &["id", "workspace_id", "display_id"]),
+    ("schedule_slot_pages", &["slot_id", "page_id"]),
+    ("schedule_refreshes", &["id", "workspace_id", "display_id"]),
+    (
+        "display_programs",
+        &["display_id", "workspace_id", "usual_page_id"],
+    ),
+];
 const AUDITED_TABLES: [&str; 3] = ["displays", "enrolment_tokens", "users"];
 const RELAY_CHECKS: [&str; 2] = [
     "SELECT 1 FROM relay_resources r
@@ -39,6 +49,23 @@ const RELAY_CHECKS: [&str; 2] = [
      WHERE w.id IS NULL OR r.id IS NULL OR d.id IS NULL
        OR r.workspace_id IS NOT a.workspace_id OR d.workspace_id IS NOT a.workspace_id
        OR d.transport IS NOT 'remote' LIMIT 1",
+];
+
+const SCHEDULE_CHECKS: [&str; 4] = [
+    "SELECT 1 FROM saved_pages p
+     LEFT JOIN workspaces w ON w.id=p.workspace_id WHERE w.id IS NULL LIMIT 1",
+    "SELECT 1 FROM (SELECT workspace_id, display_id FROM schedule_slots
+        UNION ALL SELECT workspace_id, display_id FROM schedule_refreshes
+        UNION ALL SELECT workspace_id, display_id FROM display_programs) s
+     LEFT JOIN displays d ON d.id=s.display_id AND d.workspace_id=s.workspace_id
+     WHERE d.id IS NULL LIMIT 1",
+    "SELECT 1 FROM display_programs s
+     LEFT JOIN saved_pages p ON p.id=s.usual_page_id AND p.workspace_id=s.workspace_id
+     WHERE s.usual_page_id IS NOT NULL AND p.id IS NULL LIMIT 1",
+    "SELECT 1 FROM schedule_slot_pages l
+     LEFT JOIN schedule_slots s ON s.id=l.slot_id
+     LEFT JOIN saved_pages p ON p.id=l.page_id AND p.workspace_id=s.workspace_id
+     WHERE p.id IS NULL LIMIT 1",
 ];
 
 #[derive(Debug, Error)]
@@ -85,7 +112,7 @@ struct TableCounts {
     null_workspace_id: i64,
 }
 
-/// Read the workspace counts and relay relationships of a frozen SQLite copy.
+/// Read the workspace counts, relay relationships and schedules of a frozen SQLite copy.
 pub fn audit(path: &Path) -> Result<AuditReport, AuditError> {
     let path = checked_copy(path)?;
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -102,6 +129,9 @@ pub fn audit(path: &Path) -> Result<AuditReport, AuditError> {
     if version >= 8 {
         require_tables(&transaction, RELAY_COLUMNS)?;
     }
+    if version >= 13 {
+        require_tables(&transaction, SCHEDULE_COLUMNS)?;
+    }
 
     let mut tables = BTreeMap::new();
     for name in AUDITED_TABLES {
@@ -115,8 +145,9 @@ pub fn audit(path: &Path) -> Result<AuditReport, AuditError> {
         tables.insert(name, counts);
     }
 
-    let relay_anomalies = version >= 8 && has_relay_anomalies(&transaction)?;
-    let status = if relay_anomalies || tables.values().any(|counts| counts.null_workspace_id > 0) {
+    let broken_links = version >= 8 && finds_a_row(&transaction, &RELAY_CHECKS)?
+        || version >= 13 && finds_a_row(&transaction, &SCHEDULE_CHECKS)?;
+    let status = if broken_links || tables.values().any(|counts| counts.null_workspace_id > 0) {
         AuditStatus::Anomalies
     } else {
         AuditStatus::Healthy
@@ -169,8 +200,8 @@ fn require_tables(db: &Connection, required_tables: &[(&str, &[&str])]) -> Resul
     Ok(())
 }
 
-fn has_relay_anomalies(db: &Connection) -> rusqlite::Result<bool> {
-    for sql in RELAY_CHECKS {
+fn finds_a_row(db: &Connection, checks: &[&str]) -> rusqlite::Result<bool> {
+    for sql in checks {
         if db.query_row(sql, [], |_| Ok(())).optional()?.is_some() {
             return Ok(true);
         }
@@ -211,7 +242,27 @@ mod tests {
              CREATE TABLE relay_resources (id TEXT, workspace_id TEXT, owner_id TEXT);
              INSERT INTO relay_resources VALUES ('fixture-resource', 'fixture-workspace', 'fixture-screen');
              CREATE TABLE relay_assignments (workspace_id TEXT, screen_id TEXT, resource_key TEXT);
-             INSERT INTO relay_assignments VALUES ('fixture-workspace', 'fixture-consumer', 'fixture-resource');",
+             INSERT INTO relay_assignments VALUES ('fixture-workspace', 'fixture-consumer', 'fixture-resource');
+             CREATE TABLE saved_pages (id TEXT, workspace_id TEXT);
+             CREATE TABLE schedule_slots (id TEXT, workspace_id TEXT, display_id TEXT);
+             CREATE TABLE schedule_slot_pages (slot_id TEXT, page_id TEXT);
+             CREATE TABLE schedule_refreshes (id TEXT, workspace_id TEXT, display_id TEXT);
+             CREATE TABLE display_programs (display_id TEXT, workspace_id TEXT, usual_page_id TEXT);",
+        )
+        .unwrap();
+        db
+    }
+
+    fn schedule_fixture(path: &Path) -> Connection {
+        let db = relay_fixture(path, LATEST);
+        db.execute_batch(
+            "INSERT INTO displays VALUES ('fixture-hall', 'fixture-workspace', 'lan');
+             INSERT INTO saved_pages VALUES ('fixture-page', 'fixture-workspace'),
+                ('fixture-unused', 'fixture-workspace');
+             INSERT INTO schedule_slots VALUES ('fixture-slot', 'fixture-workspace', 'fixture-hall');
+             INSERT INTO schedule_slot_pages VALUES ('fixture-slot', 'fixture-page');
+             INSERT INTO schedule_refreshes VALUES ('fixture-refresh', 'fixture-workspace', 'fixture-hall');
+             INSERT INTO display_programs VALUES ('fixture-hall', 'fixture-workspace', 'fixture-page');",
         )
         .unwrap();
         db
@@ -293,6 +344,41 @@ mod tests {
                 })
             );
             assert_eq!(fs::read(path).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn checks_schedules_even_without_schema_triggers() {
+        let directory = tempdir().unwrap();
+        for (index, (mutation, exit_code)) in [
+            ("", 0),
+            ("UPDATE schedule_slots SET display_id = 'missing'", 1),
+            (
+                "UPDATE schedule_refreshes SET workspace_id = 'fixture-other'",
+                1,
+            ),
+            ("DELETE FROM displays WHERE id = 'fixture-hall'", 1),
+            ("UPDATE display_programs SET usual_page_id = 'missing'", 1),
+            ("UPDATE display_programs SET usual_page_id = NULL", 0),
+            ("UPDATE schedule_slot_pages SET page_id = 'missing'", 1),
+            ("UPDATE schedule_slot_pages SET slot_id = 'missing'", 1),
+            (
+                "UPDATE saved_pages SET workspace_id = 'fixture-other' WHERE id = 'fixture-page'",
+                1,
+            ),
+            (
+                "UPDATE saved_pages SET workspace_id = 'missing' WHERE id = 'fixture-unused'",
+                1,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = directory.path().join(format!("schedule-{index}.sqlite3"));
+            let db = schedule_fixture(&path);
+            db.execute_batch(mutation).unwrap();
+            drop(db);
+            assert_eq!(audit(&path).unwrap().exit_code(), exit_code, "{mutation}");
         }
     }
 

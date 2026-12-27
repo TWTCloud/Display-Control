@@ -15,6 +15,7 @@ use super::access::{View, blocking};
 use super::account;
 use super::account_sessions;
 use super::dashboard::{Arrival, Displays, Notice};
+use super::saved_pages;
 use super::session::secure_response;
 use super::{App, WebError};
 
@@ -48,6 +49,7 @@ pub(super) fn router(console: &'static Console) -> Router<Arc<App>> {
         )
         .route("/app/api/state", get(state))
         .merge(account_sessions::router())
+        .merge(saved_pages::router())
 }
 
 async fn page(
@@ -115,13 +117,18 @@ async fn state(
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
     let worker = Arc::clone(&app);
-    let (user, displays) = blocking(move || {
+    // The schedule stays out of reach of an API token.
+    let with_pages = view.session.api_token.is_none();
+    let (user, displays, pages) = blocking(move || {
         let user = worker
             .accounts
             .user(&principal.account)
             .map_err(WebError::internal)?;
         let displays = Displays::load(&worker, &principal.workspace_id)?;
-        Ok((user, displays))
+        let pages = with_pages
+            .then(|| saved_pages::describe(&worker, &principal.workspace_id))
+            .transpose()?;
+        Ok((user, displays, pages))
     })
     .await?;
     // An API token drives the displays, and learns nothing of the account, not even its address.
@@ -176,6 +183,7 @@ async fn state(
         "message": message,
         "scanned": scanned,
         "displays": cards,
+        "saved_pages": pages,
         "quota": quota,
         "discovered": discovered,
         "relay": displays.relay.as_ref().map(|relay| relay.describe(view.locale())),
@@ -187,6 +195,7 @@ async fn state(
 mod tests {
     mod account_sessions;
     mod api_tokens;
+    mod saved_pages;
 
     use std::net::SocketAddr;
 
@@ -700,6 +709,7 @@ mod tests {
                 "message": null,
                 "scanned": null,
                 "displays": [],
+                "saved_pages": [],
                 "quota": { "caption": null, "notices": [] },
                 "discovered": null,
                 "account": null,
