@@ -145,6 +145,7 @@ impl Bench {
                     path.clone(),
                     ORIGIN.into(),
                     "FINGERPRINT".into(),
+                    8781,
                 )),
                 remote: Arc::new(RemoteHub::new(remote, ORIGIN.into(), None)),
                 reader: None,

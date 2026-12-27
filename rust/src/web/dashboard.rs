@@ -1058,7 +1058,7 @@ mod tests {
         .unwrap();
         drop(db);
         let secrets = Secrets::load(directory.path()).unwrap();
-        let service = DisplayService::new(path, String::new(), String::new());
+        let service = DisplayService::new(path, String::new(), String::new(), 8781);
         let store = service.store();
 
         assert_eq!(

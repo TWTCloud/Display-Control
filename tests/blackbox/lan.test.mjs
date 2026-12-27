@@ -2,9 +2,12 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -15,7 +18,7 @@ const output = "VGA-1";
 const contentUrl = "https://content.example.invalid/panneau";
 const agentFixture = fileURLToPath(new URL("./fixtures/lan_agent.py", import.meta.url));
 
-async function startAgent(t, controllerOrigin) {
+async function startAgent(t, controller) {
   const directory = await mkdtemp(join(tmpdir(), "twt-cast-lan-"));
   let stop = async () => {};
   t.after(async () => {
@@ -25,7 +28,7 @@ async function startAgent(t, controllerOrigin) {
       await rm(directory, { recursive: true, force: true });
     }
   });
-  const child = spawn("python3", ["-B", agentFixture, directory, controllerOrigin], {
+  const child = spawn("python3", ["-B", agentFixture, directory, controller.origin], {
     env: {
       PATH: process.env.PATH,
       HOME: directory,
@@ -69,8 +72,14 @@ async function startAgent(t, controllerOrigin) {
   assert.ok(Number.isInteger(port) && port > 0 && port <= 65535,
     `L’agent LAN de test doit écouter (${exit ?? "délai dépassé"}).`);
   const ca = await readFile(join(directory, "agent.pem"));
+  // The fixture picks its own port: this one is the agent port given to the controller.
+  const entry = createServer((socket) => {
+    pipeline(socket, connect(port, "127.0.0.1"), socket, () => {});
+  }).listen(controller.agentPort, "127.0.0.1");
+  t.after(() => new Promise((resolve) => entry.close(resolve)));
+  await once(entry, "listening");
   return {
-    address: `127.0.0.1:${port}`,
+    address: `127.0.0.1:${controller.agentPort}`,
     client: createClient({ port, ca }),
     async events() {
       const { events } = JSON.parse(await readFile(join(directory, "events.json"), "utf8"));
@@ -109,7 +118,7 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
   await login(admin, owner);
   await login(otherWorkspace, other);
 
-  const agent = await startAgent(t, controller.origin);
+  const agent = await startAgent(t, controller);
   const preview = "/view?display=" + encodeURIComponent(output);
   const before = await agent.client.request(preview);
   assert.equal(before.status, 200, "Le code apparaît sur l’écran local.");

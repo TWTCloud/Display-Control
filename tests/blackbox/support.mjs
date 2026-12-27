@@ -133,8 +133,8 @@ export async function startController(t, { command, cwd, directory, env = {} } =
     if (ownsDirectory) await rm(directory, { recursive: true, force: true });
   });
 
-  const [port, metricsPort, relayPort] = await unusedPorts(3);
-  const fixture = { port, metricsPort, relayPort, directory };
+  const [port, metricsPort, relayPort, agentPort] = await unusedPorts(4);
+  const fixture = { port, metricsPort, relayPort, agentPort, directory };
   const extra = typeof env === "function" ? env(fixture) : env;
   const [program, ...commandArgs] = commandLine(command);
   const child = spawn(program, commandArgs, {
@@ -146,6 +146,7 @@ export async function startController(t, { command, cwd, directory, env = {} } =
       DISPLAY_SERVER_PORT: String(port),
       DISPLAY_SERVER_METRICS_PORT: String(metricsPort),
       DISPLAY_RELAY_PORT: String(relayPort),
+      DISPLAY_AGENT_PORT: String(agentPort),
     }),
     stdio: "ignore",
   });

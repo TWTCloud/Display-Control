@@ -465,6 +465,7 @@ mod tests {
             database,
             "https://controller.example.invalid".into(),
             "".into(),
+            8781,
         );
         let secrets = Secrets::load(directory.path()).unwrap();
         let db = service.store().write().unwrap();

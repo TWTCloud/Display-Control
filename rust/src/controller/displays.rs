@@ -24,6 +24,7 @@ use crate::updates::ScopedUpdatePreference;
 
 use super::agent_http::{
     AgentHttpError, fetch_fingerprint, normalize_agent_url, normalize_http_url, pinned_request,
+    request_pairing,
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -92,17 +93,20 @@ pub struct DisplayService {
     store: DisplayStore,
     local_url: String,
     fingerprint: String,
+    /// The agent of the controller's own machine, when it has one.
+    agent_port: u16,
     /// Orders to several displays run together: one that is away must not hold
     /// the others. Pairing and unpairing wait for them.
     lan_mutations: RwLock<()>,
 }
 
 impl DisplayService {
-    pub fn new(database: PathBuf, local_url: String, fingerprint: String) -> Self {
+    pub fn new(database: PathBuf, local_url: String, fingerprint: String, agent_port: u16) -> Self {
         Self {
             store: DisplayStore::new(database),
             local_url,
             fingerprint,
+            agent_port,
             lan_mutations: RwLock::new(()),
         }
     }
@@ -124,8 +128,26 @@ impl DisplayService {
         }
 
         let agent_url = normalize_agent_url(input.agent_url)?;
+        let address = agent_url.clone();
+        let result = self
+            .pair_agent(secrets, workspace_id, agent_url, input)
+            .await;
+        let outcome = result
+            .as_ref()
+            .map_or_else(|error| error.code.as_str(), |_| "paired");
+        eprintln!("auth event=display_pairing transport=lan outcome={outcome:?} agent={address:?}");
+        result
+    }
+
+    async fn pair_agent(
+        &self,
+        secrets: &Secrets,
+        workspace_id: String,
+        agent_url: String,
+        input: PairInput<'_>,
+    ) -> Result<Display, DisplayError> {
         let agent_fingerprint = if input.agent_fingerprint.trim().is_empty() {
-            fetch_fingerprint(&agent_url, REQUEST_TIMEOUT).await?
+            fetch_fingerprint(&agent_url, self.agent_port, REQUEST_TIMEOUT).await?
         } else {
             input.agent_fingerprint.trim().to_ascii_lowercase()
         };
@@ -202,12 +224,11 @@ impl DisplayService {
             "server_fingerprint": self.fingerprint,
             "success_url": success_url,
         });
-        let (status, response) = pinned_request(
-            &format!("{}/v1/pairings", pending.agent_url),
+        let (status, response) = request_pairing(
+            &pending.agent_url,
             &pending.agent_fingerprint,
-            Method::POST,
-            Some(&request),
-            None,
+            &request,
+            self.agent_port,
             REQUEST_TIMEOUT,
         )
         .await?;

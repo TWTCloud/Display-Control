@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::io;
-use std::net::Ipv6Addr;
+use std::net::{Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +17,10 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq as _;
-use tokio::{net::TcpStream, time::timeout};
+use tokio::{
+    net::{TcpStream, lookup_host},
+    time::timeout,
+};
 use tokio_rustls::{
     TlsConnector,
     client::TlsStream,
@@ -34,7 +37,9 @@ use tokio_rustls::{
     },
 };
 
-const DEFAULT_AGENT_PORT: u16 = 8781;
+use crate::relay::policy::is_display_address;
+
+pub(crate) const DEFAULT_AGENT_PORT: u16 = 8781;
 const RESPONSE_LIMIT: usize = 1024 * 1024;
 const DISPLAY_PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -354,14 +359,22 @@ fn handshake_error(error: io::Error) -> AgentHttpError {
     }
 }
 
+/// `agent_port` is given for an address that is not paired yet: it must then be a display's.
 async fn connect(
     endpoint: &AgentEndpoint<'_>,
     trust: CertificateTrust,
+    agent_port: Option<u16>,
 ) -> Result<TlsStream<TcpStream>, AgentHttpError> {
     let server_name = ServerName::try_from(endpoint.tls_host().to_owned())
         .map_err(|_| AgentHttpError::AgentUnreachable)?;
     let connector = tls_connector(trust)?;
-    let socket = TcpStream::connect((endpoint.host.as_str(), endpoint.port))
+    // The name is resolved once: the addresses checked are the ones used.
+    let addresses: Vec<SocketAddr> = lookup_host((endpoint.host.as_str(), endpoint.port))
+        .await
+        .map_err(|_| AgentHttpError::AgentUnreachable)?
+        .filter(|address| agent_port.is_none_or(|port| is_display_address(*address, port)))
+        .collect();
+    let socket = TcpStream::connect(addresses.as_slice())
         .await
         .map_err(|_| AgentHttpError::AgentUnreachable)?;
     connector
@@ -409,10 +422,12 @@ fn checked_pin(pin: &str) -> Result<CertificateTrust, AgentHttpError> {
 /// Read the certificate fingerprint from a completed TLS handshake, with no HTTP exchange.
 pub(crate) async fn fetch_fingerprint(
     url: &str,
+    agent_port: u16,
     limit: Duration,
 ) -> Result<String, AgentHttpError> {
     let endpoint = AgentEndpoint::parse(url)?;
-    let socket = timeout(limit, connect(&endpoint, CertificateTrust::Discover))
+    let connection = connect(&endpoint, CertificateTrust::Discover, Some(agent_port));
+    let socket = timeout(limit, connection)
         .await
         .map_err(|_| AgentHttpError::AgentUnreachable)??;
     socket
@@ -454,6 +469,40 @@ pub(crate) async fn pinned_request(
     token: Option<&str>,
     limit: Duration,
 ) -> Result<(u16, Value), AgentHttpError> {
+    send(url, pin, method, payload, token, None, limit).await
+}
+
+/// Ask an agent to pair one of its displays.
+pub(crate) async fn request_pairing(
+    agent_url: &str,
+    pin: &str,
+    pairing: &Value,
+    agent_port: u16,
+    limit: Duration,
+) -> Result<(u16, Value), AgentHttpError> {
+    let url = format!("{agent_url}/v1/pairings");
+    let agent_port = Some(agent_port);
+    send(
+        &url,
+        pin,
+        Method::POST,
+        Some(pairing),
+        None,
+        agent_port,
+        limit,
+    )
+    .await
+}
+
+async fn send(
+    url: &str,
+    pin: &str,
+    method: Method,
+    payload: Option<&Value>,
+    token: Option<&str>,
+    agent_port: Option<u16>,
+    limit: Duration,
+) -> Result<(u16, Value), AgentHttpError> {
     let endpoint = AgentEndpoint::parse(url)?;
     if pin.chars().count() != 64 {
         return Err(AgentHttpError::InvalidFingerprint);
@@ -489,6 +538,7 @@ pub(crate) async fn pinned_request(
         let socket = connect(
             &endpoint,
             CertificateTrust::Pinned(pin.to_ascii_lowercase()),
+            agent_port,
         )
         .await?;
         exchange(socket, request).await
@@ -649,12 +699,15 @@ mod tests {
         );
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let url = format!("https://{}/v1/health", listener.local_addr().unwrap());
+        let address = listener.local_addr().unwrap();
+        let url = format!("https://{address}/v1/health");
         let server = axum_server::from_tcp_rustls(listener, config).unwrap();
         let task = tokio::spawn(server.serve(app.into_make_service()));
 
         let limit = Duration::from_secs(5);
-        let fingerprint = fetch_fingerprint(&url, limit).await.unwrap();
+        let fingerprint = fetch_fingerprint(&url, address.port(), limit)
+            .await
+            .unwrap();
         assert_eq!(fingerprint, HEXLOWER.encode(&Sha256::digest(der.as_ref())));
         assert_eq!(requests.load(Ordering::SeqCst), 0);
 
@@ -676,6 +729,23 @@ mod tests {
             .await,
             Ok((200, json!({"ok": true})))
         );
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+
+        // The same server is not a display when the agent of this machine has another port.
+        let other_port = address.port() ^ 1;
+        for name in [address.to_string(), format!("localhost:{}", address.port())] {
+            let origin = format!("https://{name}");
+            assert_eq!(
+                fetch_fingerprint(&origin, other_port, limit).await,
+                Err(AgentHttpError::AgentUnreachable),
+                "{name}"
+            );
+            assert_eq!(
+                request_pairing(&origin, &fingerprint, &json!({}), other_port, limit).await,
+                Err(AgentHttpError::AgentUnreachable),
+                "{name}"
+            );
+        }
         assert_eq!(requests.load(Ordering::SeqCst), 1);
         task.abort();
     }
