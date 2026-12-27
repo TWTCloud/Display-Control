@@ -20,7 +20,7 @@ export function Marque() {
 export function Mention({ version }: { version: string }) {
   return (
     <span>
-      Display Control {version} · {t("Édité par", "Published by")}{" "}
+      TWT Cast {version} · {t("Édité par", "Published by")}{" "}
       <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer" className="cible inline-flex items-center text-kumo-subtle underline underline-offset-2 hover:text-kumo-default">TWT Cloud</a>
     </span>
   );

@@ -56,7 +56,7 @@ fn preference_revision<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64
     }
 }
 
-const SOURCE_REPOSITORY: &str = "https://github.com/TWTCloud/Display-Control";
+const SOURCE_REPOSITORY: &str = "https://github.com/TWTCloud/twt-cast";
 const MAX_ORDINAL: u64 = 999_999_999_999_999;
 const MAX_JSON_INTEGER: u64 = (1_u64 << 53) - 1;
 
@@ -179,9 +179,9 @@ impl DebianReceipt {
             return Err("invalid Debian build manifest digest in update receipt");
         }
         for (name, architecture) in [
-            ("display-control", "amd64"),
-            ("display-control-client", "amd64"),
-            ("display-control-server", "all"),
+            ("twt-cast", "amd64"),
+            ("twt-cast-client", "amd64"),
+            ("twt-cast-server", "all"),
         ] {
             let file = format!("{name}_{}_{architecture}.deb", self.version);
             if !self.packages.iter().any(|archive| {
@@ -318,9 +318,9 @@ mod tests {
                 "version": version,
                 "build_manifest_sha256": "b".repeat(64),
                 "packages": [
-                    archive("display-control", "amd64", "c"),
-                    archive("display-control-client", "amd64", "d"),
-                    archive("display-control-server", "all", "e"),
+                    archive("twt-cast", "amd64", "c"),
+                    archive("twt-cast-client", "amd64", "d"),
+                    archive("twt-cast-server", "all", "e"),
                 ],
             },
         })

@@ -1,6 +1,6 @@
 # Authentification par un fournisseur d’identité
 
-Display Control suit le standard `one-auth` 0.2. Les modes OIDC, proxy de confiance
+TWT Cast suit le standard `one-auth` 0.2. Les modes OIDC, proxy de confiance
 et comptes locaux peuvent coexister dans le mode comptes du contrôleur.
 `AUTH_LOCAL_ENABLED` vaut `true` par défaut. L'exploitant peut le réactiver depuis
 la configuration pour retrouver l'accès local en cas de panne du fournisseur.
@@ -17,14 +17,14 @@ Enregistrez le secret dans le fichier monté dans le contrôleur.
 DISPLAY_PUBLIC_URL=https://display.example.test
 AUTH_OIDC_PROVIDERS=keycloak
 AUTH_OIDC_KEYCLOAK_ISSUER=https://sso.example.test/realms/display
-AUTH_OIDC_KEYCLOAK_CLIENT_ID=display-control
+AUTH_OIDC_KEYCLOAK_CLIENT_ID=twt-cast
 AUTH_OIDC_KEYCLOAK_CLIENT_SECRET_FILE=/run/secrets/keycloak-client-secret
 AUTH_OIDC_KEYCLOAK_LABEL=Keycloak
 ```
 
 ## Authentik
 
-Créez un fournisseur OAuth2/OpenID pour l'application `display-control` et
+Créez un fournisseur OAuth2/OpenID pour l'application `twt-cast` et
 autorisez `https://display.example.test/login/oidc/authentik/callback`. Récupérez
 l'adresse de l'émetteur depuis la configuration du fournisseur. Avec le chemin
 d'exemple ci-dessous, le document de découverte se trouve sous l'application.
@@ -32,8 +32,8 @@ d'exemple ci-dessous, le document de découverte se trouve sous l'application.
 ```dotenv
 DISPLAY_PUBLIC_URL=https://display.example.test
 AUTH_OIDC_PROVIDERS=authentik
-AUTH_OIDC_AUTHENTIK_ISSUER=https://sso.example.test/application/o/display-control/
-AUTH_OIDC_AUTHENTIK_CLIENT_ID=display-control
+AUTH_OIDC_AUTHENTIK_ISSUER=https://sso.example.test/application/o/twt-cast/
+AUTH_OIDC_AUTHENTIK_CLIENT_ID=twt-cast
 AUTH_OIDC_AUTHENTIK_CLIENT_SECRET_FILE=/run/secrets/authentik-client-secret
 AUTH_OIDC_AUTHENTIK_LABEL=Authentik
 ```
@@ -52,7 +52,7 @@ peut lire l'adresse dans `userinfo` si le jeton d'identité n'en contient pas.
 DISPLAY_PUBLIC_URL=https://display.example.test
 AUTH_OIDC_PROVIDERS=authelia
 AUTH_OIDC_AUTHELIA_ISSUER=https://sso.example.test
-AUTH_OIDC_AUTHELIA_CLIENT_ID=display-control
+AUTH_OIDC_AUTHELIA_CLIENT_ID=twt-cast
 AUTH_OIDC_AUTHELIA_CLIENT_SECRET_FILE=/run/secrets/authelia-client-secret
 AUTH_OIDC_AUTHELIA_SCOPES=openid,email
 AUTH_OIDC_AUTHELIA_LABEL=Authelia
@@ -86,18 +86,18 @@ confirmez chez le fournisseur. La paire émetteur et sujet détermine le compte.
 Par défaut une identité inconnue est refusée. Pour autoriser la création de
 nouveaux comptes OIDC, utilisez une liste exacte de domaines par fournisseur,
 par exemple `AUTH_OIDC_KEYCLOAK_PROVISION_DOMAINS=example.test`. La création exige
-une adresse vérifiée et libre. Les espaces et droits se règlent dans Display Control.
+une adresse vérifiée et libre. Les espaces et droits se règlent dans TWT Cast.
 
 Pour un changement sensible depuis une session OIDC, choisissez **Confirmer mon
 identité** puis envoyez le formulaire après le retour. Le fournisseur reçoit
 `prompt=login` avec `max_age=60`. La preuve du même sujet est consommée avec la
 mutation. En mode proxy, une preuve locale reste disponible si elle est permise
-pour le compte. La déconnexion ferme la session Display Control.
+pour le compte. La déconnexion ferme la session TWT Cast.
 
 ## Jetons d’API personnels
 
 Un programme peut piloter vos écrans avec un jeton, créé dans **Compte et accès**
-de la console (`DISPLAY_CONTROL_CONSOLE_APP=1`) après la même preuve que les autres
+de la console (`TWT_CAST_CONSOLE_APP=1`) après la même preuve que les autres
 changements sensibles. Le jeton n’est montré qu’une fois : le contrôleur n’en garde
 que l’empreinte. Placez l’en-tête dans un fichier privé, hors de l’historique du terminal :
 

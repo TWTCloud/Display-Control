@@ -1,7 +1,7 @@
-name: display-control
+name: twt-cast
 
 services:
-  display-control:
+  twt-cast:
     image: ${DISPLAY_IMAGE:-ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917}
     user: "${DISPLAY_UID:-1000}:${DISPLAY_GID:-1000}"
     network_mode: host
@@ -10,7 +10,7 @@ services:
       DISPLAY_TIMEZONE: ${DISPLAY_TIMEZONE:-Europe/Paris}
       DISPLAY_PUBLIC_HOST: ${DISPLAY_PUBLIC_HOST:-127.0.0.1}
       DISPLAY_PUBLIC_URL: ${DISPLAY_PUBLIC_URL:-}
-      DISPLAY_CONTROL_CONSOLE_APP: ${DISPLAY_CONTROL_CONSOLE_APP:-}
+      TWT_CAST_CONSOLE_APP: ${TWT_CAST_CONSOLE_APP:-}
       DISPLAY_READER_URL: ${DISPLAY_READER_URL:-}
       DISPLAY_READER_MAX_DAYS: ${DISPLAY_READER_MAX_DAYS:-}
       # Backend HTTPS dédié, pas de DNS/TLS de bord créé ; docs/relay-operations.md.
@@ -50,6 +50,7 @@ services:
       DISPLAY_MQTT_DISCOVERY_PREFIX: ${DISPLAY_MQTT_DISCOVERY_PREFIX:-homeassistant}
       DISPLAY: ${DISPLAY:-:0}
       XAUTHORITY: /home/display/.Xauthority
+      # Chemin attendu par l’image 0.8.3 ; l’image TWT Cast l’accepte aussi.
       DISPLAY_DATA_DIR: /var/lib/display-control
     volumes:
       - ${DISPLAY_DATA_PATH:-./data}:/var/lib/display-control

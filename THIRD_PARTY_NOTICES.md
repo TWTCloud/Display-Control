@@ -1,6 +1,6 @@
-# Notices des composants tiers de Display Control
+# Notices des composants tiers de TWT Cast
 
-Display Control est sous GNU AGPLv3. Voir [LICENSE](LICENSE).
+TWT Cast est sous GNU AGPLv3. Voir [LICENSE](LICENSE).
 
 L’image Rust contient `/app/THIRD_PARTY_DEBIAN_RUNTIME.tsv` avec les versions
 binaires et sources installées. Les notices Debian sont sous `/usr/share/doc`
@@ -72,7 +72,7 @@ corrige pas les en-têtes : il est vraisemblablement resté à une mention héri
 mais cette hypothèse n'est pas démontrée. **Aucune des deux lectures ne change
 l'option permissive, qui est la même partout : EDL-1.0 / BSD-3-Clause.**
 
-**Décision retenue : display-control utilise paho-mqtt sous l'option
+**Décision retenue : TWT Cast utilise paho-mqtt sous l'option
 Eclipse Distribution License 1.0 (BSD-3-Clause).** Elle s'applique à la version
 livrée, car toutes les sources ci-dessus l'offrent, y compris la copie Debian.
 Conséquences :
@@ -154,7 +154,7 @@ annexe C), dans des fichiers limités aux caractères latins :
 ## Police des pages rendues par le serveur
 
 L’exécutable embarque aussi, même construit sans la console, le fichier latin de Hanken Grotesk
-placé dans `display_control/fonts`, pour les pages du contrôleur et de l’agent : même auteur et même
+placé dans `twt_cast/fonts`, pour les pages du contrôleur et de l’agent : même auteur et même
 licence que ci-dessus (texte en annexe C).
 
 ## Annexe A. Eclipse Distribution License 1.0 (paho-mqtt)

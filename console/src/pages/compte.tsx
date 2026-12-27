@@ -134,7 +134,7 @@ export function PageCompte({ etat, compte, children }: { etat: Etat; compte: Com
             <div className="mt-2">
               <Depliable titre={t("Créer un compte pour une autre personne", "Create an account for someone else")}>
                 <p className="m-0 max-w-[640px] text-sm text-pretty text-kumo-subtle">{t("Cela se fait sur l’ordinateur du contrôleur. La commande demande le mot de passe, puis crée un espace vide.", "This is done on the controller’s computer. The command asks for the password, then creates an empty workspace.")}</p>
-                <Commande texte="docker compose --env-file .env -f compose/compose.yaml exec display-control display-control create-account user@example.com" action={t("Copier la commande", "Copy the command")} />
+                <Commande texte="docker compose --env-file .env -f compose/compose.yaml exec twt-cast twt-cast create-account user@example.com" action={t("Copier la commande", "Copy the command")} />
               </Depliable>
             </div>
           </div>
@@ -444,12 +444,12 @@ function Activer({ installation, ...props }: PropsFenetre & { installation: Inst
 
 function Codes({ etat, ouvert, fermer, oublier, titre, reponse: { codes, message } }: PropsFenetre & { titre: string; reponse: ReponseCodes }) {
   const [copie, setCopie] = useState(false);
-  const liste = `${t("Codes de secours", "Recovery codes")} Display Control, ${etat.email}\n\n${codes?.join("\n")}\n`;
+  const liste = `${t("Codes de secours", "Recovery codes")} TWT Cast, ${etat.email}\n\n${codes?.join("\n")}\n`;
   const telecharger = () => {
     const adresse = URL.createObjectURL(new Blob([liste], { type: "text/plain" }));
     const ancre = document.createElement("a");
     ancre.href = adresse;
-    ancre.download = t("codes-de-secours-display-control.txt", "display-control-recovery-codes.txt");
+    ancre.download = t("codes-de-secours-twt-cast.txt", "twt-cast-recovery-codes.txt");
     ancre.click();
     URL.revokeObjectURL(adresse);
   };

@@ -18,18 +18,18 @@ use sha2::{Digest, Sha256};
 use crate::storage::displays::UpdateChannel;
 use crate::updates::{CandidateReceipt, DebianArchive};
 
-const USAGE: &str = "usage: display-control update fetch <stable|test> <new-directory>";
+const USAGE: &str = "usage: twt-cast update fetch <stable|test> <new-directory>";
 const REGISTRY: &str = "https://ghcr.io";
-const REPOSITORY: &str = "twtcloud/display-control";
-const SOURCE: &str = "https://github.com/TWTCloud/Display-Control";
+const REPOSITORY: &str = "twtcloud/twt-cast";
+const SOURCE: &str = "https://github.com/TWTCloud/twt-cast";
 const MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const DOCKER_MANIFEST: &str = "application/vnd.docker.distribution.manifest.v2+json";
-const BUNDLE: &str = "application/vnd.twtcloud.display-control.debian-bundle.v1";
+const BUNDLE: &str = "application/vnd.twtcloud.twt-cast.debian-bundle.v1";
 const NAME: &str = "org.opencontainers.image.title";
 const REVISION: &str = "org.opencontainers.image.revision";
-const IMAGE_DIGEST: &str = "io.twtcloud.display-control.image.digest";
-const DEBIAN_MANIFEST_DIGEST: &str = "io.twtcloud.display-control.debian.build-manifest.digest";
-const CANDIDATE_ORDINAL: &str = "io.twtcloud.display-control.candidate.ordinal";
+const IMAGE_DIGEST: &str = "io.twtcloud.twt-cast.image.digest";
+const DEBIAN_MANIFEST_DIGEST: &str = "io.twtcloud.twt-cast.debian.build-manifest.digest";
+const CANDIDATE_ORDINAL: &str = "io.twtcloud.twt-cast.candidate.ordinal";
 const SOURCE_ANNOTATION: &str = "org.opencontainers.image.source";
 const RECEIPT: &str = "receipt.json";
 const ADMISSION: &str = "admission.json";
@@ -106,7 +106,7 @@ impl Registry {
             Url::parse(&format!("{REGISTRY}/token")).map_err(|error| error.to_string())?;
         token_url.query_pairs_mut().extend_pairs([
             ("service", "ghcr.io"),
-            ("scope", "repository:twtcloud/display-control:pull"),
+            ("scope", "repository:twtcloud/twt-cast:pull"),
         ]);
         let response = client
             .get(token_url)
@@ -396,7 +396,7 @@ async fn fetch(channel: UpdateChannel, destination: &Path) -> Result<String, Str
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let stage = tempfile::Builder::new()
-        .prefix(".display-control-download-")
+        .prefix(".twt-cast-download-")
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)
         .map_err(|error| error.to_string())?;

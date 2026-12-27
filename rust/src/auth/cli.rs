@@ -24,7 +24,7 @@ pub fn dispatch(args: &[OsString]) -> Option<i32> {
     match command {
         "create-account" | "reset-totp" => {
             let [email] = arguments else {
-                eprintln!("usage: python3 -m display_control {command} <e-mail>");
+                eprintln!("usage: twt-cast {command} <e-mail>");
                 return Some(1);
             };
             if command == "create-account" {
@@ -41,7 +41,7 @@ pub fn dispatch(args: &[OsString]) -> Option<i32> {
                     return Some(0);
                 }
                 Address::Invalid => {
-                    eprintln!("usage: python3 -m display_control {command} [-h] <e-mail>");
+                    eprintln!("usage: twt-cast {command} [-h] <e-mail>");
                     eprintln!("{INVALID_ARGUMENTS}");
                     return Some(2);
                 }
@@ -117,7 +117,7 @@ fn print_help(command: &str) {
         "Supprimer un compte local et son espace. Un redémarrage du contrôleur ferme\nles liens ouverts dans son autre processus."
     };
     println!(
-        "usage: python3 -m display_control {command} [-h] <e-mail>\n\n{description}\n\n\
+        "usage: twt-cast {command} [-h] <e-mail>\n\n{description}\n\n\
          positional arguments:\n  <e-mail>\n\noptions:\n  -h, --help  show this help message and exit"
     );
 }
@@ -279,7 +279,7 @@ fn reset_password_failure(message: impl Display) -> i32 {
 
 fn data_directory() -> PathBuf {
     env::var_os("DISPLAY_DATA_DIR")
-        .map_or_else(|| PathBuf::from("/var/lib/display-control"), PathBuf::from)
+        .map_or_else(|| PathBuf::from("/var/lib/twt-cast"), PathBuf::from)
 }
 
 fn now() -> i64 {

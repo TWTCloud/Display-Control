@@ -170,7 +170,7 @@ async function lanAgent(t, directory, controller) {
 }
 
 test("MQTT, découverte Home Assistant, commandes LAN et dissociation", { timeout: 55_000 }, async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), "display-control-mqtt-"));
+  const directory = await mkdtemp(join(tmpdir(), "twt-cast-mqtt-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const mqtt = await broker(t, directory);
   const account = { email: "mqtt@example.invalid", password: "synthetic-mqtt-password" };

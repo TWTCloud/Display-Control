@@ -46,7 +46,7 @@ pub enum FederationError {
     Unavailable,
     #[error("the provider did not authorize sign-in")]
     Denied,
-    #[error("no Display Control account is linked to this identity")]
+    #[error("no TWT Cast account is linked to this identity")]
     UnknownIdentity,
     #[error("sign in to the existing account and link the provider from Account")]
     LinkRequired,

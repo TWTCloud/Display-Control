@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+set -eu
+
+uid="$(/usr/bin/id -u)"
+if [ "$uid" -eq 0 ]; then
+  printf '%s\n' 'Launch twt-cast-client as the graphical session user, not root' >&2
+  exit 1
+fi
+
+umask 077
+export DISPLAY_ROLE=client
+if [ "${DISPLAY_DATA_DIR+x}" != x ]; then
+  if [ "${XDG_STATE_HOME+x}" = x ]; then
+    state="${XDG_STATE_HOME:+${XDG_STATE_HOME%/}/}"
+  else
+    if [ "${HOME+x}" = x ]; then
+      state_home="$HOME"
+    else
+      passwd_entry="$(/usr/bin/getent passwd "$uid")"
+      state_home="$(printf '%s\n' "$passwd_entry" | /usr/bin/cut -d : -f 6)"
+    fi
+    state="${state_home%/}/.local/state/"
+  fi
+  # A display paired before the product was renamed keeps its state where it is.
+  if [ -d "${state}display-control" ] && [ ! -e "${state}twt-cast" ]; then
+    DISPLAY_DATA_DIR="${state}display-control"
+  else
+    DISPLAY_DATA_DIR="${state}twt-cast"
+  fi
+  export DISPLAY_DATA_DIR
+fi
+exec /usr/bin/twt-cast

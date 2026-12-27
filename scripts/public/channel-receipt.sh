@@ -5,7 +5,7 @@ shopt -s nullglob dotglob
 export LC_ALL=C
 umask 077
 
-repository='https://github.com/TWTCloud/Display-Control'
+repository='https://github.com/TWTCloud/twt-cast'
 
 fail() {
   printf 'Channel receipt: %s\n' "$*" >&2
@@ -172,9 +172,9 @@ debian_info() {
       )) |
       sort_by(.file) |
       select(map([.file, .architecture]) == ([
-        ["display-control_" + $version + "_amd64.deb", "amd64"],
-        ["display-control-client_" + $version + "_amd64.deb", "amd64"],
-        ["display-control-server_" + $version + "_all.deb", "all"]
+        ["twt-cast_" + $version + "_amd64.deb", "amd64"],
+        ["twt-cast-client_" + $version + "_amd64.deb", "amd64"],
+        ["twt-cast-server_" + $version + "_all.deb", "all"]
       ] | sort_by(.[0])))
     ' <<< "$manifest"
   )" || fail 'Debian manifest archive names, architectures or checksums are invalid.'

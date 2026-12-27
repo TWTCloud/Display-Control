@@ -1,6 +1,6 @@
 ---
-- name: Déployer Display Control sur les hôtes à écran
-  hosts: display_control_hosts
+- name: Déployer TWT Cast sur les hôtes à écran
+  hosts: twt_cast_hosts
   become: true
   gather_facts: true
   any_errors_fatal: true
@@ -11,4 +11,4 @@
           - ansible_host in ansible_all_ipv4_addresses
         fail_msg: "L'adresse {{ ansible_host }} n'est pas présente sur {{ inventory_hostname }}."
   roles:
-    - display-control
+    - twt_cast

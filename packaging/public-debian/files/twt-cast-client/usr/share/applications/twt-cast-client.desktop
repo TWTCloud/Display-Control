@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=TWT Cast Client
+Comment=Start the kiosk agent in this graphical session
+Exec=twt-cast-client
+Terminal=false
+Categories=Network;

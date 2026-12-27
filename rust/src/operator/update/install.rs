@@ -22,7 +22,7 @@ use super::{Decision, INPUT_FLAGS, LocalReceipt, checked_archives, invalid_usage
 use crate::storage::displays::UpdateChannel;
 use crate::updates::{InstallDecision, VerifiedDowngrade, decide_installation};
 
-const STATE_DIRECTORY: &str = "/var/lib/display-control-update";
+const STATE_DIRECTORY: &str = "/var/lib/twt-cast-update";
 const LOCK: &str = "lock";
 const INSTALLED: &str = "installed-receipt.json";
 const PENDING: &str = "pending.json";
@@ -373,11 +373,11 @@ fn admitted_candidate(
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 enum Package {
-    #[serde(rename = "display-control")]
+    #[serde(rename = "twt-cast")]
     Base,
-    #[serde(rename = "display-control-client")]
+    #[serde(rename = "twt-cast-client")]
     Client,
-    #[serde(rename = "display-control-server")]
+    #[serde(rename = "twt-cast-server")]
     Server,
 }
 
@@ -386,9 +386,9 @@ impl Package {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Base => "display-control",
-            Self::Client => "display-control-client",
-            Self::Server => "display-control-server",
+            Self::Base => "twt-cast",
+            Self::Client => "twt-cast-client",
+            Self::Server => "twt-cast-server",
         }
     }
 
@@ -562,7 +562,7 @@ fn execute(
         pending.previous_for(options, receipt.as_ref(), &candidate, &actual)
     })?;
     if !previous.iter().all(|package| package.configured) {
-        return Err("A Display Control package is not fully configured.".into());
+        return Err("A TWT Cast package is not fully configured.".into());
     }
 
     let target_version = &candidate.parsed.debian().version;
@@ -609,7 +609,7 @@ fn execute(
         // It can adopt a qualified candidate only through an actual upgrade.
         for package in previous {
             if debian.compare_versions(target_version, &package.version)? != Ordering::Greater {
-                return Err("Without an installed receipt the candidate must be newer than every installed Display Control package.".into());
+                return Err("Without an installed receipt the candidate must be newer than every installed TWT Cast package.".into());
             }
         }
         Decision::Install
@@ -907,7 +907,7 @@ fn check_simulation(output: &str, selected: &[(Package, PathBuf)]) -> Result<(),
         let mut words = line.split_whitespace();
         match words.next() {
             Some("Remv") => {
-                return Err("APT must not remove packages during a Display Control update.".into());
+                return Err("APT must not remove packages during a TWT Cast update.".into());
             }
             Some("Inst" | "Conf") => {
                 let name = words
@@ -920,7 +920,7 @@ fn check_simulation(output: &str, selected: &[(Package, PathBuf)]) -> Result<(),
                     && !selected.iter().any(|(role, _)| role.name() == name)
                 {
                     return Err(format!(
-                        "APT tried to change an unselected Display Control role: {name}."
+                        "APT tried to change an unselected TWT Cast role: {name}."
                     ));
                 }
             }
@@ -1070,7 +1070,7 @@ mod tests {
         assert_eq!(report["decision"], "install");
         assert_eq!(
             report["packages"],
-            serde_json::json!(["display-control", "display-control-server"])
+            serde_json::json!(["twt-cast", "twt-cast-server"])
         );
         assert_eq!(backend.simulations.get(), 0);
         assert_eq!(backend.installs.get(), 0);
@@ -1300,13 +1300,9 @@ mod tests {
             (Package::Client, PathBuf::from("fixture-client")),
         ];
         assert!(
-            check_simulation(
-                "Inst libfixture (1)\nConf display-control-client (2)\n",
-                &roles
-            )
-            .is_ok()
+            check_simulation("Inst libfixture (1)\nConf twt-cast-client (2)\n", &roles).is_ok()
         );
-        assert!(check_simulation("Inst display-control-server (2)\n", &roles).is_err());
+        assert!(check_simulation("Inst twt-cast-server (2)\n", &roles).is_err());
         assert!(check_simulation("Remv libfixture [1]\n", &roles).is_err());
     }
 }

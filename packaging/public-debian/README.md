@@ -1,4 +1,4 @@
-# Paquets Debian de Display Control public
+# Paquets Debian de TWT Cast public
 
 ## État et provenance
 
@@ -31,9 +31,9 @@ n'est supposée.
 
 | Paquet | Contenu | Dépendances particulières |
 |---|---|---|
-| `display-control` | Exécutable Rust sans interface graphique, ressources intégrées, notices et commande `display-control` | OpenSSL et autorités de certification système |
-| `display-control-server` | Unité systemd du contrôleur HTTPS | systemd |
-| `display-control-client` | Exécutable Rust qui pilote Chromium, lanceur et entrée de menu de l'agent | GTK3, Chromium et son paquet de sandbox Debian, outils NSS, polices, session X11 existante et `xrandr` |
+| `twt-cast` | Exécutable Rust sans interface graphique, ressources intégrées, notices et commande `twt-cast` | OpenSSL et autorités de certification système |
+| `twt-cast-server` | Unité systemd du contrôleur HTTPS | systemd |
+| `twt-cast-client` | Exécutable Rust qui pilote Chromium, lanceur et entrée de menu de l'agent | GTK3, Chromium et son paquet de sandbox Debian, outils NSS, polices, session X11 existante et `xrandr` |
 
 Les archives contenant un exécutable portent `Architecture: amd64`. Le paquet
 qui fournit l'unité systemd porte `Architecture: all`.
@@ -56,8 +56,8 @@ doit être nouveau.
 bash packaging/public-debian/build.sh /chemin/nouveau-sortie
 cd /chemin/nouveau-sortie
 sha256sum --check SHA256SUMS
-dpkg-deb --info display-control_*_amd64.deb
-dpkg-deb --contents display-control_*_amd64.deb
+dpkg-deb --info twt-cast_*_amd64.deb
+dpkg-deb --contents twt-cast_*_amd64.deb
 ```
 
 Un second répertoire passé à `build.sh` déclenche un deuxième assemblage à
@@ -88,14 +88,14 @@ après réception du lot Docker distinct, sans changement du YAML ni permission.
    les contrôles, chemins, permissions et `md5sums`. Aucune dérogation ne doit
    masquer une erreur de packaging.
 2. Dans un premier environnement neuf, simuler puis installer les seuls paquets
-   commun et serveur avec `apt install ./display-control_…deb
-   ./display-control-server_…deb`. Vérifier la résolution signée des dépendances
+   commun et serveur avec `apt install ./twt-cast_…deb
+   ./twt-cast-server_…deb`. Vérifier la résolution signée des dépendances
    Debian, le binaire headless et l'absence de paquets Chromium, l'installation sous
-   `/usr/lib/display-control` et la sortie exacte de `display-control --version`.
+   `/usr/lib/twt-cast` et la sortie exacte de `twt-cast --version`.
 3. Vérifier l'unité avec `systemd-analyze verify`. Dans un banc systemd adapté,
    prouver que l'installation ne l'active ni ne la démarre, puis l'activer
    explicitement sur données synthétiques. Vérifier utilisateur dynamique,
-   permissions de `/var/lib/display-control`, HTTPS `/v1/health`, premier compte
+   permissions de `/var/lib/twt-cast`, HTTPS `/v1/health`, premier compte
    protégé par le code local, arrêt/reprise et conservation des données. Relever
    les écoutes : cette version applicative écoute son HTTPS sur toutes les
    interfaces ; `DISPLAY_PUBLIC_HOST` règle l'identité, pas l'adresse d'écoute.
@@ -104,7 +104,7 @@ après réception du lot Docker distinct, sans changement du YAML ni permission.
    du lanceur sous root, le choix du rôle client, les réglages XDG et le
    masque de création `077`. La recette locale sous Xvfb vérifie le démarrage
    de Chromium avec sa sandbox active, l'état privé de l'utilisateur sous
-   `${XDG_STATE_HOME:-$HOME/.local/state}/display-control`, l'écran d'appairage
+   `${XDG_STATE_HOME:-$HOME/.local/state}/twt-cast`, l'écran d'appairage
    et la fermeture.
 5. Vérifier désinstallation/réinstallation et mise à niveau sur données
    synthétiques. La base et les réglages créés par l'opérateur doivent rester
@@ -118,27 +118,31 @@ sont des contrôles supplémentaires du paquet et des deux rôles.
 ## Installation locale après qualification
 
 `apt install ./fichier.deb` utilise une archive locale et résout ses dépendances.
-Ce n'est pas l'équivalent de `apt install display-control-server` depuis un dépôt
+Ce n'est pas l'équivalent de `apt install twt-cast-server` depuis un dépôt
 TWT Cloud authentifié. Ne pas employer `trusted=yes`, `--allow-unauthenticated`,
 ni importer une clé dans le trousseau global.
 
 Le serveur n'est ni activé ni démarré par l'installation. L'opérateur prépare
-éventuellement `/etc/display-control/server.env` (root, mode 0600), avec les seuls
+éventuellement `/etc/twt-cast/server.env` (root, mode 0600), avec les seuls
 réglages nécessaires, puis active explicitement
-`display-control-server.service`. Les scripts du paquet rechargent les unités
+`twt-cast-server.service`. Les scripts du paquet rechargent les unités
 et arrêtent le serveur avant retrait ou mise à niveau, sans le redémarrer
 automatiquement. Après mise à niveau, l'opérateur vérifie les données et le
 redémarre explicitement. Les valeurs SMTP et autres secrets ne vont
 jamais dans le paquet. Le premier compte local utilise le code généré dans le
 répertoire privé d'état ; aucun compte ni mot de passe n'est livré.
 
+Sur une machine où sont installés les paquets `display-control` de la bêta 0.8.3, les
+paquets `twt-cast` les remplacent et reprennent leurs données :
+[passer à TWT Cast](https://github.com/TWTCloud/twt-cast/blob/main/docs/passage-twt-cast.md).
+
 La nouvelle interface web, en cours de portage, est incluse dans l'exécutable et
 désactivée par défaut. Pour l'ajouter sous `/app/`, écrire
-`DISPLAY_CONTROL_CONSOLE_APP=1` dans `server.env` puis redémarrer le service ; les
+`TWT_CAST_CONSOLE_APP=1` dans `server.env` puis redémarrer le service ; les
 pages actuelles restent en place.
 
 Le client se lance explicitement dans la session X11 de l'utilisateur avec
-`display-control-client`, et récupère ses réglages d'environnement. Aucun
+`twt-cast-client`, et récupère ses réglages d'environnement. Aucun
 autologin, autostart, écran, pare-feu, serveur graphique ou autre service n'est
 configuré. Les données ne sont pas supprimées par ce packaging.
 

@@ -124,7 +124,7 @@ fn device(host: &str, name: &str) -> Value {
     json!({
         "identifiers": [format!("kiosk_homelab_{host}")],
         "manufacturer": "homelab",
-        "model": "display-control",
+        "model": "TWT Cast",
         "name": name,
     })
 }

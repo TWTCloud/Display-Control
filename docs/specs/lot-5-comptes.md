@@ -528,8 +528,8 @@ produit.
 
 L'issue #40 déclenche le réexamen prévu au §4.2. Les comptes maison restent actifs par
 défaut. Le contrôleur Rust ajoute OIDC et l'identité par proxy à l'échelle de l'instance
-avec `one-auth` 0.2. [Issue #40](https://github.com/TWTCloud/Display-Control/issues/40)
-· [Commentaire du 18 décembre](https://github.com/TWTCloud/Display-Control/issues/40#issuecomment-7827435950)
+avec `one-auth` 0.2. [Issue #40](https://github.com/TWTCloud/twt-cast/issues/40)
+· [Commentaire du 18 décembre](https://github.com/TWTCloud/twt-cast/issues/40#issuecomment-7827435950)
 · [Standard one-auth 0.2](https://github.com/TWTCloud/one-auth/blob/v0.2.0/docs/standard.md)
 
 - **Modes et réglages.** Charger les réglages `AUTH_OIDC_*`, `AUTH_PROXY_*` et
@@ -538,7 +538,7 @@ avec `one-auth` 0.2. [Issue #40](https://github.com/TWTCloud/Display-Control/iss
   `/login/oidc/{provider}/callback` est construit depuis `DISPLAY_PUBLIC_URL`. Le
   mode local reste disponible par défaut et peut être réactivé par l'opérateur en
   cas de panne du fournisseur. Les droits et espaces restent gérés par
-  Display Control.
+  TWT Cast.
 - **Identité et liaison.** Ajouter `user_identities(user_id, issuer, subject, created_at)`
   avec une clé étrangère vers `users` et une unicité de `(issuer, subject)`.
   Par défaut, une identité inconnue est refusée. Le provisionnement facultatif

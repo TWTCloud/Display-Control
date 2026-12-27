@@ -27,7 +27,7 @@ version='0.8.3~beta1+r23.gaaaaaaa-1'
 debian="$work/debian"
 receipt="$work/receipt.json"
 mkdir -- "$debian"
-for entry in 'display-control amd64' 'display-control-client amd64' 'display-control-server all'; do
+for entry in 'twt-cast amd64' 'twt-cast-client amd64' 'twt-cast-server all'; do
   IFS=' ' read -r name arch <<< "$entry"
   file="${name}_${version}_${arch}.deb"
   printf 'Fictional package for %s / %s\n' "$name" "$arch" > "$debian/$file"
@@ -36,13 +36,13 @@ for entry in 'display-control amd64' 'display-control-client amd64' 'display-con
     '{file:$file,architecture:$architecture,sha256:$sha256,size:$size}'
 done > "$work/packages.jsonl"
 jq -n --arg version "$version" --arg sha "$source_sha" --slurpfile packages "$work/packages.jsonl" '
-  {source_repository:"https://github.com/TWTCloud/Display-Control",source_commit:$sha,
+  {source_repository:"https://github.com/TWTCloud/twt-cast",source_commit:$sha,
    debian_version:$version,packages:$packages}
 ' > "$debian/build-manifest.json"
 jq -nS --arg version "$version" --arg sha "$source_sha" \
   --arg image "$image_digest" --arg config "$config_digest" \
   --arg manifest "$(sha256 "$debian/build-manifest.json")" --slurpfile packages "$work/packages.jsonl" '
-  {schema_version:1,source_repository:"https://github.com/TWTCloud/Display-Control",source_commit:$sha,
+  {schema_version:1,source_repository:"https://github.com/TWTCloud/twt-cast",source_commit:$sha,
    candidate_ordinal:23,image:{platform:"linux/amd64",manifest_digest:$image,config_digest:$config},
    debian:{version:$version,build_manifest_sha256:$manifest,packages:($packages | sort_by(.file))}}
 ' > "$receipt"

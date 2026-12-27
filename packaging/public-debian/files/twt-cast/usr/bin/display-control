@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Former command name, kept for existing scripts.
+exec /usr/bin/twt-cast "$@"

@@ -13,7 +13,7 @@ import { RechercheRapide } from "./recherche.tsx";
 import { aller, lien, trouverEcran, useSegments } from "./route.ts";
 import { choisirTheme, useTheme, type ChoixTheme } from "./theme.ts";
 
-const DOCUMENTATION = "https://github.com/TWTCloud/Display-Control/tree/main/docs";
+const DOCUMENTATION = "https://github.com/TWTCloud/twt-cast/tree/main/docs";
 
 /* -------------------------------------------------------------------- Menu latéral */
 
@@ -43,9 +43,9 @@ function MenuLateral({ etat, rechercher }: { etat: Etat; rechercher: () => void 
   return (
     <Sidebar aria-label={t("Menu principal", "Main menu")}>
       <Sidebar.Header>
-        <a href={lien("/")} onClick={fermerVolet} aria-label={t("Display Control, vos écrans", "Display Control, your displays")} className="cible flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
+        <a href={lien("/")} onClick={fermerVolet} aria-label={t("TWT Cast, vos écrans", "TWT Cast, your displays")} className="cible flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
           <Marque />
-          <span className="truncate text-[15px] font-semibold tracking-[-0.01em] transition-opacity duration-(--sidebar-animation-duration) group-data-[state=collapsed]/sidebar:opacity-0">Display Control</span>
+          <span className="truncate text-[15px] font-semibold tracking-[-0.01em] transition-opacity duration-(--sidebar-animation-duration) group-data-[state=collapsed]/sidebar:opacity-0">TWT Cast</span>
         </a>
         {isMobile && <Sidebar.Close aria-label={t("Fermer le menu", "Close the menu")} className="ml-auto" />}
       </Sidebar.Header>

@@ -26,7 +26,7 @@ export function App() {
       }}
     >
       {/* React place ce titre dans l’en-tête du document. */}
-      <title>{chargement.phase === "pret" ? `${nomDePage(chargement.etat, segments)} · Display Control` : "Display Control"}</title>
+      <title>{chargement.phase === "pret" ? `${nomDePage(chargement.etat, segments)} · TWT Cast` : "TWT Cast"}</title>
       <TooltipProvider>
         <Toasty toastManager={messages}>
           {chargement.phase === "pret" && <Console etat={chargement.etat} coupure={chargement.coupure} />}

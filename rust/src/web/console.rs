@@ -32,9 +32,7 @@ static EMBEDDED: Option<Console> = include!(concat!(env!("OUT_DIR"), "/console.r
 
 pub(super) fn embedded() -> Option<&'static Console> {
     if EMBEDDED.is_none() {
-        eprintln!(
-            "DISPLAY_CONTROL_CONSOLE_APP=1 is ignored: this build does not contain the console."
-        );
+        eprintln!("TWT_CAST_CONSOLE_APP=1 is ignored: this build does not contain the console.");
     }
     EMBEDDED.as_ref()
 }
@@ -1605,7 +1603,7 @@ mod tests {
     async fn only_an_open_session_is_told_the_version() {
         let publisher = |version: &str| {
             format!(
-                "Display Control{version} · Édité par <a href=\"https://www.twtcloud.com\" \
+                "TWT Cast{version} · Édité par <a href=\"https://www.twtcloud.com\" \
                  target=\"_blank\" rel=\"noopener noreferrer\">TWT Cloud</a>"
             )
         };

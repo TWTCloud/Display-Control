@@ -1,0 +1,26 @@
+---
+twt_cast_role: client
+twt_cast_timezone: Europe/Paris
+twt_cast_user: ''
+twt_cast_uid: 1000
+twt_cast_gid: 1000
+twt_cast_agent_host: ''
+twt_cast_discovery_cidr: ''
+twt_cast_public_host: ''
+# Sorties agent (DISPLAY_OUTPUTS) et sortie locale du contrôleur en mode both.
+twt_cast_outputs: ''
+twt_cast_dashboard_output: ''
+twt_cast_controller_ip: ''
+twt_cast_admin_cidr: ''
+twt_cast_admin_password: ''
+twt_cast_image: ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917
+twt_cast_source: "{{ role_path }}/../../../"
+twt_cast_install_dir: /opt/twt-cast
+twt_cast_data_dir: /var/lib/twt-cast
+twt_cast_mqtt_enabled: false
+twt_cast_mqtt_broker: ''
+twt_cast_mqtt_port: 1883
+twt_cast_mqtt_username: ''
+twt_cast_mqtt_password: ''
+twt_cast_mqtt_hosts: ''
+twt_cast_mqtt_discovery_prefix: homeassistant

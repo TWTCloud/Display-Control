@@ -1,0 +1,28 @@
+[Unit]
+Description=TWT Cast HTTPS controller
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=twt-cast
+StateDirectoryMode=0700
+UMask=0077
+Environment=DISPLAY_ROLE=server
+Environment=DISPLAY_DATA_DIR=/var/lib/twt-cast
+Environment=DISPLAY_SIGNUP_ENABLED=false
+Environment=DISPLAY_MQTT_ENABLED=false
+# Réglages écrits avant le changement de nom ; ceux de /etc/twt-cast ont priorité.
+EnvironmentFile=-/etc/display-control/server.env
+EnvironmentFile=-/etc/twt-cast/server.env
+ExecStart=/usr/bin/twt-cast
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

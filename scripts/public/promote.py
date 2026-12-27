@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+# The historical beta stays in the package that carried the former product name.
 PACKAGE = "twtcloud/display-control"
 REGISTRY = "ghcr.io/" + PACKAGE
 ACCEPT = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
@@ -73,7 +74,7 @@ def admission(release):
     require(config["repository_id"] != "0", "Public repository identity has not been received")
     require(str(repo["id"]) == str(config["repository_id"]), "Wrong repository ID")
     admitted_names = {config["repository"], *config.get("repository_aliases", [])}
-    require(admitted_names == {"TWTCloud/Display-Control", "TWTCloud/Display-Control-Public"}, "Unexpected repository names")
+    require(admitted_names == {"TWTCloud/twt-cast", "TWTCloud/Display-Control", "TWTCloud/Display-Control-Public"}, "Unexpected repository names")
     require(repo["full_name"] in admitted_names and repo["full_name"] == os.environ.get("GITHUB_REPOSITORY"), "Wrong repository")
     require(repo["private"] is False, "Only a public repository is admitted")
     require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch", "Manual dispatch only")
