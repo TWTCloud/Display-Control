@@ -3,9 +3,10 @@
 Le playbook installe l’image Docker publique de TWT Cast sur des machines
 Debian 13 x86-64. Il ne change pas le DNS et ne touche pas aux autres conteneurs.
 
-**Le rôle n’a pas été rejoué sur de vraies machines avec l’image publique.** Les
-contrôles faits se limitent à la syntaxe et au rendu des fichiers. L’essayer d’abord sur
-une machine de test.
+**Le rôle n’a pas été rejoué sur de vraies machines d’affichage.** La CI installe un
+contrôleur seul avec l’image publique, puis reprend une installation faite sous l’ancien
+nom. Les agents n’ont eu qu’un contrôle de syntaxe et de rendu : essayer d’abord sur une
+machine de test.
 
 ## Ce que fait le rôle
 

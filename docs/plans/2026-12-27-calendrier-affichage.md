@@ -113,7 +113,7 @@ Voici le comportement actuel, à remplacer en premier (voir « Ordre des travaux
 | --- | --- |
 | Agent du réseau local | Contrôle toutes les 10 secondes ; après trois échecs, « Contrôleur indisponible » remplace la page (`rust/src/agent/runtime.rs:282`, `rust/src/agent/lan.rs:481`) |
 | Agent distant | Même écran après 30 secondes (`rust/src/agent/remote.rs:24`) |
-| Lecteur web | La page reste, avec un bandeau, puis « Contrôleur indisponible » après 120 secondes (`display_control/reader/connection.js:8`) ; rechargé pendant la panne, il n’a plus de page |
+| Lecteur web | La page reste, avec un bandeau, puis « Contrôleur indisponible » après 120 secondes (`twt_cast/reader/connection.js:8`) ; rechargé pendant la panne, il n’a plus de page |
 
 Un écran éteint reste éteint dans tous les cas.
 
