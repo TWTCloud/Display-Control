@@ -417,7 +417,7 @@ impl AgentState {
         let online_changed = next.status.server_online != online;
         next.status.server_online = online;
         let effect =
-            (online_changed && next.status.power == Power::On).then(|| visible_effect(&next));
+            (online_changed && next.status.power == Power::On).then(|| next.connection_effect());
         let verified = next.update_preference_is_fresh();
         if online_changed || preference_changed {
             self.replace_display(&mut inner, output, next)?;
@@ -460,29 +460,19 @@ impl AgentState {
         action: LanAction,
         next: &DisplayRecord,
     ) -> Result<(), AgentError> {
-        let playing = next.status.server_online && next.status.power == Power::On;
+        let on = next.status.power == Power::On;
         match action {
             LanAction::Power => {
                 self.apply_effect(output, DisplayEffect::Power(next.status.power))?;
-                if next.status.power == Power::On {
-                    self.apply_effect(output, visible_effect(next))?;
+                if on {
+                    self.apply_effect(output, next.visible_effect())?;
                 }
             }
-            LanAction::Url if playing => {
-                self.apply_effect(output, DisplayEffect::Navigate(next.status.url.clone()))?;
-            }
-            LanAction::Refresh if playing => self.apply_effect(output, DisplayEffect::Refresh)?,
+            LanAction::Url if on => self.apply_effect(output, next.visible_effect())?,
+            LanAction::Refresh if on => self.apply_effect(output, DisplayEffect::Refresh)?,
             LanAction::Url | LanAction::Refresh => {}
         }
         Ok(())
-    }
-}
-
-fn visible_effect(record: &DisplayRecord) -> DisplayEffect {
-    if record.status.server_online {
-        DisplayEffect::Navigate(record.current_url().to_owned())
-    } else {
-        DisplayEffect::Offline
     }
 }
 

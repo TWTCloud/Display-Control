@@ -65,13 +65,11 @@
       </section>
 
       <section class="connection-banner" data-state="reconnecting" role="status" aria-live="polite" hidden>
-        <span class="status-dot" aria-hidden="true"></span>
-        <div><strong>Reconnexion au contrôleur…</strong><p class="last-contact">La page reste affichée pendant la reprise.</p></div>
+        <span class="status-dot" aria-hidden="true"></span><p>Connexion au contrôleur…</p>
       </section>
 
-      <section class="connection-banner connection-banner-offline" data-state="offline" role="status" aria-live="polite" hidden>
-        <span class="status-dot" aria-hidden="true"></span>
-        <div><strong>Contrôleur indisponible</strong><p class="last-contact">La page reste affichée. Vérifiez le réseau si l’attente se prolonge.</p></div>
+      <section class="connection-banner" data-state="offline" role="status" aria-live="polite" hidden>
+        <span class="status-dot" aria-hidden="true"></span><p>Connexion au contrôleur… <span class="last-contact"></span></p>
       </section>
 
       <section class="state-panel" data-state="already_open" aria-labelledby="already-open-title" hidden>

@@ -107,15 +107,10 @@ Une page habituelle donnée par un simple lien, sans page enregistrée, n’a pa
 
 ### Quand le contrôleur ne répond plus
 
-Voici le comportement actuel, à remplacer en premier (voir « Ordre des travaux ») :
-
-| Écran | Aujourd’hui |
-| --- | --- |
-| Agent du réseau local | Contrôle toutes les 10 secondes ; après trois échecs, « Contrôleur indisponible » remplace la page (`rust/src/agent/runtime.rs:282`, `rust/src/agent/lan.rs:481`) |
-| Agent distant | Même écran après 30 secondes (`rust/src/agent/remote.rs:24`) |
-| Lecteur web | La page reste, avec un bandeau, puis « Contrôleur indisponible » après 120 secondes (`twt_cast/reader/connection.js:8`) ; rechargé pendant la panne, il n’a plus de page |
-
-Un écran éteint reste éteint dans tous les cas.
+Écrit en premier, avant le calendrier : la page choisie reste, avec « Connexion au contrôleur… » en bas à
+gauche. Les délais par sorte d’écran et la limite du lecteur web sont dans
+[exploitation.md](../exploitation.md#quand-le-contrôleur-ne-répond-plus). La règle est dans
+`rust/src/agent/state.rs` (`connection_effect`), et la fenêtre dans `rust/src/agent/kiosk/window.rs` (`keep`).
 
 ## Fonctionnement proposé
 
@@ -201,7 +196,7 @@ lecteur web, et se fait avant le calendrier.
 - Un écran sans page garde l’écran d’attente actuel. Un écran éteint reste éteint.
 - Un appareil redémarré pendant la panne reprend la page gardée dans son fichier d’état.
 - Lecteur web : la page reste au-delà de 120 secondes. Le lecteur est lui-même servi par le contrôleur : s’il
-  est rechargé pendant la panne, ce qui est possible dépend du navigateur. À établir au codage.
+  est rechargé pendant la panne, il ne retrouve pas sa page. Limite acceptée le 27/12/2026.
 - La console et ses délais ne changent pas : l’écran y reste signalé injoignable.
 
 ### Le programme doit-il aussi être gardé par l’agent ?
@@ -241,7 +236,8 @@ Les travaux commencent une fois le renommage de l’outil fusionné. Une PR à l
 
 ### Avant le calendrier : garder la dernière page
 
-Les trois sortes d’écran, avec leurs tests. Utile même sans calendrier.
+Les trois sortes d’écran, avec leurs tests. Utile même sans calendrier. **Écrit**, essai sur un vrai écran à
+faire.
 
 ### Étape 1 : programmer des pages
 

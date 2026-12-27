@@ -87,11 +87,8 @@ export function createScreens(doc = document) {
 
   function remaining(value) { byId("pairing-remaining").textContent = value; }
 
-  function lastContact(seconds, timeLabel = null) {
-    const origin = `Dernier échange avec le contrôleur${timeLabel ? ` à ${timeLabel}` : ""}`;
-    const detail = seconds === null ? "Dernier échange inconnu." :
-      seconds < 5 ? `${origin}, à l’instant.` :
-      `${origin}, il y a ${Math.floor(seconds)} secondes.`;
+  function lastContact(time) {
+    const detail = time === null ? "" : `Dernier échange à ${time}`;
     for (const node of doc.querySelectorAll(".last-contact")) node.textContent = detail;
   }
 

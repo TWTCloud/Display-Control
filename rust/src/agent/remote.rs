@@ -361,7 +361,7 @@ pub(super) fn refresh_remote_health(
     }
     let mut next = record.clone();
     next.status.server_online = online;
-    let effect = (next.status.power == Power::On).then(|| navigation(&next));
+    let effect = (next.status.power == Power::On).then(|| next.connection_effect());
     state.replace_display(inner, output, next)?;
     if let Some(effect) = effect {
         state.apply_effect(output, effect)?;
@@ -411,7 +411,7 @@ fn apply_state(
     }
     if power == Power::On
         && (changed_power || changed_url)
-        && let Err(error) = state.apply_effect(output, navigation(&next))
+        && let Err(error) = state.apply_effect(output, next.visible_effect())
     {
         return Ok(Some(error.code()));
     }
@@ -431,14 +431,6 @@ fn command_target(inner: &AgentInner, output: &str) -> Option<CommandTarget> {
         revision: status.revision,
         power_on: status.power == Power::On,
     })
-}
-
-fn navigation(record: &DisplayRecord) -> DisplayEffect {
-    if record.status.server_online {
-        DisplayEffect::Navigate(record.current_url().to_owned())
-    } else {
-        DisplayEffect::Offline
-    }
 }
 
 fn pairing_code(code: &str, expires_at: f64, server_time: Option<f64>) -> Option<PairingCode> {
@@ -505,6 +497,8 @@ mod tests {
                 DisplayEffect::Pairing => "pairing",
                 DisplayEffect::Offline => "offline",
                 DisplayEffect::Navigate(_) => "navigate",
+                DisplayEffect::Keep { online: true, .. } => "keep",
+                DisplayEffect::Keep { online: false, .. } => "keep during the outage",
                 DisplayEffect::Refresh => "refresh",
                 DisplayEffect::Power(_) => "power",
             };
@@ -671,5 +665,51 @@ mod tests {
             None
         );
         assert_eq!(effects.0.lock().unwrap().last(), Some(&"pairing"));
+    }
+
+    #[test]
+    fn a_remote_screen_keeps_its_page_while_the_link_is_down() {
+        let directory = tempfile::tempdir().unwrap();
+        let effects = Arc::new(FakeEffects::default());
+        let state = Arc::new(
+            AgentState::open(
+                directory.path(),
+                &[OUTPUT.to_owned()],
+                AgentAddresses {
+                    remote_url: "https://controller.example.test".to_owned(),
+                    ..AgentAddresses::default()
+                },
+                effects.clone(),
+            )
+            .unwrap(),
+        );
+        let backend = RemoteAgentBackend::new(state.clone(), directory.path()).unwrap();
+        let shown_when_the_link = |up: bool| {
+            let mut inner = state.inner().unwrap();
+            inner.link_seen = up.then(Instant::now);
+            effects.0.lock().unwrap().clear();
+            refresh_remote_health(&state, &mut inner, OUTPUT).unwrap();
+            effects.0.lock().unwrap().clone()
+        };
+        backend
+            .enrol(
+                OUTPUT,
+                "fixture-screen-token",
+                "https://controller.example.test/pairing/success/fixture_ticket",
+            )
+            .unwrap();
+        assert_eq!(shown_when_the_link(false), ["offline"]);
+        assert_eq!(shown_when_the_link(true), ["navigate"]);
+
+        backend
+            .apply_legacy_state(OUTPUT, 1, "https://screen.example.test", "on")
+            .unwrap();
+        assert_eq!(shown_when_the_link(false), ["keep during the outage"]);
+        assert_eq!(shown_when_the_link(true), ["keep"]);
+
+        backend
+            .apply_legacy_state(OUTPUT, 2, "https://screen.example.test", "off")
+            .unwrap();
+        assert_eq!(shown_when_the_link(false), [""; 0]);
     }
 }
