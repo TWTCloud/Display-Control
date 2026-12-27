@@ -120,12 +120,15 @@ réponses sont en JSON :
 | `POST /relay/{resource}/{action}` | Ressources partagées |
 
 Partout ailleurs, le jeton est refusé : il ne donne accès ni au compte, ni aux jetons
-d’API, ni aux jetons d’enrôlement. Il cesse de fonctionner à sa date de fin, à sa
-révocation, à la suppression du compte ou après `restore-invalidate`. Reprendre le
-compte révoque tous ses jetons : récupération par e-mail, `reset-password`, ou nouveau
-`DISPLAY_ADMIN_PASSWORD` dans la configuration. Changer soi-même de mot de passe dans la
-console ne les révoque pas. Les jetons ne sont pas disponibles avec un mot de passe
-partagé.
+d’API, ni aux jetons d’enrôlement, ni aux pages enregistrées, ni au calendrier. Une page
+envoyée avec un jeton compte comme un changement à la main : elle reste jusqu’au
+prochain changement prévu par le [calendrier](exploitation.md#calendrier-daffichage).
+
+Le jeton cesse de fonctionner à sa date de fin, à sa révocation, à la suppression du
+compte ou après `restore-invalidate`. Reprendre le compte révoque tous ses jetons :
+récupération par e-mail, `reset-password`, ou nouveau `DISPLAY_ADMIN_PASSWORD` dans la
+configuration. Changer soi-même de mot de passe dans la console ne les révoque pas. Les
+jetons ne sont pas disponibles avec un mot de passe partagé.
 
 ## Migration et retour à la version Python
 
