@@ -1,6 +1,6 @@
 # Calendrier d’affichage de TWT Cast
 
-État au 27/12/2026 : étape 1 écrite, étape 2 à faire. Aucun essai sur un vrai écran. Constats relevés avant
+État au 27/12/2026 : étapes 1 et 2 écrites. Aucun essai sur un vrai écran. Constats relevés avant
 le codage, sur `main` à `6e4868f`. Ce qui a été fait autrement est dans [Écarts](#écarts-avec-ce-plan).
 Maquette : [`docs/maquettes/calendrier/`](../maquettes/calendrier/README.md).
 
