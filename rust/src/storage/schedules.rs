@@ -483,24 +483,24 @@ impl ScheduleStore {
         .optional()
     }
 
-    /// The identifier of `slot` is ignored: the stored one is returned. The slot
-    /// named by `giving_way` leaves the hours of the new one.
+    /// The identifier of `slot` is ignored: the stored one is returned.
+    /// The slots named by `giving_way` leave the hours of the new one.
     pub fn add_slot(
         &self,
         screen: &Screen,
         slot: &Slot,
         page_id: Option<&str>,
-        giving_way: Option<&str>,
+        giving_way: &[&str],
         now: Timestamp,
     ) -> Result<String, ScheduleError> {
         self.edit_slots(screen, now, |db| {
             if let Some(page) = page_id {
                 saved_page(db, &screen.workspace, page)?;
             }
-            if let Some(id) = giving_way {
+            for id in giving_way {
                 let (old, page) = slots(db, screen)?
                     .into_iter()
-                    .find(|(old, _)| old.id == id)
+                    .find(|(old, _)| old.id == *id)
                     .ok_or(ScheduleError::UnknownSlot)?;
                 db.execute("DELETE FROM schedule_slots WHERE id = ?", [id])?;
                 for part in old.beside(slot) {
@@ -1278,13 +1278,7 @@ mod tests {
         ) -> String {
             let page = page.map(|page| page.id.as_str());
             self.store
-                .add_slot(
-                    &hall(),
-                    &slot(days, hours.0, hours.1),
-                    page,
-                    None,
-                    local(at),
-                )
+                .add_slot(&hall(), &slot(days, hours.0, hours.1), page, &[], local(at))
                 .unwrap()
         }
     }
@@ -1351,7 +1345,7 @@ mod tests {
             "2027-01-04T08:00",
         );
         let add = |screen: &Screen, slot: &Slot, page: &str| {
-            fixture.store.add_slot(screen, slot, Some(page), None, now)
+            fixture.store.add_slot(screen, slot, Some(page), &[], now)
         };
         let night = slot(weekly(&[Weekday::Monday]), "01:00", "03:00");
         let Err(ScheduleError::Conflict(conflict)) = add(&hall(), &night, &lunch.id) else {
@@ -1418,7 +1412,7 @@ mod tests {
         assert_eq!(
             fixture
                 .store
-                .add_slot(&hall(), &more, None, None, local("2027-01-01T08:00")),
+                .add_slot(&hall(), &more, None, &[], local("2027-01-01T08:00")),
             Err(ScheduleError::TooManySlots)
         );
     }
@@ -1614,7 +1608,7 @@ mod tests {
             let slot = slot(weekly(&[Weekday::Wednesday]), hours.0, hours.1);
             let page = Some(snack.id.as_str());
             let store = &fixture.store;
-            store.add_slot(&hall(), &slot, page, Some(giving_way), local(now))
+            store.add_slot(&hall(), &slot, page, &[giving_way], local(now))
         };
 
         // It meets another slot too: nothing changes.
@@ -1656,7 +1650,7 @@ mod tests {
         let snack = slot(weekly(&[Weekday::Monday]), "14:00", "15:00");
         fixture
             .store
-            .add_slot(&hall(), &snack, None, Some(&old), local("2027-01-04T13:00"))
+            .add_slot(&hall(), &snack, None, &[&old], local("2027-01-04T13:00"))
             .unwrap();
         assert_eq!(fixture.page_at("2027-01-04T13:59"), EVENING);
         assert_eq!(fixture.page_at("2027-01-04T14:00"), "");

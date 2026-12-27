@@ -1797,7 +1797,7 @@ mod tests {
         let schedules = &bench.app.schedules;
         assert_eq!(post("assign", "screen_id=hall").await.status, 200);
         schedules
-            .add_slot(&hall, &all_day, None, None, jiff::Timestamp::now())
+            .add_slot(&hall, &all_day, None, &[], jiff::Timestamp::now())
             .unwrap();
         let first = schedules.program(&hall).unwrap().unwrap().usual_url;
         assert_eq!(post("assign", "screen_id=hall").await.status, 200);

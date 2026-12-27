@@ -239,7 +239,7 @@ struct ScheduleForm {
     start: String,
     end: String,
     time: String,
-    /// The slot that leaves its hours to the new one.
+    /// The slots that leave their hours to the new one, separated by commas.
     giving_way: String,
     time_zone: String,
 }
@@ -442,9 +442,10 @@ fn add_slot(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message
         let page = app.schedules.page(&display.workspace_id, id)?;
         showable(app, display, &page.url)?;
     }
-    let giving_way = (!form.giving_way.is_empty()).then_some(form.giving_way.as_str());
+    let giving_way = form.giving_way.split(',').filter(|id| !id.is_empty());
+    let giving_way: Vec<_> = giving_way.collect();
     app.schedules
-        .add_slot(&screen(display), &slot, form.page(), giving_way, now)?;
+        .add_slot(&screen(display), &slot, form.page(), &giving_way, now)?;
     let label = &display.label;
     Ok((
         format!("Le créneau est ajouté sur « {label} »."),

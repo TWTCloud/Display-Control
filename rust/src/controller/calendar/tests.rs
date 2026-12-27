@@ -175,7 +175,7 @@ impl Bench {
                 &screen(id),
                 &slot,
                 Some(&page.id),
-                None,
+                &[],
                 local("2027-01-04T08:00"),
             )
             .unwrap();

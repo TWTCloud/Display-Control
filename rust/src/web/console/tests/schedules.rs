@@ -228,6 +228,44 @@ async fn a_conflict_says_what_each_slot_could_keep() {
 }
 
 #[tokio::test]
+async fn several_slots_can_make_room_for_a_new_one() {
+    let restaurant = Restaurant::new().await;
+    let slots = format!("{HALL}/slots");
+    let slot =
+        |start: &str, end: &str| format!("page=&weekdays=1&first={MONDAY}&start={start}&end={end}");
+    restaurant.accepted(&slots, &slot("11:00", "13:00")).await;
+    restaurant.accepted(&slots, &slot("14:00", "16:00")).await;
+    let mut giving_way = Vec::new();
+    for _ in 0..2 {
+        let fields = format!(
+            "{}&giving_way={}",
+            slot("12:00", "15:00"),
+            giving_way.join(",")
+        );
+        let refused = restaurant.post(&slots, &fields).await.json();
+        let id = refused["conflict"]["slot"]["id"].as_str().unwrap();
+        giving_way.push(id.to_owned());
+    }
+    let fields = format!(
+        "{}&giving_way={}",
+        slot("12:00", "15:00"),
+        giving_way.join(",")
+    );
+    restaurant.accepted(&slots, &fields).await;
+    let runs = restaurant.hall(&format!("from={MONDAY}")).await["runs"].take();
+    let starts: Vec<_> = runs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| &run["start"])
+        .collect();
+    assert_eq!(
+        starts,
+        ["2045-01-02T11:00", "2045-01-02T12:00", "2045-01-02T15:00"]
+    );
+}
+
+#[tokio::test]
 async fn a_page_someone_chose_is_shown_with_its_end_until_the_schedule_resumes() {
     let restaurant = Restaurant::new().await;
     let later = format!("page=&weekdays=1&first={MONDAY}&start=11:30&end=14:30");
