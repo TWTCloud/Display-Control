@@ -161,6 +161,11 @@ impl Schedule {
             .min()
     }
 
+    /// Whether a slot is running or still to come.
+    pub fn is_ahead(&self, slot: &Slot, instant: Timestamp) -> bool {
+        self.runs(slot, instant).next().is_some()
+    }
+
     /// The runs of a slot that are not over at `instant`, in order.
     fn runs<'a>(&'a self, slot: &'a Slot, instant: Timestamp) -> impl Iterator<Item = Run<'a>> {
         slot.days

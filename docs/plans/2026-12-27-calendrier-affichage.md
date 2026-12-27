@@ -293,8 +293,9 @@ faire.
   est un changement à la main.
 - **Écran local éteint ou débranché** : un ordre qui part au même moment peut attendre une dizaine de secondes,
   le temps que l’essai en cours échoue.
-- **Rallumage** : le calendrier rallume ce qu’il a éteint, même si le créneau est supprimé entre-temps. La page
-  est envoyée avant l’allumage, pour ne pas revoir la précédente.
+- **Rallumage** : le calendrier rallume ce qu’il a éteint, même si le créneau est supprimé entre-temps. Un écran
+  éteint à la main reste éteint si son dernier créneau « Écran éteint » est supprimé ou terminé. La page est
+  envoyée avant l’allumage, pour ne pas revoir la précédente.
 - **Dernière nuit** : après minuit, un créneau commencé la veille ne se modifie plus « seulement ce jour-là ».
   Si une nuit est coupée en morceaux par un autre créneau, le morceau d’après minuit compte pour le lendemain :
   une copie qui commence ce jour-là le remplace. L’aperçu de la copie le montre.

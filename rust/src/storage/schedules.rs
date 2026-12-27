@@ -158,8 +158,8 @@ pub struct Program {
     pub usual_page_id: Option<String>,
     pub usual_url: String,
     pub manual: Option<ManualChange>,
-    /// It is off because of its schedule, or of someone who left it to its
-    /// schedule: it comes back on at the next change.
+    /// Its schedule switched it off: it comes back on even if the slot that did
+    /// is gone.
     pub turns_back_on: bool,
     pub refreshed_at: Option<Timestamp>,
     pub transport: String,
@@ -206,12 +206,13 @@ impl Program {
 
     /// `on`, `off`, or nothing when the schedule leaves the power alone.
     pub fn power_at(&self, now: Timestamp) -> Option<&str> {
-        let manual = self
-            .manual_at(now)
-            .and_then(|manual| manual.power.as_deref());
-        manual
+        self.manual_power_at(now)
             .or((self.slot_page_at(now) == Some(&SlotPage::Off)).then_some("off"))
-            .or(self.turns_back_on.then_some("on"))
+            .or(self.sets_power(now).then_some("on"))
+    }
+
+    pub fn manual_power_at(&self, now: Timestamp) -> Option<&str> {
+        self.manual_at(now)?.power.as_deref()
     }
 
     fn slot_page_at(&self, now: Timestamp) -> Option<&SlotPage> {
@@ -219,13 +220,16 @@ impl Program {
         self.slot_pages.get(&slot.id)
     }
 
+    fn sets_power(&self, now: Timestamp) -> bool {
+        self.turns_back_on || self.will_be_off(now)
+    }
+
     /// Whether a slot still to come, or running, switches the display off.
     fn will_be_off(&self, now: Timestamp) -> bool {
-        let yesterday = self.schedule.time_zone.to_datetime(now).date().yesterday();
-        self.schedule.slots.iter().any(|slot| {
-            let last = slot.days.period().1;
+        let mut slots = self.schedule.slots.iter();
+        slots.any(|slot| {
             self.slot_pages.get(&slot.id) == Some(&SlotPage::Off)
-                && last.is_none_or(|last| yesterday.as_ref().is_ok_and(|day| last >= *day))
+                && self.schedule.is_ahead(slot, now)
         })
     }
 
@@ -720,8 +724,8 @@ impl ScheduleStore {
         })
     }
 
-    /// Someone switched the display on or off. Without a slot that switches it
-    /// off, its power stays as it was left.
+    /// Someone switched the display on or off. It holds until the next change if
+    /// the schedule sets its power, and stays as it was left otherwise.
     pub fn power_chosen(
         &self,
         screen: &Screen,
@@ -735,13 +739,14 @@ impl ScheduleStore {
             };
             let followed = program.will_be_off(now);
             if followed {
-                db.execute(
-                    "UPDATE display_programs SET manual_power = ?, manual_at = ?
-                     WHERE workspace_id = ? AND display_id = ?",
-                    params![power, now.as_second(), screen.workspace, screen.id],
-                )?;
+                set_manual_power(db, screen, power, now)?;
+            } else {
+                forget_manual_power(db, screen)?;
             }
-            turn_back_on(db, screen, followed && power == "off")
+            if power == "on" || !followed {
+                turn_back_on(db, screen, false)?;
+            }
+            Ok(())
         })
     }
 
@@ -837,9 +842,9 @@ impl ScheduleStore {
             let state = |screen| {
                 let program = self.program_in(db, screen)?;
                 Ok(program.map(|program| {
-                    let slot = program.schedule.slot_at(now);
-                    let page = slot.and_then(|slot| program.slot_pages.get(&slot.id).cloned());
-                    (program.manual_at(now).is_some(), page)
+                    let page = program.slot_page_at(now).cloned();
+                    let held = program.manual_at(now).is_some();
+                    (page, held, program.sets_power(now), program.power)
                 }))
             };
             screens.iter().map(state).collect()
@@ -847,10 +852,12 @@ impl ScheduleStore {
         let before = states()?;
         let result = work(db)?;
         for ((screen, before), after) in screens.iter().zip(before).zip(states()?) {
-            let (Some((held, before)), Some((_, after))) = (before, after) else {
+            let (Some(before), Some(after)) = (before, after) else {
                 continue;
             };
-            if held && before == after {
+            let (page, held, did_set_power, _) = before;
+            let (new_page, _, sets_power, power) = after;
+            if held && page == new_page {
                 db.execute(
                     "UPDATE display_programs SET manual_at = ? WHERE display_id = ?",
                     params![now.as_second(), screen.id],
@@ -858,6 +865,12 @@ impl ScheduleStore {
                 self.keep_what_nothing_will_change(db, screen, now)?;
             } else {
                 forget_manual_change(db, screen)?;
+            }
+            if !sets_power {
+                forget_manual_power(db, screen)?;
+            } else if !did_set_power && power == "off" && new_page != Some(SlotPage::Off) {
+                // It was left off: that too holds until the next change.
+                set_manual_power(db, screen, "off", now)?;
             }
         }
         Ok(result)
@@ -1161,6 +1174,31 @@ fn saved_page(db: &Connection, workspace: &str, id: &str) -> Result<(), Schedule
 fn forget_manual_change(db: &Connection, screen: &Screen) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE display_programs SET manual_url = NULL, manual_power = NULL, manual_at = NULL
+         WHERE workspace_id = ? AND display_id = ?",
+        [&screen.workspace, &screen.id],
+    )?;
+    Ok(())
+}
+
+fn set_manual_power(
+    db: &Connection,
+    screen: &Screen,
+    power: &str,
+    now: Timestamp,
+) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE display_programs SET manual_power = ?, manual_at = ?
+         WHERE workspace_id = ? AND display_id = ?",
+        params![power, now.as_second(), screen.workspace, screen.id],
+    )?;
+    Ok(())
+}
+
+/// The schedule leaves the power alone: what was last asked for has no end.
+fn forget_manual_power(db: &Connection, screen: &Screen) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE display_programs SET manual_power = NULL,
+            manual_at = CASE WHEN manual_url IS NULL THEN NULL ELSE manual_at END
          WHERE workspace_id = ? AND display_id = ?",
         [&screen.workspace, &screen.id],
     )?;

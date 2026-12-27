@@ -189,10 +189,13 @@ async fn send_missing(
         .is_some_and(|due| program.refreshed_at.is_none_or(|done| done < due));
     let power = program.power_at(now);
     let mut loaded = missed_refresh;
+    // Asked once whatever is stored: the answer to an earlier order may be lost.
+    let first = program.turns_back_on != (power == Some("off"));
     if power == Some("off") {
-        // Said first: it must come back on even if the schedule changes meanwhile.
-        turn_back_on(orders, screen, program, true).await?;
-        if program.power != "off" {
+        // Someone who switched it off has already been obeyed.
+        if program.manual_power_at(now).is_none() && (first || program.power != "off") {
+            // Said first: it must come back on even if the schedule changes meanwhile.
+            turn_back_on(orders, screen, program, true).await?;
             give(orders, screen, program, "power", "off").await?;
         }
     } else {
@@ -206,7 +209,7 @@ async fn send_missing(
             give(orders, screen, program, "refresh", "").await?;
         }
         if power == Some("on") {
-            if program.power != "on" {
+            if first || program.power != "on" {
                 give(orders, screen, program, "power", "on").await?;
             }
             turn_back_on(orders, screen, program, false).await?;

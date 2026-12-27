@@ -247,6 +247,22 @@ impl Bench {
             .unwrap();
     }
 
+    /// Someone switches `hall` on or off.
+    async fn by_hand(&self, power: &str, at: &str) {
+        self.db
+            .execute("UPDATE displays SET power = ? WHERE id = 'hall'", [power])
+            .unwrap();
+        let schedules = &self.orders.schedules;
+        schedules
+            .power_chosen(&screen("hall"), power, local(at))
+            .unwrap();
+    }
+
+    async fn power_after(&self, at: &str) -> String {
+        self.follow(at).await.1.unwrap();
+        self.power("hall")
+    }
+
     /// The page and the number of orders the screen was given.
     fn asked(&self, id: &str) -> (String, i64) {
         self.db
@@ -376,6 +392,92 @@ async fn a_screen_someone_switches_off_comes_back_only_if_its_schedule_switches_
         assert_eq!(bench.asked("hall").0, USUAL);
         assert_eq!(bench.power("hall"), power, "night planned: {with_night}");
     }
+}
+
+/// The night between two days, and lunch every day.
+fn with_nights() -> (Bench, String) {
+    let bench = Bench::new();
+    bench.lunch("hall", "11:30", "14:30");
+    let night = bench.slot("hall", "23:00", "07:00", SlotContent::Off);
+    (bench, night)
+}
+
+#[tokio::test]
+async fn a_screen_left_off_stays_off_once_its_night_is_removed() {
+    let (bench, night) = with_nights();
+    bench.by_hand("off", "2027-01-04T09:30").await;
+    let schedules = &bench.orders.schedules;
+    let at = local("2027-01-04T10:00");
+    schedules
+        .delete_slot(&screen("hall"), &night, Reach::Always, at)
+        .unwrap();
+    for at in ["2027-01-04T10:01", "2027-01-04T11:30", "2027-01-05T07:00"] {
+        assert_eq!(bench.power_after(at).await, "off", "{at}");
+    }
+    // The calendar does not hold on to what was asked before either.
+    bench.by_hand("on", "2027-01-05T09:00").await;
+    assert_eq!(bench.power_after("2027-01-05T09:01").await, "on");
+}
+
+#[tokio::test]
+async fn a_screen_left_off_comes_back_at_the_next_change_once_it_has_nights() {
+    let bench = Bench::new();
+    bench.lunch("hall", "11:30", "14:30");
+    bench.by_hand("off", "2027-01-04T15:00").await;
+    assert_eq!(bench.power_after("2027-01-05T11:30").await, "off");
+    let night = Slot {
+        id: String::new(),
+        days: every_day(),
+        start: "23:00".parse().unwrap(),
+        end: "07:00".parse().unwrap(),
+    };
+    let at = local("2027-01-05T12:00");
+    let schedules = &bench.orders.schedules;
+    schedules
+        .add_slot(&screen("hall"), &night, SlotContent::Off, &[], at)
+        .unwrap();
+    assert_eq!(bench.power_after("2027-01-05T12:01").await, "off");
+    assert_eq!(bench.power_after("2027-01-05T14:30").await, "on");
+}
+
+#[tokio::test]
+async fn a_night_that_is_over_leaves_the_power_alone() {
+    let bench = Bench::new();
+    bench.lunch("hall", "11:30", "14:30");
+    let closed = Slot {
+        id: String::new(),
+        days: Days::Once(Date::constant(2027, 1, 4)),
+        start: "20:00".parse().unwrap(),
+        end: "22:00".parse().unwrap(),
+    };
+    let at = local("2027-01-04T08:00");
+    let schedules = &bench.orders.schedules;
+    schedules
+        .add_slot(&screen("hall"), &closed, SlotContent::Off, &[], at)
+        .unwrap();
+    assert_eq!(bench.power_after("2027-01-04T21:00").await, "off");
+    assert_eq!(bench.power_after("2027-01-04T22:00").await, "on");
+    bench.by_hand("off", "2027-01-05T09:00").await;
+    assert_eq!(bench.power_after("2027-01-05T11:30").await, "off");
+    bench.by_hand("on", "2027-01-08T09:00").await;
+    assert_eq!(bench.power_after("2027-01-08T09:01").await, "on");
+}
+
+/// The order was carried out, but its answer was lost: what is stored is wrong.
+#[tokio::test]
+async fn the_power_does_not_depend_on_an_answer_that_was_lost() {
+    let bench = Bench::new();
+    let (address, fingerprint, asked) = agent(bench.directory.path()).await;
+    bench.moves("bar", &address, &fingerprint);
+    bench.slot("bar", "23:00", "07:00", SlotContent::Off);
+    for (at, stored) in [("2027-01-04T23:00", "off"), ("2027-01-05T07:00", "on")] {
+        bench
+            .db
+            .execute("UPDATE displays SET power = ? WHERE id = 'bar'", [stored])
+            .unwrap();
+        bench.follow_on("bar", at).await.1.unwrap();
+    }
+    assert_eq!(*asked.lock().unwrap(), ["off", "on"]);
 }
 
 #[tokio::test]
