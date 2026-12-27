@@ -1,6 +1,8 @@
-# Installer Display Control avec Docker
+# Installer la bêta 0.8.3 avec Docker
 
-[Préversion v0.8.3-beta1](https://github.com/TWTCloud/Display-Control/releases/tag/v0.8.3-beta1) · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/display-control)
+Cette bêta a été publiée sous l’ancien nom de TWT Cast, Display Control : son interface, son image et son service Compose le portent encore. Pour la suite, voir [passer à TWT Cast](passage-twt-cast.md).
+
+[Préversion v0.8.3-beta1](https://github.com/TWTCloud/twt-cast/releases/tag/v0.8.3-beta1) · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/display-control)
 
 Cette préversion distribue l’image publique historique **0.8.3-beta.1**, pour **Linux x86-64 (`linux/amd64`)**. Docker installe le contrôleur web et l’agent Python dans un conteneur Debian 13. Il n’installe ni service natif, ni paquet APT sur l’hôte.
 
@@ -10,8 +12,8 @@ Prérequis : un hôte Linux x86-64, Docker Engine et le plugin Docker Compose v2
 Depuis un dossier de travail vide :
 
 ```bash
-git clone --branch v0.8.3-beta1 --depth 1 https://github.com/TWTCloud/Display-Control.git
-cd Display-Control
+git clone --branch v0.8.3-beta1 --depth 1 https://github.com/TWTCloud/twt-cast.git
+cd twt-cast
 docker compose -f compose/controller.yaml pull
 docker compose -f compose/controller.yaml up -d
 docker compose -f compose/controller.yaml logs --tail 20
@@ -63,7 +65,7 @@ Le [guide d’exploitation](exploitation.md) décrit l’appairage, les écrans 
 
 ## Sources et licences
 
-[Dépôt public](https://github.com/TWTCloud/Display-Control) · [Sources historiques](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1).
-Display Control est sous [AGPL-3.0-only](../LICENSE) ; les composants tiers gardent leurs licences, décrites dans les [notices](../THIRD_PARTY_NOTICES.md).
+[Dépôt public](https://github.com/TWTCloud/twt-cast) · [Sources historiques](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1).
+TWT Cast est sous [AGPL-3.0-only](../LICENSE) ; les composants tiers gardent leurs licences, décrites dans les [notices](../THIRD_PARTY_NOTICES.md).
 
 Une installation APT native n’est pas distribuée par cette Release Docker.

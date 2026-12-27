@@ -80,7 +80,7 @@ impl Settings {
         let directory = match env::var_os("DISPLAY_DATA_DIR") {
             Some(value) if value.is_empty() => PathBuf::from("."),
             Some(value) => value.into(),
-            None => PathBuf::from("/var/lib/display-control"),
+            None => PathBuf::from("/var/lib/twt-cast"),
         };
         Ok(Self {
             directory,

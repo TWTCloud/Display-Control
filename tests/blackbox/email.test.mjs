@@ -19,7 +19,7 @@ const smtpUser = "smtp-fixture";
 const smtpPassword = "synthetic-smtp-fixture-password";
 
 async function smtpFixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), "display-control-smtp-"));
+  const directory = await mkdtemp(join(tmpdir(), "twt-cast-smtp-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const cert = join(directory, "smtp.pem");
   const key = join(directory, "smtp.key");
@@ -28,7 +28,7 @@ async function smtpFixture(t) {
   const request = join(directory, "smtp.csr");
   const extensions = join(directory, "smtp-extensions.cnf");
   await exec("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-    "-subj", "/CN=Display Control SMTP Fixture", "-addext", "basicConstraints=critical,CA:TRUE",
+    "-subj", "/CN=TWT Cast SMTP Fixture", "-addext", "basicConstraints=critical,CA:TRUE",
     "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", rootKey, "-out", root]);
   await exec("openssl", ["req", "-new", "-newkey", "rsa:2048", "-nodes",
     "-subj", `/CN=${loopback}`, "-keyout", key, "-out", request]);
@@ -112,7 +112,7 @@ async function mailToken(fixture, index, path) {
   while (fixture.messages.length <= index && performance.now() < until) await delay(20);
   const message = fixture.messages[index];
   assert.ok(message, `E-mail attendu. Étapes SMTP observées : ${[...fixture.stages].join(", ") || "aucune"}.`);
-  assert.ok(message.from.includes("display-control@example.test") && message.to.includes(recipient));
+  assert.ok(message.from.includes("twt-cast@example.test") && message.to.includes(recipient));
   const [headers, ...parts] = message.body.split("\r\n\r\n");
   const body = parts.join("\r\n\r\n");
   const mime = /Content-Transfer-Encoding:\s*base64/i.test(headers)
@@ -137,7 +137,7 @@ test("E-mail TLS, activation, récupération et révocation des sessions", { tim
     DISPLAY_PUBLIC_URL: origin, DISPLAY_SIGNUP_ENABLED: "true",
     DISPLAY_SMTP_HOST: loopback, DISPLAY_SMTP_PORT: smtp.port, DISPLAY_SMTP_SECURITY: "tls",
     DISPLAY_SMTP_USER: smtpUser, DISPLAY_SMTP_PASSWORD: smtpPassword,
-    DISPLAY_SMTP_CA_FILE: smtp.root, DISPLAY_MAIL_FROM: "display-control@example.test",
+    DISPLAY_SMTP_CA_FILE: smtp.root, DISPLAY_MAIL_FROM: "twt-cast@example.test",
   } });
   const authority = new URL(origin).host;
   const first = app.client(authority);

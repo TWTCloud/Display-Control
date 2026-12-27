@@ -7,8 +7,8 @@ le relais, MQTT, l'e-mail et la livraison de la console web. Les trames du lecte
 [contrat lecteur v2](../../contracts/reader-v2-tables.md).
 
 La commande de démarrage et celle de la CLI sont choisies par
-`DISPLAY_CONTROL_COMMAND`. Ce réglage de test contient les arguments au format
-JSON et prend par défaut la valeur `["display-control"]`, le binaire livré
+`TWT_CAST_COMMAND`. Ce réglage de test contient les arguments au format
+JSON et prend par défaut la valeur `["twt-cast"]`, le binaire livré
 dans l'image candidate.
 
 Le conteneur de qualification utilise sa propre boucle locale et des fichiers
@@ -21,4 +21,4 @@ résident dans le conteneur de test.
 Le scénario historique compare les objets SQLite d'une base Rust vierge
 et d'une base Python migrée. Il vérifie les données après l'ouverture et
 la restauration par le binaire livré. La CI Rust exerce aussi cette
-compatibilité via le binaire de test `display-control-storage`.
+compatibilité via le binaire de test `twt-cast-storage`.

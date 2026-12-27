@@ -7,14 +7,14 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { csrfToken, legacyController, login, runCli, startController } from "./support.mjs";
+import { enrolScreen, fixtureUrl, sendForm } from "./legacy-screen.mjs";
+import { legacyController, login, runCli, startController } from "./support.mjs";
 import { connectWire } from "./wire.mjs";
 
 const run = promisify(execFile);
-const storageExecutable = process.env.DISPLAY_CONTROL_STORAGE_COMMAND;
-const expectedSchema = process.env.DISPLAY_CONTROL_EXPECTED_SCHEMA;
+const storageExecutable = process.env.TWT_CAST_STORAGE_COMMAND;
+const expectedSchema = process.env.TWT_CAST_EXPECTED_SCHEMA;
 const dbName = "controller.sqlite3";
-const fixtureUrl = "https://content.example.invalid/avant-portage";
 const account = { email: "migration@example.invalid", password: "synthetic-migration-password" };
 
 function parseJson(text, operation) {
@@ -30,16 +30,6 @@ async function cli(args, options, stderr = "") {
   assert.equal(result.status, 0, args[0]);
   assert.ok(result.stderr === stderr, `${args[0]} doit fournir le diagnostic attendu.`);
   return parseJson(result.stdout, args[0]);
-}
-
-async function sendForm(client, pagePath, action, fields, status = 302) {
-  const page = await client.request(pagePath);
-  assert.equal(page.status, 200, pagePath);
-  const response = await client.request(action, {
-    method: "POST", form: { ...fields, csrf: csrfToken(page.body, action) },
-  });
-  assert.equal(response.status, status, action);
-  return response.body;
 }
 
 async function sqliteJson(file, query) {
@@ -87,42 +77,8 @@ async function verifyHistoricalBackup(file, expected) {
   assert.deepEqual(await readDatabase(file), expected);
 }
 
-async function enrolScreen(t, app, client) {
-  const helloPath = new URL("../fixtures/reader/valid/hello_docker_enrolment_token.json", import.meta.url);
-  const hello = parseJson(await readFile(helloPath, "utf8"), "Fixture hello Docker");
-  const tokenPage = await sendForm(client, "/", "/remote/tokens", {}, 200);
-  const enrolment = tokenPage.match(/DISPLAY_ENROLMENT_TOKEN=([\w-]+)/);
-  assert.ok(enrolment, "Le contrôleur historique fournit un jeton d’enrôlement.");
-  const wire = await connectWire(t, { port: app.port, ca: app.ca, path: "/v2/readers/ws" });
-  wire.send({ ...hello, enrolment_token: enrolment[1] });
-  const [enrolled] = (await wire.read("enrolled")).screens;
-  assert.ok(enrolled?.screen_token, "Un jeton est fourni à l’écran historique.");
-  const [binding] = (await wire.read("welcome")).surfaces;
-  await wire.read("snapshot");
-  await sendForm(client, "/", `/displays/${binding.surface_id}/url`, { value: fixtureUrl });
-  const state = await wire.read("state");
-  assert.deepEqual(state.content, { kind: "web_url", url: fixtureUrl });
-  wire.send({
-    protocol_version: 2, type: "state_ack", output: state.output,
-    generation: state.generation, revision: state.revision, status: "applied",
-  });
-  await sendForm(client, "/", `/displays/${binding.surface_id}/refresh`, {});
-  const command = await wire.read("command");
-  const identity = { output: command.output, generation: command.generation, command_id: command.command_id };
-  wire.send({ protocol_version: 2, type: "command_received", ...identity });
-  await wire.read("execute_grant");
-  wire.send({ protocol_version: 2, type: "command_result", ...identity, status: "applied" });
-  wire.send({ protocol_version: 2, type: "heartbeat" });
-  await wire.read("heartbeat_ack");
-
-  const { enrolment_token: _placeholder, ...resume } = hello;
-  const [surface] = resume.surfaces;
-  resume.surfaces = [{ ...surface, screen_token: enrolled.screen_token, applied_revision: state.revision }];
-  return { resume, binding, revision: state.revision };
-}
-
 async function createHistoricalFixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), "display-control-legacy-"));
+  const directory = await mkdtemp(join(tmpdir(), "twt-cast-legacy-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const original = join(directory, "original");
   const invalidated = join(directory, "invalidated-by-python");

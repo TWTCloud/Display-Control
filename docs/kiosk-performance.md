@@ -17,7 +17,7 @@ Debian et conserve le rendu logiciel avec `LIBGL_ALWAYS_SOFTWARE=true`.
 Les valeurs ci-dessous ont été relevées sur la page locale d'appairage avec le
 responsive actif, dans le conteneur Docker.
 
-| Résolution VGA | CPU du conteneur `display-control` | Moyenne |
+| Résolution VGA | CPU du conteneur `twt-cast` | Moyenne |
 | --- | --- | ---: |
 | 1280 × 720 à 60 Hz | 34,97 %, 35,20 %, 36,19 %, 34,97 %, 35,43 % | 35,6 % |
 | 1920 × 1080 à 60 Hz | 72,28 %, 73,03 %, 72,24 %, 72,19 %, 74,09 % | 72,8 % |

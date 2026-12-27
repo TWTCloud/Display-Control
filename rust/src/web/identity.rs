@@ -354,8 +354,8 @@ fn failed(app: &App, view: View, error: FederationError) -> Result<Response, Web
         ),
         FederationError::UnknownIdentity => (
             StatusCode::FORBIDDEN,
-            "Aucun compte Display Control n’est lié à cette identité.",
-            "No Display Control account is linked to this identity.",
+            "Aucun compte TWT Cast n’est lié à cette identité.",
+            "No TWT Cast account is linked to this identity.",
         ),
         FederationError::LinkRequired => (
             StatusCode::FORBIDDEN,

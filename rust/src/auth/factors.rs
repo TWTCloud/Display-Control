@@ -15,7 +15,7 @@ use totp_rs::{Algorithm, Builder, Totp};
 const TOTP_SECRET_BYTES: usize = 20;
 const TOTP_STEP_SECONDS: u64 = 30;
 const TOTP_DIGITS: u8 = 6;
-const TOTP_ISSUER: &str = "Display Control";
+const TOTP_ISSUER: &str = "TWT Cast";
 const URI_VALUE: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'.')
@@ -232,8 +232,8 @@ mod tests {
         assert_eq!(BASE32_NOPAD.decode(secret.as_bytes()).unwrap().len(), 20);
         assert_eq!(
             totp_uri("JBSWY3DPEHPK3PXP", "a+b@example.test"),
-            "otpauth://totp/Display%20Control:a%2Bb@example.test\
-             ?secret=JBSWY3DPEHPK3PXP&issuer=Display%20Control&algorithm=SHA1&digits=6&period=30"
+            "otpauth://totp/TWT%20Cast:a%2Bb@example.test\
+             ?secret=JBSWY3DPEHPK3PXP&issuer=TWT%20Cast&algorithm=SHA1&digits=6&period=30"
         );
     }
 

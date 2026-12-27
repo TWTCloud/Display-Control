@@ -18,16 +18,16 @@ if [[ "${1:-}" == --image ]]; then
   docker image inspect "$application" >/dev/null
 else
   [[ $# -le 1 ]]
-  controller="$(realpath "${1:-$root/rust/target/debug/display-control}")"
+  controller="$(realpath "${1:-$root/rust/target/debug/twt-cast}")"
   [[ -x "$controller" ]]
-  mounts=(--mount "type=bind,source=$controller,target=/usr/local/bin/display-control,readonly")
+  mounts=(--mount "type=bind,source=$controller,target=/usr/local/bin/twt-cast,readonly")
 fi
 suffix="${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
-keycloak="display-control-keycloak-$suffix"
-runner="display-control-oidc-$suffix"
+keycloak="twt-cast-keycloak-$suffix"
+runner="twt-cast-oidc-$suffix"
 runner_image="$runner:tests"
 keycloak_image=quay.io/keycloak/keycloak:26.8.3
-fixture="$root/tests/blackbox/fixtures/keycloak/display-control-ci-realm.json"
+fixture="$root/tests/blackbox/fixtures/keycloak/twt-cast-ci-realm.json"
 work="$(mktemp -d "${RUNNER_TEMP:?}/$runner.XXXXXXXX")"
 
 cleanup() {
@@ -51,7 +51,7 @@ DOCKERFILE
 
 umask 077
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -sha256 \
-  -subj '/CN=Display Control Keycloak CI CA' \
+  -subj '/CN=TWT Cast Keycloak CI CA' \
   -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
   -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$work/ca.key" -out "$work/ca.pem" > /dev/null 2>&1
@@ -73,7 +73,7 @@ chmod 0644 "$work/ca.pem" "$work/keycloak.pem" "$work/keycloak.key"
 # The two containers share only this namespace's loopback interface.
 docker run --pull never --detach --init --name "$keycloak" --network none \
   --cap-drop ALL --security-opt no-new-privileges --memory 1536m \
-  --mount "type=bind,source=$fixture,target=/opt/keycloak/data/import/display-control-ci-realm.json,readonly" \
+  --mount "type=bind,source=$fixture,target=/opt/keycloak/data/import/twt-cast-ci-realm.json,readonly" \
   --mount "type=bind,source=$work/keycloak.pem,target=/tmp/keycloak.pem,readonly" \
   --mount "type=bind,source=$work/keycloak.key,target=/tmp/keycloak.key,readonly" \
   "$keycloak_image" start-dev --import-realm --hostname=https://127.0.0.2:8443 \
@@ -86,8 +86,8 @@ if ! timeout --kill-after=10s 210s docker run --pull never --rm --init --name "$
   "${mounts[@]}" \
   --mount "type=bind,source=$root/tests/blackbox,target=/contract-tests/blackbox,readonly" \
   --mount "type=bind,source=$work/ca.pem,target=/keycloak-ca.pem,readonly" \
-  --env HOME=/tmp --env DISPLAY_CONTROL_KEYCLOAK_FIXTURE=1 \
-  --env DISPLAY_CONTROL_KEYCLOAK_CA=/keycloak-ca.pem --env SSL_CERT_FILE=/keycloak-ca.pem \
+  --env HOME=/tmp --env TWT_CAST_KEYCLOAK_FIXTURE=1 \
+  --env TWT_CAST_KEYCLOAK_CA=/keycloak-ca.pem --env SSL_CERT_FILE=/keycloak-ca.pem \
   --entrypoint /usr/bin/node "$runner_image" --test /contract-tests/blackbox/oidc.test.mjs; then
   docker inspect --format 'Keycloak container status={{.State.Status}} exit={{.State.ExitCode}}' \
     "$keycloak" >&2 || true

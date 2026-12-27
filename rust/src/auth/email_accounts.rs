@@ -429,7 +429,7 @@ fn log_request(event: &str, ip: &str, key: &str) {
 fn signup_message(locale: Locale, url: &str, token: Option<&str>) -> (&'static str, String) {
     match (locale, token) {
         (Locale::French, None) => (
-            "Votre compte Display Control",
+            "Votre compte TWT Cast",
             format!(
                 "Un compte existe déjà pour cette adresse.\n\nConnexion : {url}/login\n\
                      Mot de passe oublié : {url}/recover\n"
@@ -438,14 +438,14 @@ fn signup_message(locale: Locale, url: &str, token: Option<&str>) -> (&'static s
         (Locale::French, Some(token)) => (
             "Confirmez votre adresse e-mail",
             format!(
-                "Confirmez votre adresse pour activer votre compte Display Control.\n\n\
+                "Confirmez votre adresse pour activer votre compte TWT Cast.\n\n\
                      {url}/join#t={token}\n\nCe lien est valable 24 heures. \
                      Pour finaliser, ressaisissez le mot de passe choisi à l’inscription. \
                      Si vous n’avez pas demandé ce compte, ignorez ce message.\n"
             ),
         ),
         (Locale::English, None) => (
-            "Your Display Control account",
+            "Your TWT Cast account",
             format!(
                 "An account already exists for this address.\n\nSign in: {url}/login\n\
                      Forgot your password: {url}/recover\n"
@@ -454,7 +454,7 @@ fn signup_message(locale: Locale, url: &str, token: Option<&str>) -> (&'static s
         (Locale::English, Some(token)) => (
             "Confirm your email address",
             format!(
-                "Confirm your address to activate your Display Control account.\n\n\
+                "Confirm your address to activate your TWT Cast account.\n\n\
                      {url}/join#t={token}\n\nThis link is valid for 24 hours. \
                      To finish, re-enter the password you chose when signing up. \
                      If you did not request this account, ignore this message.\n"
@@ -468,7 +468,7 @@ fn recovery_message(locale: Locale, url: &str, token: &str) -> (&'static str, St
         Locale::French => (
             "Réinitialisez votre mot de passe",
             format!(
-                "Pour choisir un nouveau mot de passe Display Control :\n\n\
+                "Pour choisir un nouveau mot de passe TWT Cast :\n\n\
                      {url}/recover#t={token}\n\n\
                      Ce lien est valable une heure. Le second facteur reste actif.\n\
                      Si vous n’avez rien demandé, ignorez ce message.\n"
@@ -477,7 +477,7 @@ fn recovery_message(locale: Locale, url: &str, token: &str) -> (&'static str, St
         Locale::English => (
             "Reset your password",
             format!(
-                "To choose a new Display Control password:\n\n\
+                "To choose a new TWT Cast password:\n\n\
                      {url}/recover#t={token}\n\n\
                      This link is valid for one hour. Your second factor remains enabled.\n\
                      If you did not request this, ignore this message.\n"

@@ -1,0 +1,47 @@
+---
+# Installation faite quand TWT Cast s'appelait Display Control : mêmes données, donc
+# mêmes comptes et mêmes écrans appairés. Chaque étape supporte une reprise.
+- name: Lire l'ancien service systemd
+  ansible.builtin.stat:
+    path: /etc/systemd/system/display-control.service
+  register: twt_cast_former_service
+
+- name: Arrêter l'ancien service systemd
+  ansible.builtin.systemd:
+    name: display-control.service
+    enabled: false
+    state: stopped
+  when: twt_cast_former_service.stat.exists
+
+- name: Retirer l'ancien conteneur
+  ansible.builtin.command:
+    cmd: docker compose --env-file /opt/display-control/.env -f /opt/display-control/compose/compose.yaml down
+  changed_when: true
+
+- name: Lire l'ancien dossier de données
+  ansible.builtin.command:
+    cmd: sed -n 's/^DISPLAY_DATA_PATH=//p' /opt/display-control/.env
+  register: twt_cast_former_data
+  changed_when: false
+
+- name: Déplacer les données, conteneur arrêté
+  ansible.builtin.command:
+    argv: [mv, -T, --, "{{ twt_cast_former_data.stdout }}", "{{ twt_cast_data_dir }}"]
+    creates: "{{ twt_cast_data_dir }}"
+    removes: "{{ twt_cast_former_data.stdout }}"
+
+- name: Retirer l'ancien démarrage automatique
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][twt_cast_user][4] }}/.config/autostart/display-control.desktop"
+    state: absent
+  when: twt_cast_role in ['client', 'both']
+
+- name: Retirer les fichiers de l'ancien nom
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/display-control.service
+    - /usr/local/bin/display-control-start
+    - /opt/display-control/compose
+    - /opt/display-control/.env

@@ -35,15 +35,15 @@ fi
 
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH="$epoch"
 snapshot="git$(date -u -d "@$epoch" +%Y%m%d).g${commit:0:7}"
-if [[ -n "${DISPLAY_CONTROL_BUILD_ORDINAL:-}" ]]; then
-  [[ "$DISPLAY_CONTROL_BUILD_ORDINAL" =~ ^[1-9][0-9]{0,14}$ ]] || fail 'Invalid build ordinal.'
-  snapshot="r${DISPLAY_CONTROL_BUILD_ORDINAL}.g${commit:0:7}"
+if [[ -n "${TWT_CAST_BUILD_ORDINAL:-}" ]]; then
+  [[ "$TWT_CAST_BUILD_ORDINAL" =~ ^[1-9][0-9]{0,14}$ ]] || fail 'Invalid build ordinal.'
+  snapshot="r${TWT_CAST_BUILD_ORDINAL}.g${commit:0:7}"
 fi
 app_version="0.8.3-beta1.$snapshot"
 debian_version="0.8.3~beta1+$snapshot-1"
 export APP_VERSION="$app_version" APP_BUILD_ID="$commit"
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/display-control-deb.XXXXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/twt-cast-deb.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 source="$work/source"
 mkdir "$source" "$work/binaries"
@@ -52,8 +52,8 @@ packaging="$source/packaging/public-debian"
 target=x86_64-unknown-linux-gnu
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 export CARGO_TARGET_DIR="$work/target" CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-export RUSTFLAGS="--remap-path-prefix=$source=/usr/src/display-control --remap-path-prefix=$work=/usr/src/display-control-build --remap-path-prefix=$cargo_home=/usr/src/cargo"
-export CFLAGS="-ffile-prefix-map=$work=/usr/src/display-control-build"
+export RUSTFLAGS="--remap-path-prefix=$source=/usr/src/twt-cast --remap-path-prefix=$work=/usr/src/twt-cast-build --remap-path-prefix=$cargo_home=/usr/src/cargo"
+export CFLAGS="-ffile-prefix-map=$work=/usr/src/twt-cast-build"
 export CXXFLAGS="$CFLAGS"
 
 (
@@ -62,18 +62,18 @@ export CXXFLAGS="$CFLAGS"
   npm ci --no-audit --no-fund
   npm run build
 )
-export DISPLAY_CONTROL_REQUIRE_CONSOLE=1
+export TWT_CAST_REQUIRE_CONSOLE=1
 
 compile() {
   (
     cd "$source/rust"
-    cargo build --release --locked --target "$target" --bin display-control "$@"
+    cargo build --release --locked --target "$target" --bin twt-cast "$@"
   )
 }
 compile --no-default-features
-install -m 0755 "$CARGO_TARGET_DIR/$target/release/display-control" "$work/binaries/display-control"
+install -m 0755 "$CARGO_TARGET_DIR/$target/release/twt-cast" "$work/binaries/twt-cast"
 compile
-install -m 0755 "$CARGO_TARGET_DIR/$target/release/display-control" "$work/binaries/display-control-kiosk"
+install -m 0755 "$CARGO_TARGET_DIR/$target/release/twt-cast" "$work/binaries/twt-cast-kiosk"
 
 hash_list() {
   LC_ALL=C sort -z | xargs -0r sha256sum |
@@ -81,7 +81,7 @@ hash_list() {
 }
 (
   cd "$source"
-  find rust display_control console \( -path console/node_modules -o -path console/dist \) -prune \
+  find rust twt_cast console \( -path console/node_modules -o -path console/dist \) -prune \
     -o -type f ! -name '*.py' -print0 | hash_list
 ) > "$work/source-files.json"
 (
@@ -90,7 +90,7 @@ hash_list() {
 ) > "$work/recipe-files.json"
 (
   cd "$work/binaries"
-  printf '%s\0' display-control display-control-kiosk | hash_list
+  printf '%s\0' twt-cast twt-cast-kiosk | hash_list
 ) > "$work/binaries.json"
 builder="$(dpkg-deb --version)"
 builder="${builder%%$'\n'*}"
@@ -100,7 +100,7 @@ changelog_date="$(date -u -d "@$epoch" --rfc-email)"
 assemble() {
   local output="$1" assembly="$2" package stage architecture archive installed_size doc checksum
   mkdir "$assembly" "$assembly/artifacts"
-  for package in display-control display-control-server display-control-client; do
+  for package in twt-cast twt-cast-server twt-cast-client; do
     stage="$assembly/$package"
     mkdir "$stage"
     cp -a "$packaging/files/$package/." "$stage/"
@@ -111,23 +111,23 @@ assemble() {
     find "$stage" -type f -exec chmod 0644 {} +
 
     case "$package" in
-      display-control)
+      twt-cast)
         architecture=amd64
-        install -D -m 0755 "$work/binaries/display-control" \
-          "$stage/usr/lib/display-control/display-control"
-        chmod 0755 "$stage/usr/bin/display-control"
+        install -D -m 0755 "$work/binaries/twt-cast" \
+          "$stage/usr/lib/twt-cast/twt-cast"
+        chmod 0755 "$stage/usr/bin/"{twt-cast,display-control}
         for doc in LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv; do
-          install -D -m 0644 "$source/$doc" "$stage/usr/share/doc/display-control/$doc"
+          install -D -m 0644 "$source/$doc" "$stage/usr/share/doc/twt-cast/$doc"
         done
-        install -m 0644 "$packaging/README.md" "$stage/usr/share/doc/display-control/debian-installation.md"
+        install -m 0644 "$packaging/README.md" "$stage/usr/share/doc/twt-cast/debian-installation.md"
         ;;
-      display-control-client)
+      twt-cast-client)
         architecture=amd64
-        install -D -m 0755 "$work/binaries/display-control-kiosk" \
-          "$stage/usr/lib/display-control/display-control-kiosk"
-        chmod 0755 "$stage/usr/bin/display-control-client"
+        install -D -m 0755 "$work/binaries/twt-cast-kiosk" \
+          "$stage/usr/lib/twt-cast/twt-cast-kiosk"
+        chmod 0755 "$stage/usr/bin/"{twt-cast-client,display-control-client}
         ;;
-      display-control-server)
+      twt-cast-server)
         architecture=all
         chmod 0755 "$stage/DEBIAN/"{postinst,prerm,postrm}
         ;;
@@ -136,17 +136,17 @@ assemble() {
     mkdir -p "$stage/usr/share/doc/$package"
     cat > "$stage/usr/share/doc/$package/copyright" <<'COPYRIGHT'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: Display Control
-Source: https://github.com/TWTCloud/Display-Control
+Upstream-Name: TWT Cast
+Source: https://github.com/TWTCloud/twt-cast
 
 Files: *
-Copyright: 2026 Display Control contributors
+Copyright: 2026 TWT Cast contributors
 License: AGPL-3
- The complete license is provided in /usr/share/doc/display-control/LICENSE.
+ The complete license is provided in /usr/share/doc/twt-cast/LICENSE.
  See THIRD_PARTY_NOTICES.md in the same directory for third-party notices.
 COPYRIGHT
     {
-      printf 'display-control (%s) unstable; urgency=medium\n\n' "$debian_version"
+      printf 'twt-cast (%s) unstable; urgency=medium\n\n' "$debian_version"
       printf '  * Development build of commit %s.\n' "$commit"
       printf '  * No automatic service activation, signing or repository publication.\n\n'
       printf ' -- TWT Cloud <98914022+williamboglietti@users.noreply.github.com>  %s\n' "$changelog_date"
@@ -187,7 +187,7 @@ COPYRIGHT
       >> "$assembly/packages.jsonl"
   done
 
-  jq -n --arg source_repository 'https://github.com/TWTCloud/Display-Control' \
+  jq -n --arg source_repository 'https://github.com/TWTCloud/twt-cast' \
     --arg source_commit "$commit" --arg application_tree "$application_tree" \
     --arg application_version "$app_version" --arg debian_version "$debian_version" \
     --argjson source_date_epoch "$epoch" --arg builder "$builder" --arg compiler "$compiler" \

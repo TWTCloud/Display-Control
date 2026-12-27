@@ -4,7 +4,7 @@ Interface de la maquette (branche `design/maquette-display-control`) portée dan
 
 ## Principes
 
-- La console est servie sous `/app/`, **seulement si** `DISPLAY_CONTROL_CONSOLE_APP=1`. Sans la variable, `/` et toutes
+- La console est servie sous `/app/`, **seulement si** `TWT_CAST_CONSOLE_APP=1`. Sans la variable, `/` et toutes
   les pages actuelles gardent leur fonctionnement. Leur apparence change dans les deux cas : c’est le lot 5.
 - Le moteur ne change pas. La console lit un état en JSON et envoie **les mêmes formulaires** que les pages actuelles,
   avec le même cookie, le même jeton CSRF et les mêmes contrôles ; seul le format de la réponse est négocié

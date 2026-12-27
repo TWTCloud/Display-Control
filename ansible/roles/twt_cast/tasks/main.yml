@@ -1,0 +1,179 @@
+---
+- name: Vérifier la configuration du rôle
+  ansible.builtin.assert:
+    that:
+      - twt_cast_role in ['client', 'server', 'both']
+      - twt_cast_public_host | length > 0
+      - twt_cast_role == 'server' or twt_cast_user | length > 0
+      - twt_cast_role == 'server' or twt_cast_agent_host | length > 0
+      - twt_cast_role != 'both' or twt_cast_dashboard_output | length > 0
+      - twt_cast_role != 'both' or twt_cast_outputs | length > 0
+      - twt_cast_role == 'both' or twt_cast_dashboard_output | length == 0
+      - twt_cast_role == 'client' or twt_cast_admin_password | length >= 12
+      - not (twt_cast_mqtt_enabled | bool) or twt_cast_role in ['server', 'both']
+      - not (twt_cast_mqtt_enabled | bool) or twt_cast_mqtt_broker | length > 0
+      - not (twt_cast_mqtt_enabled | bool) or twt_cast_mqtt_hosts | length > 0
+    fail_msg: "Configuration TWT Cast incomplète : rôle, hôtes, sorties écran, utilisateur graphique, mot de passe ou MQTT."
+
+- name: Vérifier Docker Compose v2
+  ansible.builtin.command: docker compose version
+  changed_when: false
+
+- name: Vérifier la présence de UFW
+  ansible.builtin.command: which ufw
+  register: twt_cast_ufw
+  changed_when: false
+  failed_when: false
+
+- name: Autoriser le contrôleur à appeler l'agent
+  community.general.ufw:
+    rule: allow
+    src: "{{ twt_cast_controller_ip }}"
+    port: '8781'
+    proto: tcp
+    comment: TWT Cast agent
+  when: twt_cast_ufw.rc == 0 and twt_cast_role in ['client', 'both'] and twt_cast_controller_ip | length > 0
+
+- name: Autoriser le réseau d'administration à scanner l'appairage
+  community.general.ufw:
+    rule: allow
+    src: "{{ twt_cast_admin_cidr }}"
+    port: '8781'
+    proto: tcp
+    comment: TWT Cast pairing QR
+  when: twt_cast_ufw.rc == 0 and twt_cast_role in ['client', 'both'] and twt_cast_admin_cidr | length > 0
+
+- name: Autoriser le réseau d'administration à ouvrir le contrôleur
+  community.general.ufw:
+    rule: allow
+    src: "{{ twt_cast_admin_cidr }}"
+    port: '8780'
+    proto: tcp
+    comment: TWT Cast controller
+  when: twt_cast_ufw.rc == 0 and twt_cast_role in ['server', 'both'] and twt_cast_admin_cidr | length > 0
+
+- name: Autoriser la découverte des écrans sur le réseau local
+  community.general.ufw:
+    rule: allow
+    src: "{{ twt_cast_discovery_cidr }}"
+    port: '5353'
+    proto: udp
+    comment: TWT Cast discovery
+  when: twt_cast_ufw.rc == 0 and twt_cast_discovery_cidr | length > 0
+
+- name: Lire le compte de la session graphique
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ twt_cast_user }}"
+  when: twt_cast_role in ['client', 'both']
+  tags: [twt-cast-cursor]
+
+- name: Déterminer les identifiants du compte graphique
+  ansible.builtin.set_fact:
+    twt_cast_uid: "{{ ansible_facts['getent_passwd'][twt_cast_user][1] | int }}"
+    twt_cast_gid: "{{ ansible_facts['getent_passwd'][twt_cast_user][2] | int }}"
+  when: twt_cast_role in ['client', 'both']
+
+- name: Autoriser le compte de la session graphique à démarrer le conteneur
+  ansible.builtin.user:
+    name: "{{ twt_cast_user }}"
+    groups: docker
+    append: true
+  when: twt_cast_role in ['client', 'both']
+
+- name: Chercher une installation faite sous l'ancien nom
+  ansible.builtin.stat:
+    path: /opt/display-control/compose/compose.yaml
+  register: twt_cast_former_install
+
+- name: Reprendre l'installation faite sous l'ancien nom
+  ansible.builtin.include_tasks: takeover.yml
+  when: twt_cast_former_install.stat.exists
+
+- name: Créer les répertoires du service
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ twt_cast_install_dir }}", owner: root, group: root, mode: '0755' }
+    - { path: "{{ twt_cast_install_dir }}/compose", owner: root, group: root, mode: '0755' }
+    - { path: "{{ twt_cast_data_dir }}", owner: "{{ twt_cast_uid }}", group: "{{ twt_cast_gid }}", mode: '0700' }
+
+- name: Copier Docker Compose
+  ansible.builtin.copy:
+    src: "{{ twt_cast_source }}/compose/compose.yaml"
+    dest: "{{ twt_cast_install_dir }}/compose/compose.yaml"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Générer les paramètres du conteneur
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ twt_cast_install_dir }}/.env"
+    owner: root
+    group: docker
+    mode: '0640'
+  no_log: true
+
+- name: Télécharger l'image du conteneur
+  ansible.builtin.command:
+    cmd: "docker compose --env-file {{ twt_cast_install_dir }}/.env -f {{ twt_cast_install_dir }}/compose/compose.yaml pull"
+  register: twt_cast_pull
+  changed_when: >-
+    'Pulled' in (twt_cast_pull.stdout ~ twt_cast_pull.stderr)
+    or 'Downloaded' in (twt_cast_pull.stdout ~ twt_cast_pull.stderr)
+
+- name: Installer le lancement de la session graphique
+  ansible.builtin.template:
+    src: twt-cast-start.sh.j2
+    dest: /usr/local/bin/twt-cast-start
+    owner: root
+    group: root
+    mode: '0755'
+  when: twt_cast_role in ['client', 'both']
+  tags: [twt-cast-cursor]
+
+- name: Créer le répertoire de démarrage automatique
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][twt_cast_user][4] }}/.config/autostart"
+    state: directory
+    owner: "{{ twt_cast_user }}"
+    group: "{{ twt_cast_user }}"
+    mode: '0755'
+  when: twt_cast_role in ['client', 'both']
+
+- name: Démarrer l'agent à l'ouverture de la session X11
+  ansible.builtin.copy:
+    dest: "{{ ansible_facts['getent_passwd'][twt_cast_user][4] }}/.config/autostart/twt-cast.desktop"
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=TWT Cast
+      Exec=/usr/local/bin/twt-cast-start
+      Terminal=false
+      X-GNOME-Autostart-enabled=true
+    owner: "{{ twt_cast_user }}"
+    group: "{{ twt_cast_user }}"
+    mode: '0644'
+  when: twt_cast_role in ['client', 'both']
+
+- name: Installer le démarrage sans session graphique
+  ansible.builtin.template:
+    src: twt-cast.service.j2
+    dest: /etc/systemd/system/twt-cast.service
+    owner: root
+    group: root
+    mode: '0644'
+  when: twt_cast_role == 'server'
+
+- name: Démarrer le serveur sans session graphique
+  ansible.builtin.systemd:
+    name: twt-cast.service
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: twt_cast_role == 'server'

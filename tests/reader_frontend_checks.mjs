@@ -4,13 +4,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createReaderApi, createPlayer, readerBootstrapRoute } from "../display_control/reader/player.js";
-import { createConnection } from "../display_control/reader/connection.js";
-import { createTabLease } from "../display_control/reader/instance.js";
-import { createPairing } from "../display_control/reader/pairing.js";
+import { createReaderApi, createPlayer, readerBootstrapRoute } from "../twt_cast/reader/player.js";
+import { createConnection } from "../twt_cast/reader/connection.js";
+import { createTabLease } from "../twt_cast/reader/instance.js";
+import { createPairing } from "../twt_cast/reader/pairing.js";
+import { createScreens } from "../twt_cast/reader/screens.js";
 
 test("the pairing screen keeps a square quiet zone and bounded rendering", async () => {
-  const stylesheet = await readFile(new URL("../display_control/screens.css", import.meta.url), "utf8");
+  const stylesheet = await readFile(new URL("../twt_cast/screens.css", import.meta.url), "utf8");
   const qrRule = stylesheet.match(/\.qr\s*\{([^}]+)\}/)?.[1];
   assert.match(qrRule ?? "", /width:\s*clamp\(280px, 25vw, 360px\)/);
   assert.doesNotMatch(qrRule ?? "", /border-radius/);
@@ -90,7 +91,7 @@ test("the gesture that reveals the player controls never presses a hidden button
 });
 
 test("the player controls stay readable at rest", async () => {
-  const stylesheet = await readFile(new URL("../display_control/reader/reader.css", import.meta.url), "utf8");
+  const stylesheet = await readFile(new URL("../twt_cast/reader/reader.css", import.meta.url), "utf8");
   const atRest = stylesheet.match(/\.player-controls\s*\{[^}]*?opacity:\s*([.\d]+)/)?.[1];
   assert.ok(Number(atRest) >= .85, `opacity ${atRest}`);
 });
@@ -738,6 +739,102 @@ test("restored hint travels in hello and first HTTPS sync before any snapshot re
     globalThis.location = previous.location;
     globalThis.WebSocket = previous.WebSocket;
   }
+});
+
+test("a page survives an outage without reloading, and the notice leaves with it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sockets = [];
+  class Socket {
+    static OPEN = 1;
+    static CLOSED = 3;
+    constructor() { this.readyState = Socket.OPEN; this.events = {}; sockets.push(this); }
+    addEventListener(name, listener) { this.events[name] = listener; }
+    send() {}
+    close() { this.readyState = Socket.CLOSED; }
+    receive(frame) { this.events.message({ data: JSON.stringify({ protocol_version: 2, ...frame }) }); }
+  }
+  const replaced = {
+    window: new EventTarget(), document: Object.assign(new EventTarget(), { visibilityState: "visible" }),
+    navigator: { onLine: true }, location: { origin: "https://reader.test" }, WebSocket: Socket,
+  };
+  let connection = null;
+  t.after(() => connection?.stop());
+  for (const [name, value] of Object.entries(replaced)) {
+    const before = globalThis[name];
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => Object.defineProperty(globalThis, name, { value: before, configurable: true, writable: true }));
+  }
+  const { player, screens, frames } = fakePage();
+  screens.lastContact = () => {};
+  let now = 0;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const wait = async (ms) => { now += ms; t.mock.timers.tick(1000); await settle(); t.mock.timers.tick(1000); await settle(); };
+  connection = createConnection({
+    player, screens, instance: "3f2b8c1e-5d4a-4e7b-9a10-6c2d8e4f1a01", applicationVersion: "1", buildId: "build",
+    clock: { now: () => now },
+    api: {
+      ticket: async () => ({ ticket: "ticket" }),
+      sync: async () => { throw Object.assign(new Error("down"), { code: "network_error" }); },
+    },
+  });
+  const nextSocket = async () => {
+    for (const known = sockets.length; sockets.length === known;) await wait(5000);
+  };
+  const welcome = async (state) => {
+    const socket = sockets.at(-1);
+    socket.events.open();
+    socket.receive({ type: "welcome", server_time: 1791600000, heartbeat_seconds: 20,
+      admin_origin: "https://admin.test", surfaces: [{ output: "web", generation: 4 }] });
+    socket.receive({ type: "snapshot", surfaces: [state] });
+    await settle();
+    return socket;
+  };
+
+  connection.start();
+  await settle();
+  const first = await welcome(targetState(1));
+  frames[0].fire("load");
+  await settle();
+  assert.equal(screens.current, "ready");
+
+  first.events.close();
+  assert.equal(screens.current, "reconnecting");
+  await wait(121000);
+  assert.equal(screens.current, "offline");
+  assert.equal(player.currentUrl, "https://target.test/page");
+
+  await nextSocket();
+  const second = await welcome(targetState(1));
+  assert.equal(screens.current, "ready");
+  assert.equal(frames.length, 1, "the page is not loaded again");
+
+  second.events.close();
+  await nextSocket();
+  await welcome({ ...targetState(2), content: { kind: "web_url", url: "https://target.test/evening" } });
+  frames[1].fire("load");
+  await settle();
+  assert.equal(player.currentUrl, "https://target.test/evening");
+  assert.equal(screens.current, "ready", "the notice does not outlive the outage");
+});
+
+test("an outage keeps the page and adds one quiet line", async () => {
+  const page = await readFile(new URL("../twt_cast/reader/index.html", import.meta.url), "utf8");
+  const banners = [...page.matchAll(/<section class="connection-banner"[^]*?<\/section>/g)].map(([banner]) => banner);
+  assert.equal(banners.length, 2);
+  for (const banner of banners) {
+    assert.match(banner, /Connexion au contrôleur…/);
+    assert.doesNotMatch(banner, /La page reste affichée|Vérifiez/);
+  }
+
+  const contact = {};
+  const screens = createScreens({
+    body: { dataset: {} }, getElementById: () => ({}),
+    querySelectorAll: (selector) => (selector === ".last-contact" ? [contact] : []),
+  });
+  screens.lastContact("14:32");
+  assert.equal(contact.textContent, "Dernier échange à 14:32");
+  screens.lastContact(null);
+  assert.equal(contact.textContent, "");
 });
 
 const WAITING_CODE = { screen: "waiting", code: "K7M2QX9R",

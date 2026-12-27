@@ -84,15 +84,15 @@ impl Command {
 
     fn usage(self) -> &'static str {
         match self {
-            Self::ShowPlan => "usage: python3 -m display_control show-plan [-h] <workspace-uuid>",
+            Self::ShowPlan => "usage: twt-cast show-plan [-h] <workspace-uuid>",
             Self::SetPlan => concat!(
-                "usage: python3 -m display_control set-plan [-h] --max-screens <n|unlimited>\n",
+                "usage: twt-cast set-plan [-h] --max-screens <n|unlimited>\n",
                 "                                           [--source <nom>]\n",
                 "                                           [--period-end <epoch|YYYY-MM-DDTHH:MM:SSZ|none>]\n",
                 "                                           <workspace-uuid>",
             ),
-            Self::Usage => "usage: python3 -m display_control usage-report [-h]",
-            Self::Restore => "usage: python3 -m display_control restore-invalidate [-h]",
+            Self::Usage => "usage: twt-cast usage-report [-h]",
+            Self::Restore => "usage: twt-cast restore-invalidate [-h]",
         }
     }
 
@@ -213,7 +213,7 @@ struct PlanReport {
 
 fn execute(command: Command, arguments: Options<'_>) -> u8 {
     let directory = std::env::var_os("DISPLAY_DATA_DIR")
-        .map_or_else(|| PathBuf::from("/var/lib/display-control"), PathBuf::from);
+        .map_or_else(|| PathBuf::from("/var/lib/twt-cast"), PathBuf::from);
     if command == Command::Restore {
         return match restore::invalidate(&directory, epoch_seconds()) {
             Ok(report) => print_json(&report),

@@ -223,8 +223,8 @@ function Temoin({ e }: { e: Ecran }) {
       {e.status.code === "online" && e.render && (
         <Aide sujet={t("affichage de la page", "page rendering")}>
           {t(
-            "Le contrôleur sait que l’écran est en ligne, pas ce qui s’y voit. Seules les pages conçues pour Display Control confirment leur affichage.",
-            "The controller knows that the display is online, not what it looks like. Only pages made for Display Control confirm that they are shown.",
+            "Le contrôleur sait que l’écran est en ligne, pas ce qui s’y voit. Seules les pages conçues pour TWT Cast confirment leur affichage.",
+            "The controller knows that the display is online, not what it looks like. Only pages made for TWT Cast confirm that they are shown.",
           )}
         </Aide>
       )}

@@ -12,11 +12,11 @@ import { promisify } from "node:util";
 import { createClient, csrfToken } from "./support.mjs";
 
 const run = promisify(execFile);
-const qualification = process.env.DISPLAY_CONTROL_KEYCLOAK_FIXTURE === "1";
+const qualification = process.env.TWT_CAST_KEYCLOAK_FIXTURE === "1";
 const port = 8780;
 const controllerOrigin = `https://127.0.0.1:${port}`;
 const keycloakOrigin = "https://127.0.0.2:8443";
-const realmPath = "/realms/display-control-ci";
+const realmPath = "/realms/twt-cast-ci";
 const issuer = keycloakOrigin + realmPath;
 const authorizationPath = realmPath + "/protocol/openid-connect/auth";
 const loginPath = "/login/oidc/keycloak";
@@ -98,8 +98,8 @@ async function waitReady(label, milliseconds, check) {
 }
 
 async function startController(t, clientId, clientSecret) {
-  const directory = await mkdtemp(join(tmpdir(), "display-control-keycloak-"));
-  const child = spawn("display-control", [], {
+  const directory = await mkdtemp(join(tmpdir(), "twt-cast-keycloak-"));
+  const child = spawn("twt-cast", [], {
     env: {
       PATH: process.env.PATH,
       HOME: directory,
@@ -285,11 +285,11 @@ test("Keycloak OIDC, état à usage unique, confirmation du compte et déconnexi
   skip: !qualification,
 }, async t => {
   const fixture = JSON.parse(await readFile(new URL(
-    "./fixtures/keycloak/display-control-ci-realm.json", import.meta.url,
+    "./fixtures/keycloak/twt-cast-ci-realm.json", import.meta.url,
   ), "utf8"));
   const [{ clientId, secret }] = fixture.clients;
   const [linked, unknown] = fixture.users;
-  const ca = await readFile(process.env.DISPLAY_CONTROL_KEYCLOAK_CA);
+  const ca = await readFile(process.env.TWT_CAST_KEYCLOAK_CA);
   const discovery = await waitReady("Keycloak", 90_000, async () => {
     const response = await clientOfKeycloak(ca)(new URL(issuer + "/.well-known/openid-configuration"));
     return response.status === 200 && JSON.parse(response.body);

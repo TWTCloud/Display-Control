@@ -132,6 +132,34 @@ impl DisplayRecord {
         }
     }
 
+    /// The pairing page belongs to the controller: it is not a page to keep.
+    fn chosen_page(&self) -> Option<&str> {
+        let url = self.status.url.as_str();
+        (!url.is_empty() && self.success_url.as_deref() != Some(url)).then_some(url)
+    }
+
+    /// What the screen shows after an order, or once it is turned on.
+    pub(super) fn visible_effect(&self) -> DisplayEffect {
+        if self.status.server_online {
+            DisplayEffect::Navigate(self.current_url().to_owned())
+        } else {
+            self.connection_effect()
+        }
+    }
+
+    /// What the screen shows when the controller stops or resumes answering.
+    pub(super) fn connection_effect(&self) -> DisplayEffect {
+        let online = self.status.server_online;
+        match self.chosen_page() {
+            Some(url) => DisplayEffect::Keep {
+                url: url.to_owned(),
+                online,
+            },
+            None if online => DisplayEffect::Navigate(self.current_url().to_owned()),
+            None => DisplayEffect::Offline,
+        }
+    }
+
     pub(super) fn update_preference_is_fresh(&self) -> bool {
         self.update_preference_verified_at
             .is_some_and(|seen| seen.elapsed() <= Duration::from_secs(45))
@@ -175,10 +203,17 @@ fn is_false(value: &bool) -> bool {
     !value
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DisplayEffect {
     Pairing,
     Offline,
     Navigate(String),
+    /// The page stays in place, and only loads if it is not shown yet. The
+    /// screen tells when the controller does not answer.
+    Keep {
+        url: String,
+        online: bool,
+    },
     Refresh,
     Power(Power),
 }
@@ -301,6 +336,22 @@ impl AgentState {
             .iter()
             .map(|(output, record)| (output.clone(), record.status.clone()))
             .collect())
+    }
+
+    /// What a screen shows before the controller has answered.
+    pub fn startup_effect(&self, output: &str) -> Result<DisplayEffect, AgentError> {
+        let inner = self.inner()?;
+        let record = inner
+            .displays
+            .get(output)
+            .ok_or(AgentError::new("unknown_display", 404))?;
+        Ok(if record.status.power == Power::Off {
+            DisplayEffect::Power(Power::Off)
+        } else if record.status.paired {
+            record.visible_effect()
+        } else {
+            DisplayEffect::Pairing
+        })
     }
 
     pub fn display_pin(&self, output: &str) -> Result<Option<DisplayPin>, AgentError> {

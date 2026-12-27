@@ -17,7 +17,7 @@ fn main() {
     } else {
         &fallback
     };
-    println!("cargo:rustc-env=DISPLAY_CONTROL_BUILD_VERSION={version}");
+    println!("cargo:rustc-env=TWT_CAST_BUILD_VERSION={version}");
     let injected_id = env::var("APP_BUILD_ID").unwrap_or_default();
     let build_id = if injected_id.len() == 40
         && injected_id
@@ -28,14 +28,14 @@ fn main() {
     } else {
         version
     };
-    println!("cargo:rustc-env=DISPLAY_CONTROL_BUILD_ID={build_id}");
+    println!("cargo:rustc-env=TWT_CAST_BUILD_ID={build_id}");
 }
 
 /// Embeds the web console built in `console/dist`, when there is one.
 fn embed_console() {
     let built = Path::new(DIST).join("index.html").is_file();
     assert!(
-        built || env::var("DISPLAY_CONTROL_REQUIRE_CONSOLE").as_deref() != Ok("1"),
+        built || env::var("TWT_CAST_REQUIRE_CONSOLE").as_deref() != Ok("1"),
         "console/dist is missing: run `npm ci && npm run build` in console/"
     );
     // Cargo reruns this script on every build while a watched path is missing: watch the closest
@@ -45,7 +45,7 @@ fn embed_console() {
     } else if Path::new(CONSOLE).is_dir() {
         println!("cargo:rerun-if-changed={CONSOLE}");
     }
-    println!("cargo:rerun-if-env-changed=DISPLAY_CONTROL_REQUIRE_CONSOLE");
+    println!("cargo:rerun-if-env-changed=TWT_CAST_REQUIRE_CONSOLE");
     let console = if built {
         console_files()
     } else {

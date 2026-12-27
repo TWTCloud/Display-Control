@@ -1,0 +1,14 @@
+Package: twt-cast-client
+Version: @VERSION@
+Section: x11
+Priority: optional
+Architecture: amd64
+Maintainer: TWT Cloud <98914022+williamboglietti@users.noreply.github.com>
+Homepage: https://github.com/TWTCloud/twt-cast
+Depends: twt-cast (= @VERSION@), libc6 (>= 2.41), libgcc-s1, libgtk-3-0t64, chromium, chromium-sandbox, libnss3-tools, x11-xserver-utils, fonts-dejavu-core, fonts-noto-core
+Conflicts: display-control-client
+Replaces: display-control-client
+Description: TWT Cast graphical kiosk agent
+ Native agent and Chromium viewer for an existing X11 graphical session.
+ Launch explicitly as the session user; no login or desktop configuration
+ is installed or modified by this package.

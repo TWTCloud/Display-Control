@@ -4,7 +4,7 @@ use std::fs;
 use std::net::Ipv4Addr;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 
 use serde_json::json;
@@ -361,4 +361,204 @@ fn remote_code_expiry_uses_the_link_clock_and_never_issues_a_local_code() {
         .unwrap(),
         (String::new(), 0),
     );
+}
+
+const START_PAGE: &str = "https://controller.example.invalid:8780/pairing/success/synthetic";
+const PAGE: &str = "https://menu.example.invalid/";
+
+#[derive(Default)]
+struct RecordedEffects(Mutex<Vec<DisplayEffect>>);
+
+impl RecordedEffects {
+    fn take(&self) -> Vec<DisplayEffect> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+impl DisplayEffects for RecordedEffects {
+    fn apply(&self, output: &str, effect: DisplayEffect) -> Result<(), EffectError> {
+        assert_eq!(output, DISPLAY);
+        self.0.lock().unwrap().push(effect);
+        Ok(())
+    }
+}
+
+struct PairedDisplay {
+    directory: tempfile::TempDir,
+    effects: Arc<RecordedEffects>,
+    state: AgentState,
+    auth: String,
+    revision: i64,
+}
+
+impl PairedDisplay {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let effects = Arc::new(RecordedEffects::default());
+        let state = open(directory.path(), effects.clone());
+        let code = state.pairing_snapshot(DISPLAY).unwrap().code;
+        let pairing = state
+            .lan_pair(
+                &json!({
+                    "display_id": DISPLAY,
+                    "code": code,
+                    "server_url": "https://controller.example.invalid:8780",
+                    "server_fingerprint": "b".repeat(64),
+                    "success_url": START_PAGE,
+                }),
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+            )
+            .unwrap();
+        effects.take();
+        Self {
+            directory,
+            effects,
+            state,
+            auth: format!("Bearer {}", pairing.token),
+            revision: 0,
+        }
+    }
+
+    fn command(&mut self, action: LanAction, field: &str, value: &str) -> Vec<DisplayEffect> {
+        self.revision += 1;
+        self.state
+            .lan_command(
+                DISPLAY,
+                action,
+                &json!({
+                    "command_id": Uuid::new_v4().to_string(),
+                    "desired_revision": self.revision,
+                    field: value,
+                }),
+                Some(&self.auth),
+            )
+            .unwrap();
+        self.effects.take()
+    }
+
+    fn probes(&self, healthy: bool, count: usize) -> Vec<DisplayEffect> {
+        for _ in 0..count {
+            let (identity, sequence) = {
+                let mut inner = self.state.inner().unwrap();
+                let identity = ProbeIdentity::from_record(&inner.displays[DISPLAY]);
+                let health = inner.health.entry(DISPLAY.to_owned()).or_default();
+                health.issued += 1;
+                (identity, health.issued)
+            };
+            self.state
+                .complete_lan_probe(DISPLAY, &identity, sequence, healthy, None)
+                .unwrap();
+        }
+        self.effects.take()
+    }
+
+    fn restart(&self) -> AgentState {
+        open(self.directory.path(), self.effects.clone())
+    }
+}
+
+fn open(directory: &std::path::Path, effects: Arc<RecordedEffects>) -> AgentState {
+    AgentState::open(
+        directory,
+        &[DISPLAY.to_owned()],
+        AgentAddresses::default(),
+        effects,
+    )
+    .unwrap()
+}
+
+fn kept(url: &str, online: bool) -> DisplayEffect {
+    DisplayEffect::Keep {
+        url: url.to_owned(),
+        online,
+    }
+}
+
+#[test]
+fn a_chosen_page_stays_in_place_during_an_outage_and_when_the_controller_returns() {
+    let mut display = PairedDisplay::new();
+    display.command(LanAction::Url, "url", PAGE);
+
+    assert_eq!(display.probes(false, 2), []);
+    assert_eq!(display.probes(false, 1), [kept(PAGE, false)]);
+    assert!(!display.state.statuses().unwrap()[DISPLAY].server_online);
+    assert_eq!(display.probes(false, 5), []);
+
+    assert_eq!(display.probes(true, 1), []);
+    assert_eq!(display.probes(true, 1), [kept(PAGE, true)]);
+    assert!(display.state.statuses().unwrap()[DISPLAY].server_online);
+}
+
+#[test]
+fn a_screen_without_a_chosen_page_waits_for_the_controller() {
+    let mut display = PairedDisplay::new();
+    let start_page = || DisplayEffect::Navigate(START_PAGE.to_owned());
+    assert_eq!(display.probes(false, 3), [DisplayEffect::Offline]);
+    assert_eq!(display.probes(true, 2), [start_page()]);
+
+    display.command(LanAction::Url, "url", PAGE);
+    display.command(LanAction::Url, "url", START_PAGE);
+    assert_eq!(display.probes(false, 3), [DisplayEffect::Offline]);
+    assert_eq!(display.probes(true, 2), [start_page()]);
+}
+
+#[test]
+fn a_screen_turned_off_stays_off_during_an_outage() {
+    let mut display = PairedDisplay::new();
+    display.command(LanAction::Url, "url", PAGE);
+    display.command(LanAction::Power, "power", "off");
+
+    assert_eq!(display.probes(false, 3), []);
+    assert_eq!(
+        display.command(LanAction::Power, "power", "on"),
+        [DisplayEffect::Power(Power::On), kept(PAGE, false)]
+    );
+}
+
+#[test]
+fn a_page_chosen_before_the_controller_is_seen_again_is_shown() {
+    let mut display = PairedDisplay::new();
+    display.probes(false, 3);
+
+    assert_eq!(
+        display.command(LanAction::Url, "url", PAGE),
+        [kept(PAGE, false)]
+    );
+    assert_eq!(display.probes(true, 2), [kept(PAGE, true)]);
+}
+
+#[test]
+fn a_refresh_received_before_the_controller_is_seen_again_is_not_lost() {
+    let mut display = PairedDisplay::new();
+    display.command(LanAction::Url, "url", PAGE);
+    display.probes(false, 3);
+
+    assert_eq!(
+        display.command(LanAction::Refresh, "unused", ""),
+        [DisplayEffect::Refresh]
+    );
+}
+
+#[test]
+fn an_agent_restarted_during_an_outage_finds_its_page_again() {
+    let mut display = PairedDisplay::new();
+    let startup = |state: &AgentState| state.startup_effect(DISPLAY).unwrap();
+    assert_eq!(startup(&display.restart()), DisplayEffect::Offline);
+
+    display.command(LanAction::Url, "url", PAGE);
+    assert_eq!(startup(&display.restart()), kept(PAGE, false));
+
+    display.command(LanAction::Power, "power", "off");
+    assert_eq!(
+        startup(&display.restart()),
+        DisplayEffect::Power(Power::Off)
+    );
+
+    display.command(LanAction::Power, "power", "on");
+    display
+        .state
+        .lan_revoke(DISPLAY, Some(&display.auth))
+        .unwrap();
+    assert_eq!(display.effects.take(), [DisplayEffect::Pairing]);
+    assert_eq!(startup(&display.restart()), DisplayEffect::Pairing);
 }

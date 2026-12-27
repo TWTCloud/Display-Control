@@ -1,8 +1,10 @@
-# Display Control
+# TWT Cast
 
-Contrôleur web et agent Linux pour des écrans d’affichage dynamique.
+**Diffusez sur tous vos écrans.** Contrôleur web et agent Linux pour des écrans d’affichage dynamique.
 
-**[Télécharger v0.8.3-beta1](https://github.com/TWTCloud/Display-Control/releases/tag/v0.8.3-beta1)** · **[Installer avec Docker](docs/installation.fr.md)** · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/display-control)
+TWT Cast s’appelait Display Control. La seule version publiée, la bêta 0.8.3, porte encore ce nom, comme son image et ses paquets. L’image `ghcr.io/twtcloud/twt-cast` paraîtra avec la prochaine version : [passer de l’une à l’autre](docs/passage-twt-cast.md).
+
+**[Télécharger v0.8.3-beta1](https://github.com/TWTCloud/twt-cast/releases/tag/v0.8.3-beta1)** · **[Installer avec Docker](docs/installation.fr.md)** · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/display-control)
 
 ## Installation Docker de la bêta publiée
 
@@ -15,8 +17,8 @@ docker pull --platform linux/amd64 ghcr.io/twtcloud/display-control:v0.8.3-beta1
 Pour démarrer le contrôleur web avec stockage persistant :
 
 ```bash
-git clone --branch v0.8.3-beta1 --depth 1 https://github.com/TWTCloud/Display-Control.git
-cd Display-Control
+git clone --branch v0.8.3-beta1 --depth 1 https://github.com/TWTCloud/twt-cast.git
+cd twt-cast
 docker compose -f compose/controller.yaml pull
 docker compose -f compose/controller.yaml up -d
 ```
@@ -33,14 +35,14 @@ Le tag de distribution **v0.8.3-beta1** désigne l’image historique **0.8.3-be
 ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917
 ```
 
-Les sources exactes de cette image (révision historique `3481a9e7540c719580bd4fde0f2e7684e5911e64`) sont sous le tag Git [`v0.8.3-beta1`](https://github.com/TWTCloud/Display-Control/tree/v0.8.3-beta1) de ce dépôt et dans l’archive source de la [publication historique](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1). La branche `main` continue le développement : elle peut différer de l’image publiée. Les métadonnées OCI historiques pointent toujours vers le catalogue TWTCloud. La Release de ce dépôt fournit également les guides, Compose et tests publics qualifiés.
+Les sources exactes de cette image (révision historique `3481a9e7540c719580bd4fde0f2e7684e5911e64`) sont sous le tag Git [`v0.8.3-beta1`](https://github.com/TWTCloud/twt-cast/tree/v0.8.3-beta1) de ce dépôt et dans l’archive source de la [publication historique](https://github.com/TWTCloud/.github/releases/tag/display-control-v0.8.3-beta.1). La branche `main` continue le développement : elle peut différer de l’image publiée. Les métadonnées OCI historiques pointent toujours vers le catalogue TWTCloud. La Release de ce dépôt fournit également les guides, Compose et tests publics qualifiés.
 
-Display Control est sous [GNU AGPLv3](LICENSE). Voir les [notices et licences tierces](THIRD_PARTY_NOTICES.md).
+TWT Cast est sous [GNU AGPLv3](LICENSE). Voir les [notices et licences tierces](THIRD_PARTY_NOTICES.md).
 
 ## Développer
 
 La branche `main` contient le contrôleur Rust et l’agent Linux qui pilote Chromium.
-Le lecteur web reste en JavaScript dans `display_control/reader` et ses fichiers
+Le lecteur web reste en JavaScript dans `twt_cast/reader` et ses fichiers
 sont embarqués avec les autres ressources web. L’historique Git commence à la
 bêta publique `0.8.3-beta.1`. Les exemples Compose sélectionnent par défaut le
 digest de cette bêta.
@@ -52,7 +54,7 @@ Avant de proposer un changement, lire [CONTRIBUTING.md](CONTRIBUTING.md).
 
 La nouvelle interface web est dans `console` (React). Cargo l’embarque quand
 `console/dist` existe, et se passe de Node sinon. Elle n’est servie sous `/app/`
-qu’avec `DISPLAY_CONTROL_CONSOLE_APP=1`.
+qu’avec `TWT_CAST_CONSOLE_APP=1`.
 
 La CI publique utilise des runners GitHub hébergés `ubuntu-24.04`, Rust 1.99 et Node 26.
 Elle exécute ces vérifications sur le commit qualifié.

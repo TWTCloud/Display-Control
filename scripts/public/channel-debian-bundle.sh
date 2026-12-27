@@ -4,13 +4,13 @@ set -euo pipefail
 shopt -s nullglob dotglob
 umask 077
 
-repository='https://github.com/TWTCloud/Display-Control'
+repository='https://github.com/TWTCloud/twt-cast'
 manifest_media='application/vnd.oci.image.manifest.v1+json'
 config_media='application/vnd.oci.empty.v1+json'
-bundle_media='application/vnd.twtcloud.display-control.debian-bundle.v1'
+bundle_media='application/vnd.twtcloud.twt-cast.debian-bundle.v1'
 debian_media='application/vnd.debian.binary-package'
 title='org.opencontainers.image.title'
-image_annotation='io.twtcloud.display-control.image.digest'
+image_annotation='io.twtcloud.twt-cast.image.digest'
 max_metadata=$((4 * 1024 * 1024))
 max_archive=$((512 * 1024 * 1024))
 
@@ -69,9 +69,9 @@ receipt_data() {
       .debian.packages |= sort_by(.file) |
       select(.debian.packages | type == "array" and
         map([.file, .architecture]) == ([
-          ["display-control_" + $version + "_amd64.deb", "amd64"],
-          ["display-control-client_" + $version + "_amd64.deb", "amd64"],
-          ["display-control-server_" + $version + "_all.deb", "all"]
+          ["twt-cast_" + $version + "_amd64.deb", "amd64"],
+          ["twt-cast-client_" + $version + "_amd64.deb", "amd64"],
+          ["twt-cast-server_" + $version + "_all.deb", "all"]
         ] | sort_by(.[0])) and
         all(.[]; (.sha256 | sha) and (.size | size and . <= $max_archive))
       )

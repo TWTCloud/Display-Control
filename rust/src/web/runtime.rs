@@ -290,7 +290,7 @@ impl Settings {
         let directory = match env::var_os("DISPLAY_DATA_DIR") {
             Some(value) if value.is_empty() => PathBuf::from("."),
             Some(value) => PathBuf::from(value),
-            None => PathBuf::from("/var/lib/display-control"),
+            None => PathBuf::from("/var/lib/twt-cast"),
         };
         Ok(Self {
             directory,
@@ -312,7 +312,7 @@ impl Settings {
             client_ip_header,
             timezone: env_setting("DISPLAY_TIMEZONE", "Europe/Paris")?,
             low_power: env_setting("DISPLAY_LOW_POWER", "")? == "1",
-            console: env_setting("DISPLAY_CONTROL_CONSOLE_APP", "")? == "1",
+            console: env_setting("TWT_CAST_CONSOLE_APP", "")? == "1",
         })
     }
 

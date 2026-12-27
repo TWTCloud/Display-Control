@@ -3,10 +3,10 @@
 set -euo pipefail
 umask 077
 
-repository=TWTCloud/Display-Control
+repository=TWTCloud/twt-cast
 workflow=.github/workflows/public-ci.yml
 channel_workflow=.github/workflows/public-channels.yml
-image=ghcr.io/twtcloud/display-control
+image=ghcr.io/twtcloud/twt-cast
 receipt_tool=(bash "$(dirname -- "${BASH_SOURCE[0]}")/channel-receipt.sh")
 bundle_tool=(bash "$(dirname -- "${BASH_SOURCE[0]}")/channel-debian-bundle.sh")
 
@@ -62,7 +62,7 @@ fixed_files = {
 directories = {"candidate/", "candidate/blobs/", "candidate/blobs/sha256/", "debian/"}
 blob = re.compile(r"candidate/blobs/sha256/[0-9a-f]{64}")
 archive = re.compile(
-    r"debian/display-control(?:-client|-server)?_[0-9A-Za-z.+:~\-]+_(?:amd64|all)\.deb"
+    r"debian/twt-cast(?:-client|-server)?_[0-9A-Za-z.+:~\-]+_(?:amd64|all)\.deb"
 )
 
 with ZipFile(sys.argv[1]) as candidate:
@@ -135,7 +135,7 @@ prepare() {
       (.head_repository.id | tostring) == $repository
     ' >/dev/null || fail 'Expected a successful qualification of the exact push to main.'
 
-  artifact_name="display-control-test-$ordinal-$attempt-$commit"
+  artifact_name="twt-cast-test-$ordinal-$attempt-$commit"
   artifact_id="$(
     gh api --paginate "repos/$repository/actions/runs/$run_id/artifacts?per_page=100" |
       jq -ers --arg name "$artifact_name" '
@@ -170,8 +170,8 @@ prepare() {
   tested_manifest="$(jq -er .image.manifest_digest "$workspace/candidate/receipt.json")"
   debian_manifest="$(file_digest "$workspace/candidate/debian/build-manifest.json")"
   jq -e --arg ordinal "$ordinal" --arg debian "$debian_manifest" '
-    .annotations["io.twtcloud.display-control.candidate.ordinal"] == $ordinal and
-    .annotations["io.twtcloud.display-control.debian.build-manifest.digest"] == $debian
+    .annotations["io.twtcloud.twt-cast.candidate.ordinal"] == $ordinal and
+    .annotations["io.twtcloud.twt-cast.debian.build-manifest.digest"] == $debian
   ' "$workspace/candidate/candidate/blobs/sha256/${tested_manifest#sha256:}" >/dev/null ||
     fail 'The qualified image does not bind this Debian manifest and candidate number.'
   mv -T --no-clobber -- "$workspace/candidate" "$destination"

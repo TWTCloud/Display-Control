@@ -1,0 +1,38 @@
+.\" SPDX-License-Identifier: AGPL-3.0-only
+.TH TWT-CAST 1 "2026-12-10" "TWT Cast"
+.SH NAME
+twt-cast \- TWT Cast controller and kiosk application
+.SH SYNOPSIS
+.B twt-cast
+.RI [ command ... ]
+.br
+.B twt-cast --version
+.SH DESCRIPTION
+Runs the native TWT Cast application installed in /usr/lib/twt-cast.
+The role and network settings are selected through the application environment.
+The server package supplies a systemd unit; installation does not start it.
+.SH OPTIONS
+.TP
+.B --version
+Print the packaged application version without starting the application.
+.SH ENVIRONMENT
+.TP
+.B DISPLAY_ROLE
+Select server, client or both. The client roles need a graphical session.
+.TP
+.B DISPLAY_DATA_DIR
+Private persistent state directory. The server unit uses /var/lib/twt-cast.
+.SH FILES
+.TP
+.I /etc/twt-cast/server.env
+Optional operator-provided environment for the server unit. Keep secrets private.
+.TP
+.I /usr/share/doc/twt-cast/debian-installation.md
+Installation, qualification and platform limits.
+.SH NOTES
+The HTTPS listener binds all interfaces in this application version.
+DISPLAY_PUBLIC_HOST selects its advertised identity, not its bind address.
+Configure network access before explicitly starting the service.
+.SH SEE ALSO
+.BR twt-cast-client (1),
+.BR systemctl (1)

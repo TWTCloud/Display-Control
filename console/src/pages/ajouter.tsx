@@ -18,7 +18,7 @@ import { aller, lien, remplacer } from "../route.ts";
 import { useChoixPage } from "./actions.tsx";
 import { Avis, cheminDetecte, cheminReassociation } from "./ecrans.tsx";
 
-const GUIDE = "https://github.com/TWTCloud/Display-Control/blob/main/docs/installation.fr.md";
+const GUIDE = "https://github.com/TWTCloud/twt-cast/blob/main/docs/installation.fr.md";
 
 type Voie = Ecran["transport"] | "reassocier";
 
@@ -69,9 +69,9 @@ function Cadrage({ etat, voie, rang, retour, titre, texte, children, pied }: Pro
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto">
       <header className="relative z-1 flex h-[58px] shrink-0 items-center justify-between px-4 md:px-7">
-        <a href={lien("/")} aria-label={t("Display Control, vos écrans", "Display Control, your displays")} className="cible flex items-center gap-2.5 rounded-lg py-2 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
+        <a href={lien("/")} aria-label={t("TWT Cast, vos écrans", "TWT Cast, your displays")} className="cible flex items-center gap-2.5 rounded-lg py-2 text-kumo-default no-underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">
           <Marque />
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">Display Control</span>
+          <span className="text-[15px] font-semibold tracking-[-0.01em]">TWT Cast</span>
         </a>
         <LinkButton href={lien("/")} variant="ghost" shape="square" className="max-sm:size-11" aria-label={t("Quitter l’ajout", "Stop adding")}><XIcon size={18} /></LinkButton>
       </header>
