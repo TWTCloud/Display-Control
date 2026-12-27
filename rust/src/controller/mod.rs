@@ -3,3 +3,4 @@
 pub mod agent_http;
 pub mod dashboard_ui;
 pub mod displays;
+pub mod orders;

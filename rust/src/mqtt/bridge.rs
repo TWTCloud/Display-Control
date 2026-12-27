@@ -3,7 +3,6 @@
 use std::collections::{BTreeSet, HashSet};
 use std::mem;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -14,7 +13,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 
 use crate::auth::secrets::Secrets;
 use crate::controller::agent_http::{agent_url_host, observe_lan_display};
-use crate::controller::displays::DisplayService;
+use crate::controller::orders::{Order, ScreenOrders};
 use crate::storage::accounts::Accounts;
 use crate::storage::displays::{Display, DisplayControl, DisplayStore, StoreError};
 
@@ -49,8 +48,7 @@ impl MqttBridge {
         mut config: MqttConfig,
         directory: &Path,
         accounts: &Accounts,
-        displays: Arc<DisplayService>,
-        secrets: Arc<Secrets>,
+        orders: ScreenOrders,
     ) -> Result<Self, BridgeError> {
         let workspace = accounts
             .origin_workspace()
@@ -69,8 +67,7 @@ impl MqttBridge {
         let mut bridge = BridgeWorker {
             config,
             workspace,
-            displays,
-            secrets,
+            orders,
             known_screens,
             published_screens: BTreeSet::new(),
         };
@@ -104,8 +101,7 @@ impl Drop for MqttBridge {
 struct BridgeWorker {
     config: MqttConfig,
     workspace: String,
-    displays: Arc<DisplayService>,
-    secrets: Arc<Secrets>,
+    orders: ScreenOrders,
     known_screens: KnownScreens,
     published_screens: BTreeSet<String>,
 }
@@ -162,17 +158,13 @@ impl BridgeWorker {
             Action::Url(url) => ("url", url.as_str()),
         };
         for screen in selected {
-            if let Err(error) = self
-                .displays
-                .command(
-                    &self.secrets,
-                    &self.workspace,
-                    &screen.control.display.id,
-                    action,
-                    value,
-                )
-                .await
-            {
+            let order = Order {
+                workspace: self.workspace.clone(),
+                display_id: screen.control.display.id.clone(),
+                action: action.to_owned(),
+                value: value.to_owned(),
+            };
+            if let Err(error) = self.orders.send(order).await {
                 eprintln!("MQTT display command failed: {error}");
             }
         }
@@ -211,7 +203,7 @@ impl BridgeWorker {
                     }
                 }
 
-                let observation = observe(&self.secrets, &screen.control).await;
+                let observation = observe(&self.orders.secrets, &screen.control).await;
                 availability(broker, &screen_availability(key), observation.is_some()).await;
                 if let Some(state) = observation {
                     publish(broker, &screen_state(key), state.power.as_bytes()).await;
@@ -248,7 +240,7 @@ impl BridgeWorker {
     }
 
     async fn screens(&self) -> Option<Vec<Screen>> {
-        let store = self.displays.store().clone();
+        let store = self.orders.displays.store().clone();
         let workspace = self.workspace.clone();
         let hosts = self
             .config

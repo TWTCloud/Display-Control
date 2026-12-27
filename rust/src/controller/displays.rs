@@ -53,7 +53,7 @@ pub struct DisplayError {
 }
 
 impl DisplayError {
-    fn new(code: &str, status: u16) -> Self {
+    pub(super) fn new(code: &str, status: u16) -> Self {
         Self {
             code: code.to_owned(),
             status,
@@ -466,7 +466,7 @@ impl DisplayService {
     }
 }
 
-async fn storage<T: Send + 'static>(
+pub(super) async fn storage<T: Send + 'static>(
     store: &DisplayStore,
     work: impl FnOnce(DisplayStore) -> Result<T, StoreError> + Send + 'static,
 ) -> Result<T, DisplayError> {
