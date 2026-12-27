@@ -35,8 +35,8 @@ const ROTATION_SECONDS: i64 = 86_400;
 const ROTATION_GRACE_SECONDS: i64 = 300;
 const EXCHANGE_SECONDS: i64 = 300;
 const TICKET_SECONDS: i64 = 30;
-const MAX_PAIRINGS: i64 = 50;
-const MAX_PAIRINGS_PER_IP: i64 = 5;
+const MAX_PAIRINGS: usize = 50;
+const MAX_PAIRINGS_PER_IP: usize = 5;
 const CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
 type Admission = dyn Fn(&Connection, &str, u32, u32, i64) -> Result<(), ReaderError> + Send + Sync;

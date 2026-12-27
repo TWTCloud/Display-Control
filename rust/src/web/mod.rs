@@ -111,7 +111,7 @@ impl App {
     }
 
     fn request_ip(&self, peer: SocketAddr, headers: &HeaderMap) -> String {
-        let address = peer.ip();
+        let address = peer.ip().to_canonical();
         if self.trusted(address)
             && let Some(value) = headers
                 .get(&self.client_ip_header)
@@ -119,6 +119,7 @@ impl App {
             && let Some(client) = value
                 .rsplit(',')
                 .filter_map(|item| item.trim().parse::<IpAddr>().ok())
+                .map(|candidate| candidate.to_canonical())
                 .find(|candidate| !self.trusted(*candidate))
         {
             return client.to_string();
@@ -303,5 +304,24 @@ impl IntoResponse for WebError {
             _ => "L’opération n’a pas pu aboutir. Veuillez réessayer.",
         };
         (self.0, Extension(Bare), label).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trusted_proxy_is_recognized_when_its_address_is_mapped_to_ipv6() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = runtime::test_app(directory.path());
+        app.trusted_proxies = vec!["10.0.0.0/8".parse().unwrap()];
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            app.client_ip_header.clone(),
+            "203.0.113.7, ::ffff:10.0.0.2".parse().unwrap(),
+        );
+        let peer = "[::ffff:10.0.0.1]:50000".parse().unwrap();
+        assert_eq!(app.request_ip(peer, &headers), "203.0.113.7");
     }
 }

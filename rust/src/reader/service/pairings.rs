@@ -6,6 +6,7 @@ use qrcode::{EcLevel, QrCode, render::svg};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
+use crate::auth::rate_limit::source_text;
 use crate::storage::sessions::token_hash;
 
 use super::store::{self, Pairing, PairingBinding, PairingRequest};
@@ -147,15 +148,15 @@ impl ReaderService {
         candidate: Candidate,
     ) -> Result<PairingStep, ReaderError> {
         let ip = ip_label(request.ip);
-        let (total, count): (i64, i64) = db.query_row(
-            "SELECT (SELECT COUNT(*) FROM reader_pairing_requests)
-                  + (SELECT COUNT(*) FROM reader_pairings),
-                    (SELECT COUNT(*) FROM reader_pairing_requests WHERE ip=?1)
-                  + (SELECT COUNT(*) FROM reader_pairings WHERE ip=?1)",
-            [&ip],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        if total >= MAX_PAIRINGS || count >= MAX_PAIRINGS_PER_IP {
+        let sources = db
+            .prepare(
+                "SELECT ip FROM reader_pairing_requests UNION ALL SELECT ip FROM reader_pairings",
+            )?
+            .query_map([], |row| Ok(source_text(&row.get::<_, String>(0)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let source = source_text(&ip);
+        let count = sources.iter().filter(|other| **other == source).count();
+        if sources.len() >= MAX_PAIRINGS || count >= MAX_PAIRINGS_PER_IP {
             return Err(too_many_pairings());
         }
         if code_exists(db, &candidate.hash)? {
