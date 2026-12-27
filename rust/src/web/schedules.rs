@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! What each display follows, for the console: the week to draw, and its changes.
+
+use std::sync::Arc;
+
+use axum::extract::{Form, Path, Query, State, rejection::FormRejection};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::{Router, routing::get, routing::post};
+use jiff::civil::{Date, DateTime, Time, Weekday};
+use jiff::{Span, Timestamp};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::relay::dashboard_ui::present_url;
+use crate::schedule::{Days, Refresh, Slot};
+use crate::storage::displays::Display;
+use crate::storage::schedules::{
+    Conflict, Program, SavedPage, ScheduleError, Screen, SlotPage, UsualPage,
+};
+
+use super::access::{View, blocking, form_or_default};
+use super::dashboard::Displays;
+use super::saved_pages::{Refusal, browsers_accept, page_url, refuse};
+use super::{App, WebError};
+
+pub(super) fn router() -> Router<Arc<App>> {
+    Router::new()
+        .route("/app/api/schedule", get(read))
+        .route("/app/api/schedule/time-zone", post(change_time_zone))
+        .route("/app/api/displays/{id}/{change}", post(change))
+        .route("/app/api/displays/{id}/{list}/{item}/delete", post(delete))
+}
+
+#[derive(Deserialize)]
+struct WeekQuery {
+    /// Today, when it is not a date.
+    #[serde(default)]
+    from: String,
+    #[serde(default = "one_day")]
+    days: i64,
+    /// Every display, when it is missing.
+    display: Option<String>,
+    /// As for the state: a periodic read must not keep a session open.
+    #[serde(default)]
+    background: bool,
+}
+
+fn one_day() -> i64 {
+    1
+}
+
+async fn read(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(query): Query<WeekQuery>,
+) -> Result<Response, WebError> {
+    let mut view = View::new(&app, &headers)?.answering_json();
+    view.session.background = query.background;
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::FOUND, "/login");
+    };
+    let locale = view.locale();
+    let worker = Arc::clone(&app);
+    let body = blocking(move || {
+        let workspace = &principal.workspace_id;
+        let schedules = &worker.schedules;
+        let now = Timestamp::now();
+        let zone = schedules.time_zone(workspace).map_err(WebError::internal)?;
+        let today = zone.to_datetime(now).date();
+        let from: Date = query.from.parse().unwrap_or(today);
+        let week = Week {
+            now,
+            days: (0..query.days.clamp(1, 7))
+                .filter_map(|day| from.checked_add(Span::new().days(day)).ok())
+                .collect(),
+            pages: schedules.pages(workspace).map_err(WebError::internal)?,
+        };
+        let displays = Displays::load(&worker, workspace)?;
+        let present = |url: &str| {
+            present_url(url, locale, displays.relay.as_ref())
+                .0
+                .into_owned()
+        };
+        let rows = displays
+            .paired()
+            .filter(|display| query.display.as_ref().is_none_or(|id| *id == display.id))
+            .map(|display| {
+                let screen = Screen {
+                    workspace: workspace.clone(),
+                    id: display.id.clone(),
+                };
+                let program = schedules.program(&screen).map_err(WebError::internal)?;
+                let program =
+                    program.unwrap_or_else(|| Program::without_schedule(display, zone.clone()));
+                Ok(week.describe(display, &program, present))
+            })
+            .collect::<Result<Vec<_>, WebError>>()?;
+        Ok(json!({
+            "time_zone": zone.iana_name().unwrap_or("UTC"),
+            "now": minutes(zone.to_datetime(now)),
+            "displays": rows,
+        }))
+    })
+    .await?;
+    view.json(&app, StatusCode::OK, body)
+}
+
+struct Week {
+    now: Timestamp,
+    days: Vec<Date>,
+    pages: Vec<SavedPage>,
+}
+
+impl Week {
+    fn describe(
+        &self,
+        display: &Display,
+        program: &Program,
+        present: impl Fn(&str) -> String,
+    ) -> Value {
+        let schedule = &program.schedule;
+        let clock = |instant| minutes(schedule.time_zone.to_datetime(instant));
+        // The page is named when it is a saved one. A shared resource never shows its address.
+        let page = |url: &str| {
+            let saved = self.pages.iter().find(|page| page.url == url);
+            json!({ "id": saved.map(|page| &page.id), "url": present(url) })
+        };
+        let slot = |slot: &Slot| {
+            let page = program.slot_pages.get(&slot.id);
+            describe_slot(slot, page.unwrap_or(&SlotPage::Usual))
+        };
+        let midnight = |day: Date| {
+            let midnight = day.to_datetime(Time::midnight());
+            let zone = &schedule.time_zone;
+            zone.to_timestamp(midnight).unwrap_or(self.now)
+        };
+        let from = self.days.first().copied().map_or(self.now, midnight);
+        let to = self.days.last().and_then(|day| day.tomorrow().ok());
+        let to = to.map_or(from, midnight);
+
+        let manual = program.manual_at(self.now);
+        let current = schedule.slot_at(self.now);
+        let until = match manual {
+            Some(manual) => schedule.next_change(manual.at),
+            None => schedule.next_change(self.now),
+        };
+        json!({
+            "id": display.id,
+            "usual": page(&program.usual_url),
+            "now": {
+                "page": page(program.page_at(self.now)),
+                "source": match (manual, current) {
+                    (Some(_), _) => "manual",
+                    (None, Some(_)) => "slot",
+                    (None, None) => "usual",
+                },
+                "slot": current.map(|slot| &slot.id),
+                "until": until.map(clock),
+                "then": until.map(|instant| page(program.scheduled_page_at(instant))),
+            },
+            "slots": schedule.slots.iter().map(slot).collect::<Vec<_>>(),
+            "runs": schedule
+                .followed(from, to)
+                .into_iter()
+                .map(|(slot, start, end)| {
+                    json!({ "slot": slot.id, "start": clock(start), "end": clock(end) })
+                })
+                .collect::<Vec<_>>(),
+            "refreshes": schedule
+                .refreshes
+                .iter()
+                .map(|refresh| self.describe_refresh(refresh))
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    fn describe_refresh(&self, refresh: &Refresh) -> Value {
+        let mut body = describe_days(&refresh.days);
+        body["id"] = json!(refresh.id);
+        body["time"] = json!(hour(refresh.time));
+        body["at"] = self
+            .days
+            .iter()
+            .filter(|day| refresh.days.includes(**day))
+            .map(|day| minutes(day.to_datetime(refresh.time)))
+            .collect();
+        body
+    }
+}
+
+fn describe_slot(slot: &Slot, page: &SlotPage) -> Value {
+    let mut body = describe_days(&slot.days);
+    body["id"] = json!(slot.id);
+    body["page"] = json!(page.id());
+    body["start"] = json!(hour(slot.start));
+    body["end"] = json!(hour(slot.end));
+    body
+}
+
+/// `weekdays` counts from 1 on Monday. It is empty for a single day, `first`.
+fn describe_days(days: &Days) -> Value {
+    let (first, last) = days.period();
+    let weekdays: &[Weekday] = match days {
+        Days::Weekly { weekdays, .. } => weekdays,
+        Days::Once(_) => &[],
+    };
+    let weekdays: Vec<_> = weekdays
+        .iter()
+        .map(|day| day.to_monday_one_offset())
+        .collect();
+    json!({
+        "weekdays": weekdays,
+        "first": first.to_string(),
+        "last": last.map(|day| day.to_string()),
+    })
+}
+
+fn hour(time: Time) -> String {
+    time.strftime("%H:%M").to_string()
+}
+
+fn minutes(time: DateTime) -> String {
+    time.strftime("%Y-%m-%dT%H:%M").to_string()
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ScheduleForm {
+    csrf: String,
+    /// A saved page. Empty for the usual page.
+    page: String,
+    url: String,
+    /// `1,3` for Monday and Wednesday, empty for a single day.
+    weekdays: String,
+    first: String,
+    last: String,
+    start: String,
+    end: String,
+    time: String,
+    /// The slot that leaves its hours to the new one.
+    giving_way: String,
+    time_zone: String,
+}
+
+impl ScheduleForm {
+    fn days(&self, today: Date) -> Result<Days, Refusal> {
+        let first = self.first.parse().map_err(|_| Refusal::Days)?;
+        let days = if self.weekdays.is_empty() {
+            Days::Once(first)
+        } else {
+            let weekday = |day: &str| {
+                let day = day.parse().map_err(|_| Refusal::Days)?;
+                Weekday::from_monday_one_offset(day).map_err(|_| Refusal::Days)
+            };
+            let mut weekdays = self
+                .weekdays
+                .split(',')
+                .map(weekday)
+                .collect::<Result<Vec<_>, _>>()?;
+            weekdays.sort_by_key(|day| day.to_monday_one_offset());
+            weekdays.dedup();
+            let last = (!self.last.is_empty())
+                .then(|| self.last.parse().map_err(|_| Refusal::Days))
+                .transpose()?;
+            Days::Weekly {
+                weekdays,
+                first,
+                last,
+            }
+        };
+        if !days.happen() {
+            return Err(Refusal::Days);
+        }
+        if days.period().1.is_some_and(|last| last < today) {
+            return Err(Refusal::Past);
+        }
+        Ok(days)
+    }
+
+    fn page(&self) -> Option<&str> {
+        (!self.page.is_empty()).then_some(self.page.as_str())
+    }
+}
+
+fn time(value: &str) -> Result<Time, Refusal> {
+    value.parse().map_err(|_| Refusal::Hours)
+}
+
+async fn change_time_zone(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    form: Result<Form<ScheduleForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    submit(app, headers, form, String::new(), |app, workspace, form| {
+        app.schedules
+            .set_time_zone(workspace, &form.time_zone, Timestamp::now())?;
+        Ok((
+            "Le fuseau horaire est enregistré.".to_owned(),
+            "The time zone is saved.".to_owned(),
+        ))
+    })
+    .await
+}
+
+async fn change(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path((id, change)): Path<(String, String)>,
+    form: Result<Form<ScheduleForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    let apply = match change.as_str() {
+        "slots" => add_slot,
+        "refreshes" => add_refresh,
+        "usual-page" => set_usual_page,
+        "resume" => resume,
+        _ => return View::new(&app, &headers)?.error(&app, StatusCode::NOT_FOUND, None),
+    };
+    let place = format!("display:{id}");
+    submit(app, headers, form, place, move |app, workspace, form| {
+        let display = app.displays.store().get(workspace, &id)?;
+        apply(app, &display, form)
+    })
+    .await
+}
+
+async fn delete(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path((id, list, item)): Path<(String, String, String)>,
+    form: Result<Form<ScheduleForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    let slots = match list.as_str() {
+        "slots" => true,
+        "refreshes" => false,
+        _ => return View::new(&app, &headers)?.error(&app, StatusCode::NOT_FOUND, None),
+    };
+    let place = format!("display:{id}");
+    submit(app, headers, form, place, move |app, workspace, _| {
+        let display = app.displays.store().get(workspace, &id)?;
+        let screen = screen(&display);
+        let label = &display.label;
+        if slots {
+            app.schedules
+                .delete_slot(&screen, &item, Timestamp::now())?;
+            return Ok((
+                format!("Le créneau de « {label} » est supprimé."),
+                format!("The slot of “{label}” is deleted."),
+            ));
+        }
+        app.schedules.delete_refresh(&screen, &item)?;
+        Ok((
+            format!("Le rafraîchissement de « {label} » est supprimé."),
+            format!("The refresh of “{label}” is deleted."),
+        ))
+    })
+    .await
+}
+
+/// In French, then in English.
+type Message = (String, String);
+
+async fn submit(
+    app: Arc<App>,
+    headers: HeaderMap,
+    form: Result<Form<ScheduleForm>, FormRejection>,
+    place: String,
+    apply: impl FnOnce(&App, &str, &ScheduleForm) -> Result<Message, Refusal> + Send + 'static,
+) -> Result<Response, WebError> {
+    let view = View::new(&app, &headers)?.answering_json();
+    let Some(principal) = view.principal(&app).await? else {
+        return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
+    };
+    let form = form_or_default(form)?;
+    if !view.session.csrf_valid(&form.csrf) {
+        return view.error(&app, StatusCode::FORBIDDEN, None);
+    }
+    let worker = Arc::clone(&app);
+    match blocking(move || Ok(apply(&worker, &principal.workspace_id, &form))).await? {
+        Ok((french, english)) => {
+            app.schedule_changed.notify_one();
+            let message = view.text(french, english);
+            view.json(
+                &app,
+                StatusCode::OK,
+                json!({ "message": message, "place": place }),
+            )
+        }
+        Err(Refusal::Schedule(ScheduleError::Conflict(conflict))) => {
+            conflicting(&app, view, &conflict, &place)
+        }
+        Err(refusal) => refuse(&app, view, &refusal, &place),
+    }
+}
+
+/// Enough to show both slots and to propose what each could keep.
+fn conflicting(
+    app: &App,
+    view: View,
+    conflict: &Conflict,
+    place: &str,
+) -> Result<Response, WebError> {
+    let overlap = &conflict.overlap;
+    let message = view.text(
+        "Un autre créneau est déjà prévu à ce moment-là.",
+        "Another slot is already planned at that time.",
+    );
+    let body = json!({
+        "error": "slot_conflict",
+        "message": message,
+        "place": place,
+        "conflict": {
+            "slot": describe_slot(&conflict.slot, &conflict.page),
+            "start": minutes(overlap.start),
+            "end": minutes(overlap.end),
+            "move_to": overlap.move_to.map(|(start, end)| [hour(start), hour(end)]),
+            "before": overlap.before,
+            "after": overlap.after,
+        },
+    });
+    view.json(app, StatusCode::CONFLICT, body)
+}
+
+fn screen(display: &Display) -> Screen {
+    Screen {
+        workspace: display.workspace_id.clone(),
+        id: display.id.clone(),
+    }
+}
+
+fn add_slot(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message, Refusal> {
+    let now = Timestamp::now();
+    let zone = app.schedules.time_zone(&display.workspace_id)?;
+    let slot = Slot {
+        id: String::new(),
+        days: form.days(zone.to_datetime(now).date())?,
+        start: time(&form.start)?,
+        end: time(&form.end)?,
+    };
+    if let Some(id) = form.page() {
+        let page = app.schedules.page(&display.workspace_id, id)?;
+        showable(app, display, &page.url)?;
+    }
+    let giving_way = (!form.giving_way.is_empty()).then_some(form.giving_way.as_str());
+    app.schedules
+        .add_slot(&screen(display), &slot, form.page(), giving_way, now)?;
+    let label = &display.label;
+    Ok((
+        format!("Le créneau est ajouté sur « {label} »."),
+        format!("The slot is added to “{label}”."),
+    ))
+}
+
+fn add_refresh(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message, Refusal> {
+    let now = Timestamp::now();
+    let zone = app.schedules.time_zone(&display.workspace_id)?;
+    let refresh = Refresh {
+        id: String::new(),
+        days: form.days(zone.to_datetime(now).date())?,
+        time: time(&form.time)?,
+    };
+    app.schedules.add_refresh(&screen(display), &refresh, now)?;
+    let label = &display.label;
+    Ok((
+        format!("Le rafraîchissement est ajouté sur « {label} »."),
+        format!("The refresh is added to “{label}”."),
+    ))
+}
+
+fn set_usual_page(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message, Refusal> {
+    let url;
+    let page = if let Some(id) = form.page() {
+        let page = app.schedules.page(&display.workspace_id, id)?;
+        showable(app, display, &page.url)?;
+        UsualPage::Saved(id)
+    } else if form.url.trim().is_empty() {
+        UsualPage::Url("")
+    } else {
+        url = page_url(&form.url)?;
+        showable(app, display, &url)?;
+        UsualPage::Url(&url)
+    };
+    app.schedules
+        .set_usual_page(&screen(display), page, Timestamp::now())?;
+    let label = &display.label;
+    Ok((
+        format!("La page habituelle de « {label} » est enregistrée."),
+        format!("The usual page of “{label}” is saved."),
+    ))
+}
+
+fn resume(app: &App, display: &Display, _form: &ScheduleForm) -> Result<Message, Refusal> {
+    app.schedules.resume_program(&screen(display))?;
+    let label = &display.label;
+    Ok((
+        format!("« {label} » suit de nouveau son programme."),
+        format!("“{label}” follows its schedule again."),
+    ))
+}
+
+fn showable(app: &App, display: &Display, url: &str) -> Result<(), Refusal> {
+    if display.transport == "web" {
+        browsers_accept(app, url)?;
+    }
+    Ok(())
+}
