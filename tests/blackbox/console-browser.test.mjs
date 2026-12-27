@@ -120,7 +120,7 @@ test("Console dans Chromium, QR code d’un écran local, page et remise à zér
 
   await checkTabTitle(page, "Écran du hall · TWT Cast");
   await reset.click();
-  await button(page.getByRole("dialog"), "Remettre à zéro").click();
+  await button(page.getByRole("alertdialog"), "Remettre à zéro").click();
   await visible(page.getByText("Aucune page choisie : l’écran est déjà à sa page de départ."));
   const [[, , start], chosen, restored, ...others] = await agent.events();
   assert.ok(start.startsWith(controller.origin + "/pairing/success/"));
@@ -237,6 +237,8 @@ test("Console dans Chromium, jetons d’API, sessions ouvertes et page d’erreu
 
   await button(page, "Révoquer Supervision").click();
   await confirmWithPassword("Révoquer");
+  // Une fenêtre ouverte masque les boutons derrière elle : attendre d’abord sa fermeture.
+  await gone(dialog);
   await gone(button(page, "Révoquer Supervision"));
   assert.equal((await useToken()).status, 401, "Un jeton révoqué est refusé.");
 
