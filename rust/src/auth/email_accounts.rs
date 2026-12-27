@@ -493,9 +493,9 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::storage::DATABASE_NAME;
     use crate::storage::accounts::Accounts;
     use crate::storage::sessions::SessionStore;
+    use crate::storage::{DATABASE_NAME, api_tokens};
 
     const NOW: u64 = 10_000;
     const URL: &str = "https://controller.example.test";
@@ -618,6 +618,7 @@ mod tests {
             .create_challenge(&account, 600, NOW as i64)
             .unwrap();
         let db = Connection::open(&service.path).unwrap();
+        api_tokens::create(&db, &account, "fixture", None, NOW as i64).unwrap();
         db.execute(
             "UPDATE users SET totp_secret = ?, totp_last_step = 55 WHERE id = ?",
             params![b"fixture".as_slice(), account],
@@ -655,6 +656,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        assert!(api_tokens::list(&db, &account).unwrap().is_empty());
         let user = accounts.user(&account).unwrap().unwrap();
         assert!(verify_password(&user.password_hash, NEW_PASSWORD));
         assert_eq!(user.totp_secret.as_deref(), Some(b"fixture".as_slice()));

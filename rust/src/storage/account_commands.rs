@@ -319,6 +319,7 @@ mod tests {
     use tempfile::{TempDir, tempdir};
 
     use crate::auth::password::verify_password;
+    use crate::storage::api_tokens;
 
     use super::*;
 
@@ -380,6 +381,7 @@ mod tests {
                     [id],
                 )
                 .unwrap();
+                api_tokens::create(&db, id, "fixture", None, NOW).unwrap();
             }
             db.execute(
                 "INSERT INTO email_tokens VALUES ('signup-a','signup',?,NULL,NULL,9,NULL)",
@@ -485,6 +487,10 @@ mod tests {
         );
         assert_eq!(
             strings(&db, "SELECT account FROM auth_challenges"),
+            ["account-b"]
+        );
+        assert_eq!(
+            strings(&db, "SELECT user_id FROM api_tokens"),
             ["account-b"]
         );
         assert_eq!(

@@ -438,7 +438,7 @@ mod tests {
     use tempfile::{TempDir, tempdir};
 
     use super::*;
-    use crate::storage::DATABASE_NAME;
+    use crate::storage::{DATABASE_NAME, api_tokens};
 
     const NOW: i64 = 10;
     const PASSWORD: &str = "synthetic-password";
@@ -586,6 +586,7 @@ mod tests {
         .unwrap();
         db.execute_batch("INSERT INTO auth_sessions VALUES ('other-session','other',1,999);")
             .unwrap();
+        api_tokens::create(&db, &id, "fixture", None, NOW).unwrap();
         drop(db);
 
         let same = accounts
@@ -601,6 +602,7 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM auth_sessions", [], |row| row.get(0))
             .unwrap();
         assert_eq!(sessions, 2);
+        assert_eq!(api_tokens::list(&db, &id).unwrap().len(), 1);
         drop(db);
 
         let updated = accounts
@@ -620,6 +622,7 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(survivors, ["other-session"]);
+        assert!(api_tokens::list(&db, &id).unwrap().is_empty());
     }
 
     #[test]
