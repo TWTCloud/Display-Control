@@ -18,7 +18,10 @@ SHA = "a" * 40
 class AdmissionTests(unittest.TestCase):
     def invoke(self, name="TWTCloud/twt-cast", *, repo_id=1488884945,
                private=False, event_name="workflow_dispatch", ref="refs/heads/main",
-               workflow_sha=SHA, workflow_name=None):
+               workflow_sha=SHA, workflow_name=None, release="v0.8.3-beta1", **entry):
+        config = copy.deepcopy(CONFIG)
+        if entry:
+            config["releases"][release] = entry
         event = {"repository": {"id": repo_id, "full_name": name,
                                 "private": private, "default_branch": "main"}}
         env = {"GITHUB_EVENT_PATH": "synthetic-event.json", "GITHUB_EVENT_NAME": event_name,
@@ -29,12 +32,12 @@ class AdmissionTests(unittest.TestCase):
                    "/.github/workflows/public-promote.yml@refs/heads/main"}
 
         def fake_path(name):
-            data = event if name == "synthetic-event.json" else copy.deepcopy(CONFIG)
+            data = event if name == "synthetic-event.json" else config
             return Mock(read_text=lambda: json.dumps(data))
 
         with patch.dict(os.environ, env, clear=True), patch.object(PROMOTE, "Path", side_effect=fake_path), \
                 patch.object(PROMOTE.subprocess, "check_output", return_value=SHA + "\n"):
-            return PROMOTE.admission("v0.8.3-beta1")
+            return PROMOTE.admission(release)
 
     def test_both_names_of_the_received_id_are_accepted(self):
         for name in ("TWTCloud/twt-cast", "TWTCloud/Display-Control", "TWTCloud/Display-Control-Public"):
@@ -68,6 +71,22 @@ class AdmissionTests(unittest.TestCase):
     def test_mixed_old_and_new_workflow_names_are_refused(self):
         with self.assertRaises(RuntimeError):
             self.invoke(workflow_name="TWTCloud/Display-Control-Public")
+
+    def candidate(self, **changes):
+        entry = {"package": "twtcloud/twt-cast", "source_tag": f"test-7-{SHA}",
+                 "digest": "sha256:" + "c" * 64, "revision": SHA, "platform": "linux/amd64"}
+        return self.invoke(release="v0.9.0-beta1", **{**entry, **changes})
+
+    def test_a_qualified_candidate_of_the_current_package_is_accepted(self):
+        self.assertEqual(self.candidate()[1]["package"], "twtcloud/twt-cast")
+
+    def test_another_package_is_refused(self):
+        with self.assertRaises(RuntimeError):
+            self.candidate(package="twtcloud/unrelated")
+
+    def test_a_candidate_built_from_another_commit_is_refused(self):
+        with self.assertRaises(RuntimeError):
+            self.candidate(source_tag="test-7-" + "b" * 40)
 
 
 if __name__ == "__main__":

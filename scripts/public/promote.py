@@ -13,8 +13,7 @@ import urllib.request
 from pathlib import Path
 
 # The historical beta stays in the package that carried the former product name.
-PACKAGE = "twtcloud/display-control"
-REGISTRY = "ghcr.io/" + PACKAGE
+PACKAGES = {"twtcloud/twt-cast", "twtcloud/display-control"}
 ACCEPT = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 
 
@@ -48,12 +47,12 @@ def request(url, headers=None, missing=False, blob=False):
         raise RuntimeError(f"HTTP {error.code}; response body withheld") from None
 
 
-def public_manifest(reference, missing=False):
+def public_manifest(package, reference, missing=False):
     # Anonymous pull token: never derived from GH_TOKEN or Docker credentials.
-    query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{PACKAGE}:pull"})
+    query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{package}:pull"})
     token = json.loads(request("https://ghcr.io/token?" + query))["token"]
     headers = {"Authorization": "Bearer " + token, "Accept": ACCEPT}
-    body = request(f"https://ghcr.io/v2/{PACKAGE}/manifests/{reference}", headers, missing)
+    body = request(f"https://ghcr.io/v2/{package}/manifests/{reference}", headers, missing)
     if body is None:
         return None
     digest = "sha256:" + hashlib.sha256(body).hexdigest()
@@ -61,7 +60,7 @@ def public_manifest(reference, missing=False):
     require(manifest.get("mediaType") in ACCEPT.split(", "), "Expected one image manifest, not an index")
     config_digest = manifest["config"]["digest"]
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", config_digest), "Invalid config digest")
-    config_bytes = request(f"https://ghcr.io/v2/{PACKAGE}/blobs/{config_digest}", headers, blob=True)
+    config_bytes = request(f"https://ghcr.io/v2/{package}/blobs/{config_digest}", headers, blob=True)
     require("sha256:" + hashlib.sha256(config_bytes).hexdigest() == config_digest, "Config digest mismatch")
     return digest, manifest, json.loads(config_bytes)
 
@@ -89,16 +88,17 @@ def admission(release):
     require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-beta[1-9][0-9]*)?", release), "Exact release tag required")
     require(release in config["releases"], "Release is not in the reviewed allowlist")
     entry = config["releases"][release]
-    require(set(entry) == {"source_tag", "digest", "revision", "platform"}, "Unexpected release entry fields")
-    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?", entry["source_tag"]), "Invalid source tag")
+    require(set(entry) == {"package", "source_tag", "digest", "revision", "platform"}, "Unexpected release entry fields")
+    require(entry["package"] in PACKAGES, "Unexpected package")
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", entry["digest"]), "Invalid image digest")
     require(re.fullmatch(r"[0-9a-f]{40}", entry["revision"]), "Invalid source revision")
-    require(entry["platform"] == "linux/amd64", "Only the received historical platform is admitted")
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?|test-[1-9][0-9]*-" + entry["revision"], entry["source_tag"]), "Invalid source tag")
+    require(entry["platform"] == "linux/amd64", "Only the qualified platform is admitted")
     return config, entry, repo, sha
 
 
 def verify_image(reference, entry, missing=False):
-    result = public_manifest(reference, missing)
+    result = public_manifest(entry["package"], reference, missing)
     if result is None:
         return None
     digest, manifest, image = result
@@ -110,6 +110,7 @@ def verify_image(reference, entry, missing=False):
 
 def publish(release):
     config, entry, repo, sha = admission(release)
+    registry = "ghcr.io/" + entry["package"]
     token = os.environ["GH_TOKEN"]
     # Recheck the live public repo identity and branch head before writing.
     headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
@@ -126,19 +127,19 @@ def publish(release):
         # A second check immediately precedes the write. Registry tags offer no
         # compare-and-swap; workflow concurrency does not lock external writers.
         verify_image(entry["source_tag"], entry)
-        require(public_manifest(release, missing=True) is None, "Destination appeared; stop and inspect")
+        require(public_manifest(entry["package"], release, missing=True) is None, "Destination appeared; stop and inspect")
         with tempfile.TemporaryDirectory(prefix="public-ghcr-") as temporary:
             authfile = str(Path(temporary) / "auth.json")
             environment = {k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}}
             subprocess.run(["skopeo", "login", "--authfile", authfile, "--username", os.environ["GITHUB_ACTOR"], "--password-stdin", "ghcr.io"], input=token + "\n", text=True, env=environment, check=True, stdout=subprocess.DEVNULL)
-            subprocess.run(["skopeo", "copy", "--preserve-digests", "--authfile", authfile, "docker://" + REGISTRY + "@" + entry["digest"], "docker://" + REGISTRY + ":" + release], env=environment, check=True)
+            subprocess.run(["skopeo", "copy", "--preserve-digests", "--authfile", authfile, "docker://" + registry + "@" + entry["digest"], "docker://" + registry + ":" + release], env=environment, check=True)
         action = "copied"
     else:
         action = "already-identical-no-write"
     after = verify_image(entry["source_tag"], entry)
     destination = verify_image(release, entry)
     require(before[0] == after[0] == destination[0], "Final manifest identity mismatch")
-    print(json.dumps({"action": action, "image": REGISTRY + ":" + release, "digest": entry["digest"], "revision": entry["revision"], "platform": entry["platform"], "public_anonymous_pull_verified": True, "workflow_sha": sha}))
+    print(json.dumps({"action": action, "image": registry + ":" + release, "digest": entry["digest"], "revision": entry["revision"], "platform": entry["platform"], "public_anonymous_pull_verified": True, "workflow_sha": sha}))
 
 
 if __name__ == "__main__":
