@@ -173,13 +173,13 @@ async fn join(
         return view.error(&app, StatusCode::FORBIDDEN, None);
     }
     let ip = app.request_ip(peer, &headers);
-    let wait = app.limiter.retry_after(&ip, None);
-    if wait > 0 {
-        return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
-    }
     let sent_token = form.token.clone();
     let worker = Arc::clone(&app);
     let outcome = check_credentials(&app, move || {
+        let retry_after = worker.limiter.retry_after(&ip, None);
+        if retry_after > 0 {
+            return Ok(Err(EmailError::RateLimited { retry_after }));
+        }
         match service.confirm_signup(&form.token, &form.password) {
             Ok(account) => worker
                 .sessions
@@ -233,10 +233,6 @@ async fn reset(
         return view.error(&app, StatusCode::FORBIDDEN, None);
     }
     let ip = app.request_ip(peer, &headers);
-    let wait = app.limiter.retry_after(&ip, None);
-    if wait > 0 {
-        return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
-    }
     if let Some(problem) = password_problem(&form.password, &form.confirmation) {
         let failure = setup::password_problem_text(&view, problem);
         return form_page(
@@ -251,6 +247,10 @@ async fn reset(
     let sent_token = form.token.clone();
     let worker = Arc::clone(&app);
     let outcome = check_credentials(&app, move || {
+        let retry_after = worker.limiter.retry_after(&ip, None);
+        if retry_after > 0 {
+            return Ok(Err(EmailError::RateLimited { retry_after }));
+        }
         let outcome = service.confirm_recovery(&form.token, &form.password);
         if outcome == Err(EmailError::InvalidToken) {
             worker.limiter.record_failure(&ip, None);
