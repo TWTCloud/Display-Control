@@ -3,6 +3,7 @@ import { Button, DropdownMenu, InputGroup, LayerCard, LinkButton, Loader, Select
 import { ArrowClockwiseIcon, DotsThreeIcon, EyeIcon, FunnelSimpleIcon, LinkBreakIcon, MagnifyingGlassIcon, MonitorIcon, PlusIcon, PowerIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { aAppairer, type Detecte, type Etat } from "../api/etat.ts";
+import { pageA } from "../calendrier.ts";
 import { BadgeEtat, Cadre, EnTete, Etape, ICONES, Message, Page } from "../composants.tsx";
 import { aVerifier, adresseCourte, cheminEcran, correspond, motsDe, trier, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
@@ -75,12 +76,13 @@ function Liste({ etat }: { etat: Etat }) {
 
   const visibles = trier(etat.displays)
     .filter((e) => filtre === "tous" || (filtre === "verifier" ? aVerifier(e) : e.transport === filtre))
-    .filter((e) => correspond(motsDe(e), texte));
+    .filter((e) => correspond(`${motsDe(e)} ${pageA(e.url, etat.saved_pages)?.name ?? ""}`, texte));
   const total = etat.displays.length;
   const nombreAVerifier = etat.displays.filter(aVerifier).length;
 
   const commun = (e: Ecran) => ({
     e,
+    nom: pageA(e.url, etat.saved_pages)?.name,
     refus: refusDe(e),
     changer: () => ouvrir("page", e),
     menu: <MenuLigne e={e} lancer={(commande) => void lancer(e, commande)} dissocier={() => ouvrir("dissocier", e)} occupe={attend(e, "power") || attend(e, "refresh")} />,
@@ -144,12 +146,14 @@ function Liste({ etat }: { etat: Etat }) {
 
 interface PropsLigne {
   e: Ecran;
+  /** Le nom de la page affichée, si elle est enregistrée. */
+  nom: string | undefined;
   refus: string | null;
   changer: () => void;
   menu: ReactNode;
 }
 
-function LigneTableau({ e, refus, changer, menu }: PropsLigne) {
+function LigneTableau({ e, nom, refus, changer, menu }: PropsLigne) {
   return (
     <Table.Row className="cursor-pointer" onClick={(clic) => { if (!(clic.target as HTMLElement).closest("a, button, [role=menu]")) aller(cheminEcran(e)); }}>
       <Table.Cell className="w-[30%] max-w-0"><NomEcran e={e} /></Table.Cell>
@@ -158,7 +162,7 @@ function LigneTableau({ e, refus, changer, menu }: PropsLigne) {
         <span className="mt-1 block text-sm text-kumo-subtle">{e.status.detail}</span>
         <Refus raison={refus} />
       </Table.Cell>
-      <Table.Cell className="max-w-0"><PageAffichee e={e} /></Table.Cell>
+      <Table.Cell className="max-w-0"><PageAffichee e={e} nom={nom} /></Table.Cell>
       <Table.Cell className="w-px">
         <span className="flex items-center justify-end gap-1.5">
           <ActionPrincipale e={e} changer={changer} />
@@ -169,7 +173,7 @@ function LigneTableau({ e, refus, changer, menu }: PropsLigne) {
   );
 }
 
-function LigneMobile({ e, refus, changer, menu }: PropsLigne) {
+function LigneMobile({ e, nom, refus, changer, menu }: PropsLigne) {
   return (
     <li className="flex flex-col gap-3 border-t border-kumo-hairline px-4 py-4 first:border-t-0">
       <div className="flex items-start justify-between gap-2">
@@ -182,7 +186,7 @@ function LigneMobile({ e, refus, changer, menu }: PropsLigne) {
         <Refus raison={refus} />
       </div>
       <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1"><PageAffichee e={e} /></div>
+        <div className="min-w-0 flex-1"><PageAffichee e={e} nom={nom} /></div>
         <ActionPrincipale e={e} changer={changer} />
       </div>
     </li>
@@ -206,7 +210,7 @@ function NomEcran({ e }: { e: Ecran }) {
   );
 }
 
-function PageAffichee({ e }: { e: Ecran }) {
+function PageAffichee({ e, nom }: Pick<PropsLigne, "e" | "nom">) {
   if (!e.url)
     return (
       <>
@@ -214,7 +218,12 @@ function PageAffichee({ e }: { e: Ecran }) {
         <span className="block text-sm text-kumo-subtle">{t("L’écran affiche la page de confirmation", "The display shows the confirmation page")}</span>
       </>
     );
-  return <span className="block truncate text-base text-kumo-default" title={e.url}>{adresseCourte(e.url)}</span>;
+  return (
+    <>
+      <span className="block truncate text-base text-kumo-default" title={e.url}>{nom ?? adresseCourte(e.url)}</span>
+      {nom && <span className="block truncate text-sm text-kumo-subtle">{adresseCourte(e.url)}</span>}
+    </>
+  );
 }
 
 function ActionPrincipale({ e, changer }: { e: Ecran; changer: () => void }) {

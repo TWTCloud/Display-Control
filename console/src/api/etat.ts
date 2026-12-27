@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useSyncExternalStore } from "react";
+import type { PageEnregistree } from "../calendrier.ts";
 import type { Ecran } from "../ecrans.ts";
 import type { JetonApi } from "../jetons.ts";
 import { choisirLangue, type Langue } from "../langue.ts";
@@ -7,6 +8,7 @@ import { annoncer } from "../messages.ts";
 import type { Partage } from "../ressources.ts";
 import { remplacer } from "../route.ts";
 import { SessionTerminee, envoyer, lire, type Reponse } from "./client.ts";
+import { relireProgrammes } from "./programmes.ts";
 
 /** Réponse de `GET /app/api/state`, écrite par `rust/src/web/console.rs`. */
 export interface Etat {
@@ -37,6 +39,8 @@ export interface Etat {
   account: Compte | null;
   /** `null` quand le relais n’est pas configuré. */
   relay: Partage | null;
+  /** Par ordre alphabétique. */
+  saved_pages: PageEnregistree[];
 }
 
 /** Écrit par `describe`, dans `rust/src/web/account.rs`. Aucun secret : il est relu en continu. */
@@ -172,6 +176,7 @@ export async function executer(chemin: string, champs: Record<string, string> = 
     const { message } = await soumettre(chemin, champs);
     annoncer(message);
     void relire();
+    relireProgrammes();
     return null;
   } catch (erreur) {
     return (erreur as Error).message;

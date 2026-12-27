@@ -2,13 +2,19 @@
 import { Button, LinkButton, Loader, Select, cn } from "@cloudflare/kumo";
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, CloudSlashIcon, GlobeSimpleIcon, LinkBreakIcon, PencilSimpleIcon, PowerIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
-import { commander } from "../api/etat.ts";
+import { commander, executer, type Etat } from "../api/etat.ts";
+import { useProgrammes } from "../api/programmes.ts";
+import { adresseDePage, enMinutes, jourDe, jusqua, libelleJour, nomDePageVue, pageA, plageDe, suite, type PageEnregistree, type Programme } from "../calendrier.ts";
 import { Aide, BadgeEtat, Copiable, Depliable, Details, EnTete, ICONES, Ligne, Message, Page } from "../composants.tsx";
 import { adresseCourte, estPageWeb, tonDe, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
 import { lien } from "../route.ts";
 import { FenetreEcran, useCommandes, useFenetre } from "./actions.tsx";
+import { NomPage } from "./choix-page.tsx";
 import { cheminReassociation } from "./ecrans.tsx";
+import { FenetreCalendrier, useFenetreCalendrier } from "./fenetres-calendrier.tsx";
+import { EnCours, cheminSemaine } from "./journee.tsx";
+import { estEnCours } from "./programme.tsx";
 import { RemiseAZero } from "./remise-a-zero.tsx";
 
 export function EcranIntrouvable() {
@@ -25,9 +31,13 @@ export function EcranIntrouvable() {
 
 const absent = (e: Ecran) => e.status.code === "offline" || e.status.code === "restore";
 
-export function Fiche({ e }: { e: Ecran }) {
+export function Fiche({ etat, e }: { etat: Etat; e: Ecran }) {
   const { lancer, attend, refusDe } = useCommandes();
   const { demande, ouvrir, fermer } = useFenetre();
+  const calendrier = useFenetreCalendrier();
+  const { donnees } = useProgrammes(() => ({ du: "", jours: 1, ecran: e.id }));
+  const programme = donnees?.displays.find((p) => p.id === e.id);
+  const pages = etat.saved_pages;
   const refus = refusDe(e);
   const changer = e.navigate ? () => ouvrir("page", e) : undefined;
   return (
@@ -47,7 +57,9 @@ export function Fiche({ e }: { e: Ecran }) {
       <Page className="flex flex-col gap-6">
         {refus && <Message ton="error" texte={refus} />}
         <Situation e={e} changer={changer} />
-        <Schema e={e} />
+        {donnees && programme && <ChangeeALaMain programme={programme} pages={pages} maintenant={donnees.now} />}
+        <Schema e={e} nom={pageA(e.url, pages)?.name} />
+        {donnees && programme && <ProgrammeDuJour programme={programme} pages={pages} maintenant={donnees.now} changerHabituelle={() => calendrier.ouvrir({ nom: "habituelle", programme })} />}
         <Avance e={e} />
         {e.navigate && <RemiseAZero e={e} />}
         {e.revoke && (
@@ -59,6 +71,7 @@ export function Fiche({ e }: { e: Ecran }) {
         )}
       </Page>
       <FenetreEcran demande={demande} fermer={fermer} />
+      <FenetreCalendrier demande={calendrier.demande} ecrans={[e]} pages={pages} maintenant={donnees?.now ?? ""} fermer={calendrier.fermer} />
     </>
   );
 }
@@ -108,20 +121,95 @@ function Situation({ e, changer }: { e: Ecran; changer: (() => void) | undefined
   return null;
 }
 
+/* ----------------------------------------------------------------------- Programme */
+
+function ChangeeALaMain({ programme, pages, maintenant }: { programme: Programme; pages: readonly PageEnregistree[]; maintenant: string }) {
+  const [enCours, setEnCours] = useState(false);
+  const [refus, setRefus] = useState<string | null>(null);
+  const { page, source, until, then } = programme.now;
+  if (source !== "manual" || !until || !then) return null;
+  const reprendre = async () => {
+    setEnCours(true);
+    setRefus(await executer(`/app/api/displays/${encodeURIComponent(programme.id)}/resume`));
+    setEnCours(false);
+  };
+  const [actuelle, suivante, fin] = [nomDePageVue(page, pages), nomDePageVue(then, pages), jusqua(until, maintenant)];
+  return (
+    <>
+      {refus && <Message ton="error" texte={refus} />}
+      <Message
+        ton="alert"
+        titre={t("Page changée à la main", "Page changed by hand")}
+        texte={t(`« ${actuelle} » reste affichée ${fin}, puis « ${suivante} » prend le relais.`, `“${actuelle}” stays on ${fin}, then “${suivante}” takes over.`)}
+        action={<Button size="sm" variant="secondary" className="max-sm:h-11" loading={enCours} onClick={() => void reprendre()}>{t("Reprendre le programme", "Resume the schedule")}</Button>}
+      />
+    </>
+  );
+}
+
+export function ProgrammeDuJour({ programme, pages, maintenant, changerHabituelle }: { programme: Programme; pages: readonly PageEnregistree[]; maintenant: string; changerHabituelle: () => void }) {
+  const semaine = lien(cheminSemaine(programme.id));
+  const cadre = "rounded-xl bg-kumo-base ring ring-kumo-line";
+  if (programme.slots.length === 0)
+    return (
+      <section className={cadre}>
+        <Ligne titre={t("Rien n’est programmé", "Nothing is scheduled")} texte={t("L’écran garde la même page toute la journée. Le calendrier peut en changer à des heures précises.", "The display keeps the same page all day. The calendar can change it at set times.")}>
+          <LinkButton href={semaine} variant="secondary" className="max-sm:w-full max-sm:justify-center">{t("Ouvrir le calendrier", "Open the calendar")}</LinkButton>
+        </Ligne>
+      </section>
+    );
+  const jour = jourDe(maintenant);
+  const minute = enMinutes(maintenant);
+  const aLaMain = programme.now.source === "manual";
+  return (
+    <section aria-label={t("Programme d’aujourd’hui", "Today’s schedule")} className={cadre}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-kumo-hairline px-4 py-3">
+        <h2 className="m-0 text-base font-medium text-kumo-default">
+          {t("Programme d’aujourd’hui", "Today’s schedule")} <span className="ml-1 text-sm font-normal text-kumo-subtle">{libelleJour(jour, "long")}</span>
+        </h2>
+        <a href={semaine} className="cible inline-flex items-center text-sm text-kumo-link">{t("Voir la semaine", "View the week")}</a>
+      </div>
+      <ol className="m-0 list-none p-0">
+        {suite(programme, jour).map((partie) => {
+          const passe = partie.fin <= minute;
+          const actuelle = partie.debut <= minute && !passe;
+          return (
+            <li key={partie.debut} className="grid grid-cols-[112px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-0.5 border-t border-kumo-hairline px-4 py-2.5 text-sm first:border-t-0 max-sm:grid-cols-1">
+              <span className="chiffres text-kumo-subtle">{partie.creneau ? partie.heures : plageDe(partie)}</span>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <NomPage vue={partie.creneau ? adresseDePage(partie.creneau, programme, pages) : programme.usual} pages={pages} className={cn("text-base", passe || (actuelle && aLaMain) ? "text-kumo-subtle" : "font-medium text-kumo-default")} />
+                {!partie.creneau && <span className="text-kumo-subtle">{t("page habituelle", "usual page")}</span>}
+                {passe && <span className="text-kumo-subtle">{t("terminé", "over")}</span>}
+                {actuelle && aLaMain && <span className="text-kumo-subtle">{t("suspendu par votre changement", "on hold because of your change")}</span>}
+                {estEnCours(partie, programme, jour, maintenant) && <EnCours />}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="border-t border-kumo-hairline">
+        <Ligne titre={<span className="flex min-w-0 flex-wrap items-center gap-x-2">{t("Page habituelle :", "Usual page:")} <NomPage vue={programme.usual} pages={pages} /></span>} texte={t("Affichée en dehors des créneaux.", "Shown outside of slots.")}>
+          <Button variant="secondary" className="max-sm:w-full max-sm:justify-center" onClick={changerHabituelle}>{t("Changer…", "Change…")}</Button>
+        </Ligne>
+      </div>
+    </section>
+  );
+}
+
 /* -------------------------------------------------------------------------- Schéma */
 
 /** Ce que l’écran affiche et par où passent les ordres. Ce n’est pas une miniature : le contrôleur n’en reçoit pas. */
-function Schema({ e }: { e: Ecran }) {
+function Schema({ e, nom }: { e: Ecran; nom: string | undefined }) {
   return (
     <section aria-label={t("Ce que l’écran affiche", "What the display shows")} className="trame @container rounded-xl bg-kumo-canvas ring ring-kumo-hairline">
       <div className="flex flex-col gap-4 p-4 @min-[900px]:grid @min-[900px]:grid-cols-[340px_64px_minmax(0,1fr)] @min-[900px]:items-center @min-[900px]:gap-0 @min-[900px]:px-8 @min-[900px]:py-9">
-        <div className="@min-[900px]:order-3"><Dessin e={e} /></div>
+        <div className="@min-[900px]:order-3"><Dessin e={e} nom={nom} /></div>
         <svg viewBox="0 0 64 100" preserveAspectRatio="none" aria-hidden="true" className="hidden h-full w-16 fill-none stroke-kumo-line @min-[900px]:order-2 @min-[900px]:block">
           <path d="M0 25H20Q32 25 32 35V50H64" vectorEffect="non-scaling-stroke" strokeWidth="1.5" />
           <path d="M0 75H20Q32 75 32 65V50" vectorEffect="non-scaling-stroke" strokeWidth="1.5" className={cn(absent(e) && "[stroke-dasharray:4_4]")} />
         </svg>
         <div className="flex flex-col gap-4 @min-[900px]:order-1">
-          <NoeudPage e={e} />
+          <NoeudPage e={e} nom={nom} />
           <NoeudLiaison e={e} />
         </div>
       </div>
@@ -153,10 +241,11 @@ function Paire({ nom, children }: { nom: string; children: ReactNode }) {
   );
 }
 
-function NoeudPage({ e }: { e: Ecran }) {
+function NoeudPage({ e, nom }: { e: Ecran; nom: string | undefined }) {
   return (
     <Noeud titre={t("Page affichée", "Displayed page")} icone={<GlobeSimpleIcon size={16} />}>
       {!e.url && <p className="m-0 text-pretty text-kumo-subtle">{t("Aucune page choisie. En attendant, l’écran affiche la page de confirmation.", "No page chosen. Meanwhile, the display shows the confirmation page.")}</p>}
+      {nom && <span className="text-base font-medium text-kumo-default">{nom}</span>}
       {e.url && !e.input_url && <span className="text-kumo-default">{e.url}</span>}
       {e.input_url && (
         <>
@@ -186,10 +275,12 @@ function NoeudLiaison({ e }: { e: Ecran }) {
   );
 }
 
-function Dessin({ e }: { e: Ecran }) {
+function Dessin({ e, nom }: { e: Ecran; nom: string | undefined }) {
   const eteint = e.status.code === "off";
-  const page = e.url ? adresseCourte(e.url) : t("Aucune page choisie", "No page chosen");
-  const [domaine, ...reste] = e.input_url ? page.split("/") : [page];
+  const adresse = e.url ? adresseCourte(e.url) : t("Aucune page choisie", "No page chosen");
+  const page = nom ?? adresse;
+  const [domaine, ...reste] = e.input_url ? adresse.split("/") : [adresse];
+  const detail = nom ? adresse : reste.length > 0 && `/${reste.join("/")}`;
   return (
     <div>
       <div className={cn("rounded-[22px] border-[3px] border-kumo-interact bg-kumo-base p-2", absent(e) && "border-dashed")}>
@@ -202,8 +293,8 @@ function Dessin({ e }: { e: Ecran }) {
             </>
           ) : (
             <>
-              <span className="max-w-full truncate text-[22px] leading-8 font-semibold tracking-[-0.02em] text-kumo-default @min-[900px]:text-[26px] @min-[900px]:leading-9">{domaine}</span>
-              {reste.length > 0 && <span className="donnee mt-0.5 max-w-full truncate text-base text-kumo-subtle">/{reste.join("/")}</span>}
+              <span className="max-w-full truncate text-[22px] leading-8 font-semibold tracking-[-0.02em] text-kumo-default @min-[900px]:text-[26px] @min-[900px]:leading-9">{nom ?? domaine}</span>
+              {detail && <span className="donnee mt-0.5 max-w-full truncate text-base text-kumo-subtle">{detail}</span>}
               <span className="mt-4 inline-flex min-h-6 items-center gap-2 text-sm text-kumo-subtle"><Temoin e={e} /></span>
             </>
           )}

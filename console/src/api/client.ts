@@ -6,6 +6,8 @@ export class ErreurApi extends Error {
     message: string,
     readonly statut?: number,
     readonly code?: string,
+    /** Ce que le contrôleur ajoute à certains refus. */
+    readonly corps?: unknown,
   ) {
     super(message);
     this.name = "ErreurApi";
@@ -62,7 +64,7 @@ async function demander<T>(chemin: string, delai: number, options: RequestInit, 
     quitter("/app/");
     throw new SessionTerminee(t("Votre session est terminée.", "Your session has ended."));
   }
-  throw new ErreurApi(message ?? t("La demande a échoué.", "The request failed."), reponse.status, error);
+  throw new ErreurApi(message ?? t("La demande a échoué.", "The request failed."), reponse.status, error, corps);
 }
 
 export const lire = <T,>(chemin: string, avec = navigateur) => demander<T>(chemin, DELAI_LECTURE, {}, avec);

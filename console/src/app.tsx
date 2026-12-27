@@ -6,13 +6,15 @@ import { Coquille, Coupure, nomDePage } from "./coquille.tsx";
 import { t } from "./langue.ts";
 import { messages } from "./messages.ts";
 import { Ajouter, Navigateur } from "./pages/ajouter.tsx";
+import { Calendrier } from "./pages/calendrier.tsx";
 import { PageCompte } from "./pages/compte.tsx";
 import { EcranIntrouvable, Fiche } from "./pages/fiche.tsx";
 import { Ecrans } from "./pages/ecrans.tsx";
 import { Jetons } from "./pages/jetons.tsx";
+import { PagesEnregistrees } from "./pages/pages.tsx";
 import { Ressources } from "./pages/ressources.tsx";
 import { SessionsOuvertes } from "./pages/sessions.tsx";
-import { lien, trouverEcran, useSegments } from "./route.ts";
+import { estCalendrier, lien, trouverEcran, useSegments } from "./route.ts";
 
 export function App() {
   const chargement = useChargement();
@@ -61,8 +63,10 @@ function Section({ etat, segments }: { etat: Etat; segments: string[] }) {
   if (segments.length === 0) return <Ecrans etat={etat} />;
   if (segments.length === 2 && segments[0] === "ecrans") {
     const ecran = trouverEcran(etat.displays, segments);
-    return ecran ? <Fiche e={ecran} /> : <EcranIntrouvable />;
+    return ecran ? <Fiche etat={etat} e={ecran} /> : <EcranIntrouvable />;
   }
+  if (estCalendrier(segments)) return <Calendrier etat={etat} segments={segments} />;
+  if (segments.length === 1 && segments[0] === "pages") return <PagesEnregistrees etat={etat} />;
   if (segments.length <= 2 && segments[0] === "ressources" && etat.relay) return <Ressources etat={etat} partage={etat.relay} segments={segments} />;
   if (segments.length === 1 && segments[0] === "compte" && etat.account)
     return (
