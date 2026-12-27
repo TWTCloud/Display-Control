@@ -25,6 +25,9 @@ use super::dashboard::Displays;
 use super::saved_pages::{Refusal, browsers_accept, page_url, refuse};
 use super::{App, WebError};
 
+/// Later, a date is a typing mistake.
+const LAST_DAY: Date = Date::constant(2099, 12, 31);
+
 pub(super) fn router() -> Router<Arc<App>> {
     Router::new()
         .route("/app/api/schedule", get(read))
@@ -249,9 +252,9 @@ struct ScheduleForm {
 
 impl ScheduleForm {
     fn reach(&self, today: Date) -> Result<Reach, Refusal> {
-        let from = || match self.first.parse() {
-            Ok(day) if day < today => Err(Refusal::Past),
-            day => day.map_err(|_| Refusal::Days),
+        let from = || match date(&self.first)? {
+            day if day < today => Err(Refusal::Past),
+            day => Ok(day),
         };
         match self.reach.as_str() {
             "day" => from().map(Reach::Day),
@@ -276,7 +279,7 @@ impl ScheduleForm {
     }
 
     fn days(&self, today: Date) -> Result<Days, Refusal> {
-        let first = self.first.parse().map_err(|_| Refusal::Days)?;
+        let first = date(&self.first)?;
         let days = if self.weekdays.is_empty() {
             Days::Once(first)
         } else {
@@ -292,7 +295,7 @@ impl ScheduleForm {
             weekdays.sort_by_key(|day| day.to_monday_one_offset());
             weekdays.dedup();
             let last = (!self.last.is_empty())
-                .then(|| self.last.parse().map_err(|_| Refusal::Days))
+                .then(|| date(&self.last))
                 .transpose()?;
             Days::Weekly {
                 weekdays,
@@ -311,6 +314,13 @@ impl ScheduleForm {
 
     fn page(&self) -> Option<&str> {
         (!self.page.is_empty()).then_some(self.page.as_str())
+    }
+}
+
+fn date(value: &str) -> Result<Date, Refusal> {
+    match value.parse() {
+        Ok(day) if day > LAST_DAY => Err(Refusal::TooFar),
+        day => day.map_err(|_| Refusal::Days),
     }
 }
 

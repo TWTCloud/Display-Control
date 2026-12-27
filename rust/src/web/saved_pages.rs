@@ -48,6 +48,7 @@ pub(super) enum Refusal {
     Schedule(ScheduleError),
     Days,
     Past,
+    TooFar,
     Hours,
 }
 
@@ -233,6 +234,14 @@ pub(super) fn refuse(
             text(
                 "Dates non acceptées. Ces jours sont déjà passés.",
                 "These days are already over.",
+            ),
+        ),
+        Refusal::TooFar => (
+            invalid,
+            "too_far_days",
+            text(
+                "Date trop lointaine. Choisissez une date avant 2100.",
+                "Choose a date before 2100.",
             ),
         ),
         Refusal::Hours => (
