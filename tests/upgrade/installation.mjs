@@ -4,14 +4,14 @@
 //   node installation.mjs prepare PORT DIRECTORY
 //   node installation.mjs verify PORT DIRECTORY PRODUCT_NAME
 // DIRECTORY holds server.pem and, for an installation without a configured password,
-// setup.code. UPGRADE_PASSWORD is the password of the account.
+// setup.code: its account then has a second factor. UPGRADE_PASSWORD is the password.
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { enrolScreen, fixtureUrl, sendForm } from "../blackbox/legacy-screen.mjs";
-import { createClient, login } from "../blackbox/support.mjs";
+import { createClient, login, totpCode } from "../blackbox/support.mjs";
 import { connectWire } from "../blackbox/wire.mjs";
 
 const [phase, port, directory, product] = process.argv.slice(2);
@@ -23,6 +23,15 @@ const stateFile = join(directory, "state.json");
 const cleanups = [];
 const context = { after: (cleanup) => cleanups.push(cleanup) };
 
+async function enableSecondFactor() {
+  await sendForm(client, "/account", "/account/totp/start", {});
+  const page = await client.request("/account");
+  const secret = /<code class="totp-secret">([A-Z2-7]+)<\/code>/.exec(page.body)?.[1];
+  assert.ok(secret, "La clé du second facteur est affichée.");
+  await sendForm(client, "/account", "/account/totp/enable", { code: totpCode(secret) });
+  return secret;
+}
+
 async function prepare() {
   const account = { password };
   const setupCode = join(directory, "setup.code");
@@ -33,17 +42,24 @@ async function prepare() {
     });
   }
   await login(client, account);
+  const secret = account.email && await enableSecondFactor();
   const screen = await enrolScreen(context, app, client);
-  await writeFile(stateFile, JSON.stringify({ email: account.email, screen, ca: ca.toString() }), { mode: 0o600 });
+  const state = { email: account.email, secret, screen, ca: ca.toString() };
+  await writeFile(stateFile, JSON.stringify(state), { mode: 0o600 });
 }
 
 async function verify() {
-  const { email, screen, ca: formerCa } = JSON.parse(await readFile(stateFile, "utf8"));
+  const { email, secret, screen, ca: formerCa } = JSON.parse(await readFile(stateFile, "utf8"));
   assert.equal(ca.toString(), formerCa, "Le certificat du contrôleur est conservé.");
 
   const loginPage = await client.request("/login");
   assert.ok(loginPage.body.includes(product), `La page de connexion affiche « ${product} ».`);
-  await login(client, { email, password });
+  const { headers } = await login(client, { email, password });
+  if (secret) {
+    assert.equal(headers.location, "/login/totp", "Le second facteur est toujours demandé.");
+    // The code used to enable it may still be the current one, and it serves once.
+    await sendForm(client, "/login/totp", "/login/totp", { code: totpCode(secret, 1) });
+  }
   const dashboard = await client.request("/");
   assert.equal(dashboard.status, 200, "Le compte se connecte.");
   assert.ok(dashboard.body.includes(fixtureUrl), "La page affectée est conservée.");
