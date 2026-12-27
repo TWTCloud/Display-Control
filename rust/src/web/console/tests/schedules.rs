@@ -355,6 +355,12 @@ async fn a_repeated_slot_is_changed_and_removed_for_some_of_its_days() {
             422,
             "invalid_days",
         ),
+        (
+            &delete,
+            "reach=following&first=9999-12-31",
+            422,
+            "too_far_days",
+        ),
         // A Sunday, when it does not run.
         (&delete, "reach=day&first=2045-01-08", 404, "unknown_slot"),
     ] {
@@ -465,6 +471,18 @@ async fn a_refused_change_says_why_and_changes_nothing() {
             format!("weekdays=&first=2020-01-01&{hours}"),
             422,
             "past_days",
+        ),
+        (
+            format!("{HALL}/slots"),
+            format!("weekdays=&first=2100-01-01&{hours}"),
+            422,
+            "too_far_days",
+        ),
+        (
+            format!("{HALL}/slots"),
+            format!("weekdays=1&first={MONDAY}&last=9999-12-31&{hours}"),
+            422,
+            "too_far_days",
         ),
         (
             format!("{HALL}/slots"),
