@@ -175,6 +175,7 @@ impl Bench {
                 &screen(id),
                 &slot,
                 Some(&page.id),
+                None,
                 local("2027-01-04T08:00"),
             )
             .unwrap();
@@ -182,6 +183,7 @@ impl Bench {
 
     fn refresh(&self, id: &str, time: &str) {
         let refresh = Refresh {
+            id: String::new(),
             days: every_day(),
             time: time.parse().unwrap(),
         };
