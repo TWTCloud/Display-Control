@@ -79,7 +79,8 @@ new_compose up -d
 ready 8780 "$work/docker" from_new
 installation verify 8780 "$work/docker" 'TWT Cast' "$next_page"
 new_compose down
-# The former volume was only read: going back needs nothing else.
+# The former volume was only read, but the screen has followed one more order since.
+former_compose run -T --rm --no-deps display-control python3 -m display_control restore-invalidate
 former_compose up -d
 ready 8780 "$work/docker" from_former
 installation verify 8780 "$work/docker" 'Display Control'
@@ -151,6 +152,7 @@ on_machine bash -euc '
   mv /var/lib/private/twt-cast /var/lib/private/twt-cast-retire
   rm -f /var/lib/twt-cast /var/lib/display-control
   tar -C /var/lib/private -xpf /root/display-control-0.8.3.tar
+  DISPLAY_DATA_DIR=/var/lib/private/display-control display-control restore-invalidate
   systemctl enable --now display-control-server.service
 '
 ready 8790 "$work/debian" from_state

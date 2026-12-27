@@ -43,12 +43,14 @@ demandée : elle sert au retour arrière.
 - **Nouveaux noms** : image `ghcr.io/twtcloud/twt-cast`, paquets `twt-cast`, `-server` et
   `-client`, service `twt-cast-server.service`. Les réglages `DISPLAY_*` ne changent pas.
 - **Retour arrière** : la 0.8.3 n’ouvre pas une base déjà mise à jour. Il passe par la
-  sauvegarde ou par l’ancien volume Docker, et perd ce qui a changé depuis.
+  sauvegarde ou par l’ancien volume Docker, et perd ce qui a changé depuis. Quelques
+  gestes suivent : [après un retour arrière](passage-twt-cast.md#après-un-retour-arrière).
 
 ## Ce qui a été essayé
 
 À chaque changement, la CI installe la vraie 0.8.3, y crée un compte et un écran simulé,
-fait la mise à jour, puis vérifie le compte, le certificat, l’écran et sa page :
+fait la mise à jour, puis vérifie le compte, le certificat, l’écran et sa page. Avant un
+retour arrière, elle change la page de l’écran :
 
 | Installation | Mise à jour | Retour arrière |
 |---|---|---|
