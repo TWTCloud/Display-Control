@@ -349,8 +349,11 @@ mod tests {
                     |row| row.get(0),
                 )
                 .unwrap();
-            db.execute("INSERT INTO workspaces VALUES (?,1,0)", [WORKSPACE_B])
-                .unwrap();
+            db.execute(
+                "INSERT INTO workspaces (id,created_at,lan_access) VALUES (?,1,0)",
+                [WORKSPACE_B],
+            )
+            .unwrap();
             for (id, email, workspace) in [
                 ("account-a", EMAIL_A, origin.as_str()),
                 ("account-b", EMAIL_B, WORKSPACE_B),

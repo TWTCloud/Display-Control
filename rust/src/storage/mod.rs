@@ -17,6 +17,7 @@ mod reader_schema;
 mod relay_schema;
 pub mod restore;
 mod restore_schema;
+pub mod schedules;
 pub mod schema;
 pub mod sessions;
 

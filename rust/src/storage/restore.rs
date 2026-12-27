@@ -218,7 +218,7 @@ mod tests {
             db.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
         }
         db.execute_batch(
-            "INSERT INTO workspaces VALUES ('fixture',1,0);
+            "INSERT INTO workspaces (id,created_at,lan_access) VALUES ('fixture',1,0);
              INSERT INTO users (id,email,password_hash,created_at,workspace_id)
                  VALUES ('operator','operator@example.invalid','synthetic',1,'fixture');
              INSERT INTO workspace_plans (workspace_id,max_screens,source,updated_at)
