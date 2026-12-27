@@ -306,6 +306,14 @@ pub(super) fn refuse(
                     "This display already has 200 slots. Delete some before adding more.",
                 ),
             ),
+            ScheduleError::TooManyRefreshes => (
+                StatusCode::CONFLICT,
+                "too_many_refreshes",
+                text(
+                    "Trop de rafraîchissements. Un écran en a 200 au plus : supprimez-en avant d’en ajouter.",
+                    "A display has 200 refreshes at most. Delete some before adding more.",
+                ),
+            ),
             ScheduleError::UnknownTimeZone => (
                 invalid,
                 "unknown_time_zone",
