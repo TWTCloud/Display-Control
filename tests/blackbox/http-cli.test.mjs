@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
 import { cp, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { createClient, csrfToken, legacyController, login, runCli, startController } from "./support.mjs";
+import { createClient, csrfToken, legacyController, login, runCli, startController, totpCode } from "./support.mjs";
 
 const email = "fixture-owner@example.invalid";
 const password = "violet-kite-fixture-password";
@@ -191,28 +190,6 @@ test("Configured account sessions survive a controller swap", { timeout: 40_000 
   }
 });
 
-function currentTotp(secret) {
-  const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const bytes = [];
-  let buffer = 0;
-  let bits = 0;
-  for (const character of secret) {
-    const value = base32Alphabet.indexOf(character);
-    assert.ok(value >= 0, "Invalid synthetic TOTP secret encoding");
-    buffer = (buffer << 5) | value;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((buffer >> bits) & 0xff);
-    }
-  }
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
-  const mac = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
-  const truncated = mac.readUInt32BE(mac[mac.length - 1] & 15) & 0x7fff_ffff;
-  return String(truncated % 1_000_000).padStart(6, "0");
-}
-
 test("TOTP challenge and one-time recovery codes", { timeout: 40_000 }, async (t) => {
   const env = { DISPLAY_ADMIN_EMAIL: email, DISPLAY_ADMIN_PASSWORD: password };
   const app = await startController(t, { env });
@@ -228,7 +205,7 @@ test("TOTP challenge and one-time recovery codes", { timeout: 40_000 }, async (t
   assert.ok(secret, "The setup displays the test secret");
   const enable = "/account/totp/enable";
   expectRedirect(await browser.request(enable, {
-    method: "POST", form: { csrf: csrfToken(page.body, enable), code: currentTotp(secret) },
+    method: "POST", form: { csrf: csrfToken(page.body, enable), code: totpCode(secret) },
   }), "/account", "Enable TOTP");
 
   page = await browser.request("/account");
