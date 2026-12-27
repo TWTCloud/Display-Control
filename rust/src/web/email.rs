@@ -618,7 +618,7 @@ mod tests {
             locale,
             nonce: "fixture-nonce",
             timezone: "UTC",
-            release: "fixture",
+            version: None,
             low_power: false,
         }
     }

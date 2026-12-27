@@ -135,6 +135,7 @@ pub struct DisplayStore {
 pub(crate) struct DisplayControl {
     pub(crate) display: Display,
     pub(crate) agent_fingerprint: String,
+    pub(crate) ticket: String,
     pub(crate) sealed_token: Option<Vec<u8>>,
     pub(crate) update_epoch: Uuid,
 }
@@ -240,6 +241,7 @@ impl DisplayStore {
             Ok(DisplayControl {
                 display: Display::from_row(row)?,
                 agent_fingerprint: row.get("agent_fingerprint")?,
+                ticket: row.get("ticket")?,
                 sealed_token: row.get("token")?,
                 update_epoch: parse_update_epoch(row)?,
             })

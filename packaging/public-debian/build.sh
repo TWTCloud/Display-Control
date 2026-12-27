@@ -56,6 +56,14 @@ export RUSTFLAGS="--remap-path-prefix=$source=/usr/src/display-control --remap-p
 export CFLAGS="-ffile-prefix-map=$work=/usr/src/display-control-build"
 export CXXFLAGS="$CFLAGS"
 
+(
+  cd "$source/console"
+  export npm_config_cache="$work/npm"
+  npm ci --no-audit --no-fund
+  npm run build
+)
+export DISPLAY_CONTROL_REQUIRE_CONSOLE=1
+
 compile() {
   (
     cd "$source/rust"
@@ -73,7 +81,8 @@ hash_list() {
 }
 (
   cd "$source"
-  find rust display_control -type f ! -name '*.py' -print0 | hash_list
+  find rust display_control console \( -path console/node_modules -o -path console/dist \) -prune \
+    -o -type f ! -name '*.py' -print0 | hash_list
 ) > "$work/source-files.json"
 (
   cd "$source"

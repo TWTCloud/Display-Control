@@ -7,13 +7,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Router, routing::post};
 use serde::Deserialize;
-use serde_json::json;
 
 use crate::relay::dashboard_ui::{clean_display_text, navigable};
 use crate::relay::service::ServiceError;
 
 use super::access::{View, blocking, form_or_default};
-use super::dashboard::relay_feedback_page;
+use super::dashboard::{redirect_with_feedback, relay_feedback_page};
 use super::{App, WebError, epoch_seconds};
 
 pub(super) fn router() -> Router<Arc<App>> {
@@ -54,7 +53,7 @@ async fn change(
     Path((resource, action)): Path<(String, String)>,
     form: Result<Form<AdminForm>, FormRejection>,
 ) -> Result<Response, WebError> {
-    let mut view = View::new(&app, &headers)?;
+    let view = View::new(&app, &headers)?;
     let Some(action) = Action::parse(&action) else {
         return view.error(&app, StatusCode::NOT_FOUND, None);
     };
@@ -96,16 +95,12 @@ async fn change(
                     " The display is offline and will apply the command when it returns.",
                 ));
             }
-            view.session
-                .insert("feedback", json!({" t": [place, text]}));
-            view.redirect(&app, StatusCode::SEE_OTHER, "/")
+            redirect_with_feedback(&app, view, StatusCode::SEE_OTHER, &place, text)
         }
         Err(error) => {
-            let status =
-                StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
             let (french, english) = message(error.code);
             let text = view.text(french, english).to_owned();
-            relay_feedback_page(&app, view, workspace, place, status, text).await
+            relay_feedback_page(&app, view, workspace, place, error, text).await
         }
     }
 }

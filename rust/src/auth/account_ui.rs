@@ -13,17 +13,37 @@ pub struct AccountFields<'a> {
     pub totp: TotpState<'a>,
     pub password_changed: bool,
     pub failure: Option<AccountFailure<'a>>,
-    pub identity: Option<IdentityFields<'a>>,
+    pub identity: Option<IdentityFields>,
 }
 
-pub struct IdentityFields<'a> {
-    pub provider: Option<&'a str>,
+pub struct IdentityFields {
+    pub provider: Option<String>,
     pub can_confirm: bool,
     pub confirmed: bool,
     pub local_enabled: bool,
     pub proxy_enabled: bool,
-    pub providers: &'a [ProviderButton],
-    pub public_origin: Option<&'a str>,
+    pub providers: Vec<ProviderButton>,
+    pub public_origin: Option<String>,
+}
+
+/// What the session may change, and whether the form must prove the identity again.
+pub struct Permissions {
+    pub require_local_proof: bool,
+    pub can_submit_change: bool,
+    pub can_start_totp: bool,
+}
+
+impl Permissions {
+    pub fn new(identity: Option<&IdentityFields>) -> Self {
+        let external = identity.is_some_and(|identity| identity.provider.is_some());
+        let confirmed = identity.is_some_and(|identity| identity.confirmed);
+        let local_enabled = identity.is_none_or(|identity| identity.local_enabled);
+        Self {
+            require_local_proof: !confirmed,
+            can_submit_change: local_enabled || confirmed,
+            can_start_totp: !external || confirmed,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -55,6 +75,63 @@ pub enum AccountFailure<'a> {
     InvalidPassword(&'a str),
     DeleteCredentials,
     IdentityProof,
+    StaleSetup,
+}
+
+impl<'a> AccountFailure<'a> {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::TotpCode => "incorrect_code",
+            Self::TotpCredentials | Self::RecoveryCredentials | Self::DeleteCredentials => {
+                "incorrect_credentials"
+            }
+            Self::CurrentPassword => "incorrect_password",
+            Self::InvalidPassword(_) => "invalid_password",
+            Self::IdentityProof => "identity_proof_required",
+            Self::StaleSetup => "setup_expired",
+        }
+    }
+
+    pub fn text(self, locale: Locale) -> &'a str {
+        let copy = account_copy(locale);
+        match self {
+            Self::TotpCode => copy.totp.wrong_code,
+            Self::TotpCredentials | Self::RecoveryCredentials | Self::DeleteCredentials => {
+                copy.wrong_credentials
+            }
+            Self::CurrentPassword => copy.change.wrong_current,
+            Self::InvalidPassword(failure) => translated_password_problem(locale, failure),
+            Self::IdentityProof => locale.text(
+                "Confirmez votre identité avant de continuer.",
+                "Confirm your identity to continue.",
+            ),
+            Self::StaleSetup => locale.text(
+                "Cette activation n’est plus valable. Recommencez.",
+                "This setup is no longer valid. Start again.",
+            ),
+        }
+    }
+}
+
+/// The outcome of a change, in the words of the page.
+#[derive(Clone, Copy)]
+pub enum AccountChange {
+    PasswordChanged,
+    TotpDisabled,
+    RecoveryCodes,
+    RecoveryCodesExpired,
+}
+
+impl AccountChange {
+    pub fn text(self, locale: Locale) -> &'static str {
+        let copy = account_copy(locale);
+        match self {
+            Self::PasswordChanged => copy.change.changed,
+            Self::TotpDisabled => copy.access.intro,
+            Self::RecoveryCodes => copy.recovery.show,
+            Self::RecoveryCodesExpired => copy.recovery.expired,
+        }
+    }
 }
 
 struct AccountCopy {
@@ -233,6 +310,7 @@ struct Failures<'a> {
     recovery: &'a str,
     password: &'a str,
     delete: &'a str,
+    identity: &'a str,
 }
 
 #[derive(Template)]
@@ -248,20 +326,23 @@ struct AccountTemplate<'a> {
     recovery_count: String,
     minimum_password_length: usize,
     new_password_label: String,
-    identity_failure: &'static str,
     require_local_proof: bool,
     can_submit_change: bool,
     can_start_totp: bool,
+}
+
+fn account_copy(locale: Locale) -> &'static AccountCopy {
+    match locale {
+        Locale::French => &FRENCH,
+        Locale::English => &ENGLISH,
+    }
 }
 
 pub fn render_account(
     screen: Screen<'_>,
     fields: AccountFields<'_>,
 ) -> Result<String, askama::Error> {
-    let copy = match screen.locale {
-        Locale::French => &FRENCH,
-        Locale::English => &ENGLISH,
-    };
+    let copy = account_copy(screen.locale);
     let new_password_label = match screen.locale {
         Locale::French => {
             format!("Nouveau mot de passe ({MIN_EMAIL_MODE_PASSWORD} caractères minimum)")
@@ -269,30 +350,25 @@ pub fn render_account(
         Locale::English => format!("New password (at least {MIN_EMAIL_MODE_PASSWORD} characters)"),
     };
     let mut failures = Failures::default();
-    match fields.failure {
-        Some(AccountFailure::TotpCode) => failures.totp = copy.totp.wrong_code,
-        Some(AccountFailure::TotpCredentials) => failures.totp = copy.wrong_credentials,
-        Some(AccountFailure::RecoveryCredentials) => failures.recovery = copy.wrong_credentials,
-        Some(AccountFailure::CurrentPassword) => failures.password = copy.change.wrong_current,
-        Some(AccountFailure::InvalidPassword(failure)) => {
-            failures.password = translated_password_problem(screen.locale, failure);
-        }
-        Some(AccountFailure::DeleteCredentials) => failures.delete = copy.wrong_credentials,
-        Some(AccountFailure::IdentityProof) => (),
-        None => (),
+    if let Some(failure) = fields.failure {
+        let place = match failure {
+            AccountFailure::TotpCode | AccountFailure::TotpCredentials => &mut failures.totp,
+            AccountFailure::RecoveryCredentials => &mut failures.recovery,
+            AccountFailure::CurrentPassword | AccountFailure::InvalidPassword(_) => {
+                &mut failures.password
+            }
+            AccountFailure::DeleteCredentials => &mut failures.delete,
+            AccountFailure::IdentityProof => &mut failures.identity,
+            AccountFailure::StaleSetup => &mut failures.totp,
+        };
+        *place = failure.text(screen.locale);
     }
 
     let mut page = Page::new(screen, &copy.access, "", fields.csrf, "", "");
     page.has_nav = true;
     let totp_enabled = matches!(fields.totp, TotpState::Enabled { .. });
     let (recovery_running_low, recovery_count) = match fields.totp {
-        TotpState::Enabled { remaining, .. } => {
-            let running_low = remaining <= 2;
-            (
-                running_low,
-                recovery_count(screen.locale, remaining, running_low),
-            )
-        }
+        TotpState::Enabled { remaining, .. } => recovery_count(screen.locale, remaining),
         _ => (false, String::new()),
     };
     let intro = if totp_enabled {
@@ -300,29 +376,11 @@ pub fn render_account(
     } else {
         copy.access.intro
     };
-    let identity_failure = if matches!(fields.failure, Some(AccountFailure::IdentityProof)) {
-        screen.locale.text(
-            "Confirmez votre identité avant de continuer.",
-            "Confirm your identity to continue.",
-        )
-    } else {
-        ""
-    };
-    let external = fields
-        .identity
-        .as_ref()
-        .and_then(|identity| identity.provider);
-    let confirmed = fields
-        .identity
-        .as_ref()
-        .is_some_and(|identity| identity.confirmed);
-    let local_enabled = fields
-        .identity
-        .as_ref()
-        .is_none_or(|identity| identity.local_enabled);
-    let require_local_proof = !confirmed;
-    let can_submit_change = local_enabled || confirmed;
-    let can_start_totp = external.is_none() || confirmed;
+    let Permissions {
+        require_local_proof,
+        can_submit_change,
+        can_start_totp,
+    } = Permissions::new(fields.identity.as_ref());
 
     AccountTemplate {
         page,
@@ -335,7 +393,6 @@ pub fn render_account(
         recovery_count,
         minimum_password_length: MIN_EMAIL_MODE_PASSWORD,
         new_password_label,
-        identity_failure,
         require_local_proof,
         can_submit_change,
         can_start_totp,
@@ -343,8 +400,10 @@ pub fn render_account(
     .render()
 }
 
-fn recovery_count(locale: Locale, remaining: i64, running_low: bool) -> String {
-    match (locale, running_low) {
+/// Whether few codes remain, and the sentence that says how many.
+pub fn recovery_count(locale: Locale, remaining: i64) -> (bool, String) {
+    let running_low = remaining <= 2;
+    let text = match (locale, running_low) {
         (Locale::French, true) => format!(
             "{remaining} codes de secours restants. Générez une nouvelle liste avant de les épuiser."
         ),
@@ -356,7 +415,8 @@ fn recovery_count(locale: Locale, remaining: i64, running_low: bool) -> String {
             format!("{remaining} recovery codes remaining. Generate a new list before you run out.")
         }
         (Locale::English, false) => format!("{remaining} recovery codes available."),
-    }
+    };
+    (running_low, text)
 }
 
 fn translated_password_problem(locale: Locale, failure: &str) -> &str {

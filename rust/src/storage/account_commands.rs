@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::auth::password::hash_password;
 
 use super::accounts::{normalize_email, password_problem, valid_email};
-use super::{DATABASE_NAME, connect, schema, version};
+use super::{DATABASE_NAME, api_tokens, connect, schema, version};
 
 const READER_REVOCATION_SECONDS: i64 = 30 * 86_400;
 
@@ -88,6 +88,7 @@ pub fn reset_password(
     )?;
     tx.execute("DELETE FROM auth_sessions WHERE account = ?", [&account])?;
     tx.execute("DELETE FROM auth_challenges WHERE account = ?", [&account])?;
+    api_tokens::revoke_all(&tx, &account)?;
     tx.execute(
         "DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?",
         params![account, "recovery"],
@@ -380,6 +381,7 @@ mod tests {
                     [id],
                 )
                 .unwrap();
+                api_tokens::create(&db, id, "fixture", None, NOW).unwrap();
             }
             db.execute(
                 "INSERT INTO email_tokens VALUES ('signup-a','signup',?,NULL,NULL,9,NULL)",
@@ -485,6 +487,10 @@ mod tests {
         );
         assert_eq!(
             strings(&db, "SELECT account FROM auth_challenges"),
+            ["account-b"]
+        );
+        assert_eq!(
+            strings(&db, "SELECT user_id FROM api_tokens"),
             ["account-b"]
         );
         assert_eq!(

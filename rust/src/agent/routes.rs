@@ -37,7 +37,7 @@ impl AgentHttp {
             locale,
             nonce: "",
             timezone: &self.timezone,
-            release: crate::RELEASE_LABEL,
+            version: None,
             low_power: self.low_power,
         }
     }

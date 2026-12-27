@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{ConnectInfo, Form, State, rejection::FormRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::{
-    Router,
+    Json, Router,
     routing::{get, post},
 };
 use serde::Deserialize;
+use serde_json::{Value, json};
 
+use crate::APPLICATION_VERSION;
 use crate::auth::challenge::{ChallengeAuth, ChallengeOutcome};
 use crate::auth::local::{LocalAuth, LoginMode, LoginOutcome};
 use crate::auth::ui::{self, Locale, LoginFields, ProviderButton};
+use crate::storage::account_sessions::Device;
 
 use super::session::{Principal, Session, principal_for_sid, secure_response};
-use super::{App, WebError, epoch_seconds, setup, token};
+use super::{App, WebError, account_sessions, api_tokens, epoch_seconds, setup, token};
 
 pub(super) fn router() -> Router<Arc<App>> {
     Router::new()
@@ -33,6 +36,9 @@ pub(super) struct View {
     locale: Locale,
     nonce: String,
     public_origin: bool,
+    json: bool,
+    device: Device,
+    version: OnceLock<&'static str>,
 }
 
 impl View {
@@ -41,12 +47,31 @@ impl View {
             .get(header::ACCEPT_LANGUAGE)
             .and_then(|header| header.to_str().ok())
             .map_or(Locale::French, Locale::from_accept_language);
+        let session = Session::read(app, headers);
+        let json = accepts_json(headers) || session.api_token.is_some();
         Ok(Self {
-            session: Session::read(app, headers),
+            session,
             locale,
             nonce: token::<16>()?,
             public_origin: public_origin_matches(&app.public_url, headers),
+            json: app.console.is_some() && json,
+            device: account_sessions::device(headers),
+            version: OnceLock::new(),
         })
+    }
+
+    pub(super) fn answering_json(mut self) -> Self {
+        self.json = true;
+        self
+    }
+
+    /// The console sends the forms of the pages, and reads their outcome instead of a page.
+    pub(super) fn wants_json(&self) -> bool {
+        self.json
+    }
+
+    pub(super) fn locale(&self) -> Locale {
+        self.locale
     }
 
     pub(super) fn on_public_origin(&self) -> bool {
@@ -55,8 +80,38 @@ impl View {
 
     pub(super) async fn principal(&self, app: &Arc<App>) -> Result<Option<Principal>, WebError> {
         let app = Arc::clone(app);
+        let api_token = self.session.api_token.clone();
         let sid = self.session.sid().map(str::to_owned);
-        blocking(move || principal_for_sid(&app, sid.as_deref())).await
+        let background = self.session.background;
+        let device = self.device;
+        let principal = blocking(move || {
+            if let Some(token) = api_token {
+                return api_tokens::principal(&app, &token);
+            }
+            let principal = principal_for_sid(&app, sid.as_deref(), background)?;
+            // Only the console shows it, and only to a named account.
+            if principal.is_some()
+                && !background
+                && app.console.is_some()
+                && app.shared_password.is_none()
+                && let Some(sid) = &sid
+            {
+                app.sessions
+                    .remember_device(sid, device)
+                    .map_err(WebError::internal)?;
+            }
+            Ok(principal)
+        })
+        .await?;
+        if principal.is_some() {
+            self.tell_version();
+        }
+        Ok(principal)
+    }
+
+    /// Only for a visitor whose session was found open.
+    pub(super) fn tell_version(&self) {
+        self.version.get_or_init(|| APPLICATION_VERSION);
     }
 
     pub(super) fn text<T>(&self, french: T, english: T) -> T {
@@ -72,11 +127,49 @@ impl View {
         status: StatusCode,
         render: impl FnOnce(ui::Screen<'_>, &mut Session) -> Result<String, WebError>,
     ) -> Result<Response, WebError> {
-        let body = render(app.screen(self.locale, &self.nonce), &mut self.session)?;
+        let version = self.version.get().copied();
+        let body = render(
+            app.screen(self.locale, &self.nonce, version),
+            &mut self.session,
+        )?;
         let mut response = (status, Html(body)).into_response();
         secure_response(&mut response, Some(&self.nonce))?;
         self.session.apply(app, &mut response)?;
         Ok(response)
+    }
+
+    pub(super) fn json(
+        self,
+        app: &App,
+        status: StatusCode,
+        body: Value,
+    ) -> Result<Response, WebError> {
+        let mut response =
+            (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response();
+        secure_response(&mut response, None)?;
+        self.session.apply(app, &mut response)?;
+        Ok(response)
+    }
+
+    /// `place` names the part of the page the message is about; it is empty for the whole page.
+    pub(super) fn json_error(
+        self,
+        app: &App,
+        status: StatusCode,
+        code: &str,
+        message: &str,
+        place: &str,
+    ) -> Result<Response, WebError> {
+        let body = json!({ "error": code, "message": message, "place": place });
+        self.json(app, status, body)
+    }
+
+    /// The session ends at the request of the account: for the console, this is a success.
+    pub(super) fn signed_out(self, app: &App, status: StatusCode) -> Result<Response, WebError> {
+        if self.json {
+            return self.json(app, StatusCode::OK, json!({ "location": "/login" }));
+        }
+        self.redirect(app, status, "/login")
     }
 
     pub(super) fn redirect(
@@ -85,6 +178,16 @@ impl View {
         status: StatusCode,
         destination: &'static str,
     ) -> Result<Response, WebError> {
+        if self.json && destination == "/login" {
+            let message = self.text(
+                "Votre session est terminée. Reconnectez-vous.",
+                "Your session has ended. Sign in again.",
+            );
+            return self.json_error(app, StatusCode::UNAUTHORIZED, "login_required", message, "");
+        }
+        if self.json {
+            return self.json(app, StatusCode::OK, json!({ "location": destination }));
+        }
         let body = format!(
             "<!doctype html>\n<html lang=en>\n<title>Redirecting...</title>\n<h1>Redirecting...</h1>\n\
              <p>You should be redirected automatically to the target URL: <a href=\"{destination}\">{destination}</a>. If not, click the link.\n"
@@ -104,10 +207,21 @@ impl View {
         status: StatusCode,
         retry_after: Option<u64>,
     ) -> Result<Response, WebError> {
-        let mut response = self.html(app, status, |screen, _| {
-            ui::render_error(screen, status, retry_after, !app.signup_enabled)
-                .map_err(WebError::internal)
-        })?;
+        let mut response = if self.json {
+            let code = match status {
+                StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => "not_found",
+                StatusCode::FORBIDDEN => "session_expired",
+                StatusCode::TOO_MANY_REQUESTS => "too_many_attempts",
+                _ => "internal_error",
+            };
+            let (heading, message) = ui::error_text(self.locale, status, retry_after);
+            self.json_error(app, status, code, &format!("{heading}. {message}"), "")?
+        } else {
+            self.html(app, status, |screen, _| {
+                ui::render_error(screen, status, retry_after, !app.signup_enabled)
+                    .map_err(WebError::internal)
+            })?
+        };
         if let Some(wait) = retry_after {
             response
                 .headers_mut()
@@ -115,6 +229,18 @@ impl View {
         }
         Ok(response)
     }
+}
+
+fn accepts_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .filter_map(|range| range.split(';').next())
+                .any(|range| range.trim().eq_ignore_ascii_case("application/json"))
+        })
 }
 
 fn public_origin_matches(origin: &str, headers: &HeaderMap) -> bool {
@@ -415,7 +541,7 @@ async fn logout(
     })
     .await?;
     view.session.clear();
-    view.redirect(&app, StatusCode::FOUND, "/login")
+    view.signed_out(&app, StatusCode::FOUND)
 }
 
 pub(super) fn resume_signed_in(app: &App, view: View) -> Result<Response, WebError> {

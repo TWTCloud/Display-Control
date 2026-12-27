@@ -49,7 +49,7 @@
 <input type="hidden" name="value" value="{{ view.power_target }}">
 <button class="button" type="submit" aria-label="{{ view.power_button }} {{ view.card.label }}">{{ view.power_button }}</button></form>
 {% endif %}
-<form method="post" action="/displays/{{ view.action_id }}/revoke" data-confirm="{{ view.revoke_confirmation }}">{{ forms::csrf(csrf) }}
+<form method="post" action="/displays/{{ view.action_id }}/revoke" data-confirm="{{ view.revoke_question }} {{ view.revoke_effect }}">{{ forms::csrf(csrf) }}
 <button class="button button-danger" type="submit" aria-label="{{ locale.text("Dissocier", "Unpair") }} {{ view.card.label }}">{{ locale.text("Dissocier", "Unpair") }}</button></form>
 </div>
 {% endif %}

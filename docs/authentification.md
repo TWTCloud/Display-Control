@@ -94,6 +94,39 @@ identité** puis envoyez le formulaire après le retour. Le fournisseur reçoit
 mutation. En mode proxy, une preuve locale reste disponible si elle est permise
 pour le compte. La déconnexion ferme la session Display Control.
 
+## Jetons d’API personnels
+
+Un programme peut piloter vos écrans avec un jeton, créé dans **Compte et accès**
+de la console (`DISPLAY_CONTROL_CONSOLE_APP=1`) après la même preuve que les autres
+changements sensibles. Le jeton n’est montré qu’une fois : le contrôleur n’en garde
+que l’empreinte. Placez l’en-tête dans un fichier privé, hors de l’historique du terminal :
+
+```text
+Authorization: Bearer dct_…
+```
+
+```bash
+curl --header @jeton.txt https://controleur.example.test/app/api/state
+```
+
+Les commandes sont les formulaires de la console, sans champ `csrf`, et leurs
+réponses sont en JSON :
+
+| Route | Usage |
+|---|---|
+| `GET /app/api/state` | Lire les écrans et les ressources |
+| `POST /displays/{id}/{action}` | Page (`url`), `refresh`, `power`, `update-channel`, `revoke` |
+| `POST /pair`, `/pair/discovered`, `/remote/claim`, `/reader/claim` et leur confirmation | Ajouter un écran |
+| `POST /relay/{resource}/{action}` | Ressources partagées |
+
+Partout ailleurs, le jeton est refusé : il ne donne accès ni au compte, ni aux jetons
+d’API, ni aux jetons d’enrôlement. Il cesse de fonctionner à sa date de fin, à sa
+révocation, à la suppression du compte ou après `restore-invalidate`. Reprendre le
+compte révoque tous ses jetons : récupération par e-mail, `reset-password`, ou nouveau
+`DISPLAY_ADMIN_PASSWORD` dans la configuration. Changer soi-même de mot de passe dans la
+console ne les révoque pas. Les jetons ne sont pas disponibles avec un mot de passe
+partagé.
+
 ## Migration et retour à la version Python
 
 À l'ouverture d'une base v8, le contrôleur Rust conserve une sauvegarde

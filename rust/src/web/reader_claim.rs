@@ -13,7 +13,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::reader::claim_ui::{
-    ClaimFields, ConfirmFields, Replacement, render_reader_claim, render_reader_confirm,
+    ClaimFields, ConfirmFields, Replacement, describe_request, render_reader_claim,
+    render_reader_confirm,
 };
 use crate::storage::displays::Display;
 
@@ -74,7 +75,7 @@ async fn claim_page(
         .principal(&app)
         .await?
         .map(|principal| principal.workspace_id);
-    render_claim(&app, view, workspace, form, StatusCode::OK, "").await
+    render_claim(&app, view, workspace, form, StatusCode::OK, None).await
 }
 
 async fn render_claim(
@@ -83,8 +84,13 @@ async fn render_claim(
     workspace: Option<String>,
     mut form: FormFields,
     status: StatusCode,
-    failure: &str,
+    failure: Option<(&str, &str)>,
 ) -> Result<Response, WebError> {
+    if view.wants_json()
+        && let Some((code, text)) = failure
+    {
+        return view.json_error(app, status, code, text, "");
+    }
     let signed_in = workspace.is_some();
     let rows = if let Some(workspace) = workspace {
         let worker = Arc::clone(app);
@@ -104,7 +110,7 @@ async fn render_claim(
         && !form.replace_surface_id.is_empty()
         && !rows.iter().any(|row| row.id == form.replace_surface_id)
     {
-        if failure.is_empty() {
+        if failure.is_none() {
             return view.error(app, StatusCode::NOT_FOUND, None);
         }
         form.replace_surface_id.clear();
@@ -125,7 +131,7 @@ async fn render_claim(
                 name: &form.name,
                 replace_surface_id: &form.replace_surface_id,
                 replacements: &choices,
-                failure,
+                failure: failure.map_or("", |(_, text)| text),
             },
         )
         .map_err(WebError::internal)
@@ -153,8 +159,11 @@ async fn preview(
         return view.error(&app, StatusCode::FORBIDDEN, None);
     }
     let Some(principal) = view.principal(&app).await? else {
-        view.session
-            .insert("web_claim", serde_json::json!(form.for_login()));
+        // The console keeps the code to itself: it must not reach the cookie.
+        if !view.wants_json() {
+            view.session
+                .insert("web_claim", serde_json::json!(form.for_login()));
+        }
         return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
     };
     let ip = app.request_ip(peer, &headers);
@@ -182,7 +191,7 @@ async fn preview(
             Some(principal.workspace_id),
             form,
             StatusCode::FORBIDDEN,
-            failure,
+            Some(("invalid_enrolment_code", failure)),
         )
         .await;
     };
@@ -201,6 +210,10 @@ async fn preview(
         }
         Some(row.label)
     };
+    if view.wants_json() {
+        let facts = describe_request(view.locale(), &facts);
+        return view.json(&app, StatusCode::OK, facts);
+    }
     view.html(&app, StatusCode::OK, |screen, session| {
         render_reader_confirm(
             screen,
@@ -261,7 +274,13 @@ async fn confirm(
                 format!("« {} » est appairé.", display.label),
                 format!("“{}” is paired.", display.label),
             );
-            redirect_with_feedback(&app, view, &format!("display:{}", display.id), text)
+            redirect_with_feedback(
+                &app,
+                view,
+                StatusCode::FOUND,
+                &format!("display:{}", display.id),
+                text,
+            )
         }
         Err(error) => {
             let status =
@@ -301,7 +320,7 @@ async fn confirm(
             ) {
                 app.limiter.record_failure(&ip, None);
             }
-            let failure = view.text(french, english);
+            let failure = Some((error.code(), view.text(french, english)));
             render_claim(&app, view, Some(workspace), form, status, failure).await
         }
     }

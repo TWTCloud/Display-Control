@@ -10,7 +10,6 @@ use gtk::{gdk, glib};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 
-use crate::RELEASE_LABEL;
 use crate::auth::ui::{Locale, Screen};
 
 use super::outputs::{PowerBackend, select};
@@ -267,7 +266,7 @@ fn screen(timezone: &str, low_power: bool) -> Screen<'_> {
         locale: Locale::French,
         nonce: "",
         timezone,
-        release: RELEASE_LABEL,
+        version: None,
         low_power,
     }
 }

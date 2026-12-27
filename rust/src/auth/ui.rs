@@ -1,14 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use std::sync::LazyLock;
+
 use askama::Template;
 use axum::http::StatusCode;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use qrcode::{EcLevel, QrCode, render::svg};
 
-const SCREEN_CSS: &str = include_str!(concat!(
+const FONT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../display_control/screens.css"
+    "/../display_control/fonts/hanken-grotesk-latin-wght-normal.woff2"
 ));
+
+/// The kiosk loads its pages without a server, so the font travels inside the page.
+pub(crate) static FONT_CSS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "@font-face{{font-family:\"Hanken Grotesk\";font-weight:100 900;\
+         src:url(data:font/woff2;base64,{}) format(\"woff2\")}}\n",
+        STANDARD.encode(FONT)
+    )
+});
+
+static SCREEN_CSS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "{}{}",
+        *FONT_CSS,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../display_control/screens.css"
+        ))
+    )
+});
 
 #[derive(Clone, Copy, Default)]
 pub enum Locale {
@@ -51,6 +73,19 @@ impl Locale {
             Self::English => english,
         }
     }
+
+    pub fn age(self, seconds: i64) -> String {
+        if seconds < 60 {
+            self.text("moins d’une minute", "less than a minute")
+                .to_owned()
+        } else if seconds < 3_600 {
+            format!("{} min", seconds / 60)
+        } else if seconds < 86_400 {
+            format!("{} h", seconds / 3_600)
+        } else {
+            format!("{} {}", seconds / 86_400, self.text("j", "d"))
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -58,7 +93,8 @@ pub struct Screen<'a> {
     pub locale: Locale,
     pub nonce: &'a str,
     pub timezone: &'a str,
-    pub release: &'a str,
+    /// Set only when the visitor has an open session: the other pages never tell the version.
+    pub version: Option<&'a str>,
     pub low_power: bool,
 }
 
@@ -275,6 +311,8 @@ pub(crate) struct Page<'a> {
     pub(crate) failure: &'a str,
     pub(crate) show_clock: bool,
     pub(crate) show_status: bool,
+    /// Shown by a display itself, not in the browser of a person.
+    pub(crate) on_display: bool,
     pub(crate) tone: &'static str,
     pub(crate) has_nav: bool,
     pub(crate) show_form: bool,
@@ -295,13 +333,14 @@ impl<'a> Page<'a> {
             screen,
             locale: catalogue(screen.locale).lang,
             text,
-            css: SCREEN_CSS,
+            css: &SCREEN_CSS,
             action,
             csrf,
             notice,
             failure,
             show_clock: false,
             show_status: !text.status.is_empty(),
+            on_display: false,
             tone: "neutral",
             has_nav: false,
             show_form: true,
@@ -454,6 +493,7 @@ pub fn render_setup_screen(
     };
     let mut page = Page::new(screen, text, "", "", "", "");
     page.show_clock = true;
+    page.on_display = true;
     SetupScreenTemplate {
         page,
         address,
@@ -482,14 +522,8 @@ struct ErrorTemplate<'a> {
     message: &'a str,
 }
 
-pub fn render_error(
-    screen: Screen<'_>,
-    status: StatusCode,
-    wait: Option<u64>,
-    show_status: bool,
-) -> Result<String, askama::Error> {
-    let locale = screen.locale;
-    let (heading, message) = match wait {
+pub fn error_text(locale: Locale, status: StatusCode, wait: Option<u64>) -> (&'static str, String) {
+    match wait {
         Some(wait) => (
             locale.text("Trop de tentatives", "Too many attempts"),
             format!(
@@ -523,8 +557,17 @@ pub fn render_error(
             };
             (heading, message.to_owned())
         }
-    };
-    let copy = match locale {
+    }
+}
+
+pub fn render_error(
+    screen: Screen<'_>,
+    status: StatusCode,
+    wait: Option<u64>,
+    show_status: bool,
+) -> Result<String, askama::Error> {
+    let (heading, message) = error_text(screen.locale, status, wait);
+    let copy = match screen.locale {
         Locale::French => &ERROR,
         Locale::English => &ENGLISH_ERROR,
     };

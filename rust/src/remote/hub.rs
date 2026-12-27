@@ -960,6 +960,7 @@ impl RemoteHub {
         }
         let row = match action {
             "url" => self.store.set_url(workspace, id, value)?,
+            "reset" => self.store.reset_url(workspace, id)?,
             "power" => self.store.set_power(workspace, id, value)?,
             _ => return Err(StoreError::new("unknown_action", 404)),
         };

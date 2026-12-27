@@ -19,7 +19,7 @@ use url::Url;
 
 use crate::reader::protocol as v2;
 use crate::remote::{
-    enrolment_ui::{render_remote_confirm, render_remote_token},
+    enrolment_ui::{describe_pending, render_remote_confirm, render_remote_token},
     hub::Version,
     protocol,
     store::StoreError,
@@ -135,6 +135,9 @@ async fn enrolment_token(
     let scope = workspace.clone();
     let hub = Arc::clone(&app.remote);
     match blocking(move || Ok(hub.store.create_enrolment_token(&scope, epoch_seconds()))).await? {
+        Ok(token) if view.wants_json() => {
+            view.json(&app, StatusCode::OK, json!({ "token": token }))
+        }
         Ok(token) => view.html(&app, StatusCode::OK, |screen, _| {
             render_remote_token(
                 screen,
@@ -188,6 +191,7 @@ async fn claim(
                 return super::dashboard::redirect_with_feedback(
                     &app,
                     view,
+                    StatusCode::FOUND,
                     &format!("display:{}", row.id),
                     text,
                 );
@@ -195,6 +199,10 @@ async fn claim(
             Err(error) => error,
         }
     } else if let Some(pending) = app.remote.claimable(&workspace, &code, now) {
+        if view.wants_json() {
+            let facts = describe_pending(view.locale(), &pending, now);
+            return view.json(&app, StatusCode::OK, facts);
+        }
         return view.html(&app, StatusCode::OK, |screen, session| {
             render_remote_confirm(screen, session.csrf()?, &code, &pending, now)
                 .map_err(WebError::internal)

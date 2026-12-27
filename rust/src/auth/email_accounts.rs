@@ -20,7 +20,7 @@ use super::ui::Locale;
 use crate::mail::{MailDispatcher, valid_mailbox};
 use crate::storage::accounts::{MIN_EMAIL_MODE_PASSWORD, insert_account, normalize_email};
 use crate::storage::sessions::token_hash;
-use crate::storage::{connect, schema, version};
+use crate::storage::{api_tokens, connect, schema, version};
 
 const SIGNUP_SECONDS: i64 = 24 * 3600;
 const RECOVERY_SECONDS: i64 = 3600;
@@ -190,6 +190,7 @@ impl EmailAccounts {
             )?;
             db.execute("DELETE FROM auth_sessions WHERE account = ?", [&account])?;
             db.execute("DELETE FROM auth_challenges WHERE account = ?", [&account])?;
+            api_tokens::revoke_all(db, &account)?;
             db.execute(
                 "UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND purpose = 'recovery'
                  AND used_at IS NULL",
@@ -618,6 +619,7 @@ mod tests {
             .create_challenge(&account, 600, NOW as i64)
             .unwrap();
         let db = Connection::open(&service.path).unwrap();
+        api_tokens::create(&db, &account, "fixture", None, NOW as i64).unwrap();
         db.execute(
             "UPDATE users SET totp_secret = ?, totp_last_step = 55 WHERE id = ?",
             params![b"fixture".as_slice(), account],
@@ -655,6 +657,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        assert!(api_tokens::list(&db, &account).unwrap().is_empty());
         let user = accounts.user(&account).unwrap().unwrap();
         assert!(verify_password(&user.password_hash, NEW_PASSWORD));
         assert_eq!(user.totp_secret.as_deref(), Some(b"fixture".as_slice()));

@@ -48,6 +48,12 @@ pub struct DiscoveredDisplay {
     pub paired: bool,
 }
 
+impl DiscoveredDisplay {
+    pub fn label(&self) -> String {
+        format!("{} · {}", self.host_name, self.display_id)
+    }
+}
+
 type Cache = IndexMap<String, DiscoveredDisplay>;
 
 pub struct DisplayDiscovery {
@@ -93,6 +99,20 @@ impl DisplayDiscovery {
             .map_err(DiscoveryError::Listener)?;
         discovery.listener = Some(listener);
         Ok(Some(discovery))
+    }
+
+    /// Displays already discovered, by a daemon that uses neither the mDNS port nor an interface.
+    #[cfg(test)]
+    pub(crate) fn fixture(displays: Vec<DiscoveredDisplay>) -> Self {
+        let daemon = ServiceDaemon::new_with_port(0).unwrap();
+        daemon.disable_interface(IfKind::All).unwrap();
+        let displays = displays.into_iter().map(|row| (row.key.clone(), row));
+        Self {
+            daemon,
+            cache: Arc::new(Mutex::new(displays.collect())),
+            stopping: Arc::new(AtomicBool::new(false)),
+            listener: None,
+        }
     }
 
     pub fn snapshot(&self) -> Vec<DiscoveredDisplay> {

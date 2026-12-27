@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use askama::Template;
+use serde_json::{Value, json};
 
 use crate::auth::ui::{AccessCopy, Locale, Page, Screen};
 
@@ -144,8 +145,17 @@ pub fn render_reader_confirm(
     .render()
 }
 
+/// What the confirmation page shows. Read by `console/src/pages/ajouter.tsx`.
+pub fn describe_request(locale: Locale, facts: &Claimable) -> Value {
+    json!({
+        "browser": facts.browser_family,
+        "address": facts.ip,
+        "age": locale.age(facts.age),
+    })
+}
+
 fn confirmation_note(locale: Locale, facts: &Claimable, replacement: Option<&str>) -> String {
-    let age = format_age(locale, facts.age);
+    let age = locale.age(facts.age);
     let mut note = match locale {
         Locale::French => format!(
             "Navigateur : {} · adresse vue par le contrôleur : {} · demande faite il y a {age}.",
@@ -168,18 +178,4 @@ fn confirmation_note(locale: Locale, facts: &Claimable, replacement: Option<&str
         note.push_str(&detail);
     }
     note
-}
-
-fn format_age(locale: Locale, seconds: i64) -> String {
-    if seconds < 60 {
-        locale
-            .text("moins d’une minute", "less than a minute")
-            .to_owned()
-    } else if seconds < 3_600 {
-        format!("{} min", seconds / 60)
-    } else if seconds < 86_400 {
-        format!("{} h", seconds / 3_600)
-    } else {
-        format!("{} {}", seconds / 86_400, locale.text("j", "d"))
-    }
 }

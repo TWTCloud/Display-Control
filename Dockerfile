@@ -26,6 +26,13 @@ RUN printf '%s\n' \
       > /etc/apt/sources.list.d/debian.sources && \
     printf '%s\n' 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99snapshot
 
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS console
+WORKDIR /src/console
+COPY console/package.json console/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY console ./
+RUN npm run build
+
 FROM rust:1.99-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS builder
 ARG APP_VERSION
 ARG APP_BUILD_ID
@@ -38,11 +45,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /src
 COPY rust ./rust
 COPY display_control/reader ./display_control/reader
+COPY display_control/fonts ./display_control/fonts
 COPY display_control/screens.css ./display_control/screens.css
+COPY --from=console /src/console/dist ./console/dist
 WORKDIR /src/rust
 ENV CARGO_TARGET_DIR=/build/target \
     CARGO_INCREMENTAL=0 \
-    CARGO_PROFILE_RELEASE_STRIP=symbols
+    CARGO_PROFILE_RELEASE_STRIP=symbols \
+    DISPLAY_CONTROL_REQUIRE_CONSOLE=1
 RUN APP_VERSION="$APP_VERSION" APP_BUILD_ID="$APP_BUILD_ID" \
     cargo build --release --locked --bin display-control
 

@@ -10,10 +10,11 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::{
-    backup, connect, entitlement_schema, reader_schema, relay_schema, restore_schema, version,
+    account_sessions, api_tokens, backup, connect, entitlement_schema, reader_schema, relay_schema,
+    restore_schema, version,
 };
 
-pub const LATEST: i64 = 10;
+pub const LATEST: i64 = 12;
 
 type Step = fn(&Connection, i64) -> rusqlite::Result<()>;
 
@@ -28,6 +29,8 @@ const STEPS: [Step; LATEST as usize] = [
     relay_schema::migrate,
     federation,
     display_update_channels,
+    api_tokens::migrate,
+    account_sessions::migrate,
 ];
 
 #[derive(Debug, Error)]
@@ -489,7 +492,7 @@ mod tests {
         let directory = tempdir().unwrap();
         let path = directory.path().join("controller.sqlite3");
         let mut db = open(&path);
-        apply_steps(&mut db, 0, &STEPS[..STEPS.len() - 1], NOW).unwrap();
+        apply_steps(&mut db, 0, &STEPS[..9], NOW).unwrap();
         db.execute_batch(
             "INSERT INTO displays
                 (id,agent_url,agent_fingerprint,display_id,label,ticket,state,revision,workspace_id)

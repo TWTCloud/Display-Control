@@ -33,7 +33,7 @@
 {% let locale = page.screen.locale %}
 <section class="pair-card form-card" aria-labelledby="identity-title">
 <h2 class="card-title" id="identity-title">{{ locale.text("Fournisseurs d’identité", "Identity providers") }}</h2>
-{{ forms::notices("", identity_failure) }}
+{{ forms::notices("", failures.identity) }}
 {% if let Some(origin) = identity.public_origin %}
 <p class="card-note"><a href="{{ origin }}/login">{{ locale.text("Ouvrir l’adresse publique pour gérer les liaisons OIDC", "Open the public address to manage OIDC links") }}</a></p>
 {% endif %}

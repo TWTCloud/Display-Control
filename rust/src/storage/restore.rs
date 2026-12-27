@@ -48,6 +48,7 @@ pub struct RestoreReport {
 pub struct CredentialCounts {
     pub auth_sessions: usize,
     pub auth_challenges: usize,
+    pub api_tokens: usize,
     pub reader_sessions: usize,
     pub reader_session_secrets: usize,
     pub reader_tickets: usize,
@@ -115,6 +116,7 @@ pub fn invalidate(directory: &Path, now: i64) -> Result<RestoreReport, RestoreEr
     let invalidated = CredentialCounts {
         auth_sessions: tx.execute("DELETE FROM auth_sessions", [])?,
         auth_challenges: tx.execute("DELETE FROM auth_challenges", [])?,
+        api_tokens: tx.execute("DELETE FROM api_tokens", [])?,
         reader_sessions: tx.execute("DELETE FROM reader_sessions", [])?,
         reader_session_secrets: tx.execute("DELETE FROM reader_session_secrets", [])?,
         reader_tickets: tx.execute("DELETE FROM reader_tickets", [])?,
@@ -229,6 +231,8 @@ mod tests {
                         ('lan','','','lan','LAN','ticket-lan','paired','fixture','lan',NULL,6,1);
              INSERT INTO auth_sessions VALUES ('session','operator',1,9999);
              INSERT INTO auth_challenges VALUES ('challenge','operator',9999,0);
+             INSERT INTO api_tokens (id,user_id,name,secret_hash,created_at)
+                 VALUES ('api','operator','Fixture','api-secret',1);
              INSERT INTO reader_sessions (id,surface_id,workspace_id,created_at,refreshed_at,
                  expires_at,rotated_at,current_secret_hash,ip,browser_family)
                  VALUES ('reader','web','fixture',1,1,9999,1,'reader-secret','192.0.2.1','Chrome');
@@ -291,7 +295,7 @@ mod tests {
             json!({
                 "schema_version": schema::LATEST, "backup": backup_name(),
                 "invalidated": {
-                    "auth_sessions": 1, "auth_challenges": 1, "reader_sessions": 1,
+                    "auth_sessions": 1, "auth_challenges": 1, "api_tokens": 1, "reader_sessions": 1,
                     "reader_session_secrets": 1, "reader_tickets": 1, "reader_pairings": 1,
                     "reader_pairing_requests": 1, "email_tokens": 1, "enrolment_tokens": 1,
                     "recovery_codes": 1

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::auth::password::{hash_password, verify_password};
 
-use super::{connect, schema, version};
+use super::{api_tokens, connect, schema, version};
 
 pub const MIN_EMAIL_MODE_PASSWORD: usize = 12;
 
@@ -177,6 +177,7 @@ impl Accounts {
                         params![encoded, id],
                     )?;
                     db.execute("DELETE FROM auth_sessions WHERE account = ?", [id.as_str()])?;
+                    api_tokens::revoke_all(db, &id)?;
                 }
                 id
             } else {
@@ -586,6 +587,7 @@ mod tests {
         .unwrap();
         db.execute_batch("INSERT INTO auth_sessions VALUES ('other-session','other',1,999);")
             .unwrap();
+        api_tokens::create(&db, &id, "fixture", None, NOW).unwrap();
         drop(db);
 
         let same = accounts
@@ -601,6 +603,7 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM auth_sessions", [], |row| row.get(0))
             .unwrap();
         assert_eq!(sessions, 2);
+        assert_eq!(api_tokens::list(&db, &id).unwrap().len(), 1);
         drop(db);
 
         let updated = accounts
@@ -620,6 +623,7 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(survivors, ["other-session"]);
+        assert!(api_tokens::list(&db, &id).unwrap().is_empty());
     }
 
     #[test]

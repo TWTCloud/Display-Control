@@ -8,3 +8,6 @@ data
 *.sqlite3
 *.pem
 *.key
+console/node_modules
+console/dist
+rust/target
