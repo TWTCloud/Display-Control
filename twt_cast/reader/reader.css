@@ -88,6 +88,7 @@ body[data-screen="ready"] .reader-header, body[data-screen="ready"] .reader-foot
 .action-message:not(:empty) { padding: 8px 12px; border-radius: 12px; background: #101924e6; }
 .connection-banner { position: fixed; z-index: 3; left: 24px; bottom: 24px; max-width: calc(100% - 48px); display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: 1px solid #30405a; border-radius: 8px; background: #141f31; color: #e4edff; font-size: 14px; line-height: 1.5; pointer-events: none; }
 .connection-banner .status-dot { background: #f3c38a; }
+.last-contact { white-space: nowrap; }
 .noscript-panel { position: fixed; z-index: 10; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; padding: 24px; background: #0b1018; text-align: center; }
 .noscript-panel h1 { font-size: clamp(32px, 5vw, 64px); }
 .noscript-panel p { max-width: 600px; color: #b2bbca; line-height: 1.5; }
