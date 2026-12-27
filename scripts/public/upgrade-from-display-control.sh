@@ -18,6 +18,7 @@ beta_sha=f5b649e470021d58e3e82a3fc35201d091ab75fd # tag v0.8.3-beta1
 role_sha=45bd9b36244b4b78a01545610ff348c95e5a98f2 # last commit with the former role
 former="$work/former"
 export UPGRADE_PASSWORD=synthetic-upgrade-password
+next_page=https://content.example.invalid/apres-mise-a-jour
 
 former_compose() { docker compose -f "$former/compose/controller.yaml" "$@"; }
 new_compose() { DISPLAY_IMAGE="$image" docker compose -f "$root/compose/controller.yaml" "$@"; }
@@ -76,7 +77,7 @@ docker run --rm --volume display-control-controller_controller-data:/avant:ro \
   --volume twt-cast-controller_controller-data:/apres "$image" cp -a /avant/. /apres/
 new_compose up -d
 ready 8780 "$work/docker" from_new
-installation verify 8780 "$work/docker" 'TWT Cast'
+installation verify 8780 "$work/docker" 'TWT Cast' "$next_page"
 new_compose down
 # The former volume was only read: going back needs nothing else.
 former_compose up -d
@@ -142,7 +143,7 @@ on_machine bash -euc '
   systemctl restart twt-cast-server.service
 '
 ready 8790 "$work/debian" from_state
-installation verify 8790 "$work/debian" 'TWT Cast'
+installation verify 8790 "$work/debian" 'TWT Cast' "$next_page"
 on_machine bash -euc '
   systemctl stop twt-cast-server.service
   apt-get install -y --no-install-recommends /former/*.deb
