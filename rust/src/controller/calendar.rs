@@ -148,11 +148,12 @@ async fn follow(orders: &ScreenOrders, screen: &Screen, now: Timestamp) -> Outco
     };
     let sent = send_missing(orders, screen, &program, now).await;
     let schedule = &program.schedule;
-    let next = schedule
-        .next_change(now)
-        .into_iter()
-        .chain(schedule.next_refresh(now))
-        .min();
+    let next = match sent {
+        Ok(()) => program.next_change(now),
+        // A new turn is no reason to insist.
+        Err(_) => schedule.next_change(now),
+    };
+    let next = next.into_iter().chain(schedule.next_refresh(now)).min();
     (next, sent.map_err(|error| error.code))
 }
 
@@ -219,7 +220,7 @@ async fn send_missing(
             }
         }
     }
-    if loaded {
+    if loaded && !program.schedule.refreshes.is_empty() {
         let (schedules, target) = (orders.schedules.clone(), screen.clone());
         blocking(move || Ok(schedules.page_loaded(&target, now)?)).await?;
     }

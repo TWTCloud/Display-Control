@@ -70,6 +70,11 @@ impl Schedule {
         self.run_at(instant).map(|run| run.slot)
     }
 
+    /// When the slot to follow started.
+    pub fn followed_since(&self, instant: Timestamp) -> Option<Timestamp> {
+        self.run_at(instant).map(|run| run.start)
+    }
+
     /// The first instant after `after` when another slot, or the usual page, is
     /// followed. A slot hidden by a single day is not a change.
     pub fn next_change(&self, after: Timestamp) -> Option<Timestamp> {

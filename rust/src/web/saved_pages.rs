@@ -51,6 +51,7 @@ pub(super) enum Refusal {
     TooFar,
     Hours,
     Power,
+    Rotation,
 }
 
 impl From<ScheduleError> for Refusal {
@@ -251,6 +252,14 @@ pub(super) fn refuse(
             text(
                 "Heure non acceptée. Indiquez une heure, par exemple 11:30.",
                 "Enter a time, such as 11:30.",
+            ),
+        ),
+        Refusal::Rotation => (
+            invalid,
+            "rotation_invalid",
+            text(
+                "Choisissez de 2 à 20 pages, affichées chacune de 10 secondes à 1 heure.",
+                "Choose 2 to 20 pages, each shown for 10 seconds to 1 hour.",
             ),
         ),
         Refusal::Power => (
