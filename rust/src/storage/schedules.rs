@@ -519,16 +519,25 @@ impl ScheduleStore {
         now: Timestamp,
     ) -> Result<String, ScheduleError> {
         self.edit_slots(screen, now, |db| {
-            let hidden = withdraw_slot(db, screen, id, reach)?;
+            let planned = slots(db, screen)?;
+            let (old, page) = slot_named(db, screen, id)?;
+            let mut hidden = withdraw_slot(db, screen, id, reach)?;
+            if page == SlotPage::Usual && page_id.is_none() {
+                hidden.clear();
+            }
+            let days_off = days_off(&old, reach, &planned);
+            let days_off = days_off.filter(|day| slot.days.includes(*day));
+            hidden.extend(days_off.map(|day| on_day(slot, day)));
             let id = place_slot(db, screen, slot, page_id, giving_way)?;
-            if let Some(hidden) = hidden {
-                show_usual_page(db, screen, hidden)?;
+            for hidden in hidden {
+                show_usual_page(db, screen, &hidden)?;
             }
             Ok(id)
         })
     }
 
-    /// The usual page is shown instead.
+    /// The usual page is shown instead of a repeated slot, and the repeated
+    /// slots instead of a single day.
     pub fn delete_slot(
         &self,
         screen: &Screen,
@@ -537,10 +546,14 @@ impl ScheduleStore {
         now: Timestamp,
     ) -> Result<(), ScheduleError> {
         self.edit_slots(screen, now, |db| {
-            match withdraw_slot(db, screen, id, reach)? {
-                Some(hidden) => show_usual_page(db, screen, hidden),
-                None => Ok(()),
+            let (old, _) = slot_named(db, screen, id)?;
+            let hidden = withdraw_slot(db, screen, id, reach)?;
+            if matches!(old.days, Days::Once(_)) {
+                return Ok(());
             }
+            hidden
+                .iter()
+                .try_for_each(|hidden| show_usual_page(db, screen, hidden))
         })
     }
 
@@ -735,7 +748,7 @@ impl ScheduleStore {
 
     /// The end of a manual change is computed from the schedule. A new schedule
     /// must neither bring back one that was over, nor end one that holds because
-    /// of hours already past. It ends if something else is now followed.
+    /// of hours already past. It ends if another page is now planned.
     fn keeping_manual_changes<T>(
         &self,
         db: &Connection,
@@ -749,8 +762,7 @@ impl ScheduleStore {
                 Ok(program.map(|program| {
                     let slot = program.schedule.slot_at(now);
                     let page = slot.and_then(|slot| program.slot_pages.get(&slot.id).cloned());
-                    let followed = (program.schedule.followed_since(now), page);
-                    (program.manual_at(now).is_some(), followed)
+                    (program.manual_at(now).is_some(), page)
                 }))
             };
             screens.iter().map(state).collect()
@@ -865,21 +877,28 @@ fn place_slot(
     Ok(insert_slot(db, screen, slot, page_id)?)
 }
 
-/// Returns what is still to be hidden when the slot is kept: its single day.
+/// Returns the hours of a single day at which the repeated slots, still there,
+/// must stay hidden.
 fn withdraw_slot(
     db: &Connection,
     screen: &Screen,
     id: &str,
     reach: Reach,
-) -> Result<Option<Slot>, ScheduleError> {
-    let (slot, _) = slot_named(db, screen, id)?;
+) -> Result<Vec<Slot>, ScheduleError> {
+    let (slot, page) = slot_named(db, screen, id)?;
+    let mut hidden = Vec::new();
     let kept = match (reach, &slot.days) {
-        (_, Days::Once(_)) | (Reach::Always, _) => None,
-        (Reach::From(day), days) => days.before(day),
-        (Reach::Day(day), days) if days.includes(day) => {
-            let days = Days::Once(day);
-            return Ok(Some(Slot { days, ..slot }));
+        (_, Days::Once(_)) if page == SlotPage::Usual => {
+            hidden.push(slot);
+            None
         }
+        (_, Days::Once(day)) => {
+            hidden = withdraw_usual_page_around(db, screen, &slot, *day)?;
+            None
+        }
+        (Reach::Always, _) => None,
+        (Reach::From(day), days) => days.before(day),
+        (Reach::Day(day), days) if days.includes(day) => return Ok(vec![on_day(&slot, day)]),
         (Reach::Day(_), _) => return Err(ScheduleError::UnknownSlot),
     };
     match kept {
@@ -889,16 +908,72 @@ fn withdraw_slot(
         )?,
         None => db.execute("DELETE FROM schedule_slots WHERE id = ?", [id])?,
     };
-    Ok(None)
+    Ok(hidden)
+}
+
+/// A repeated slot changed for a day left some of its hours to the usual page.
+/// These go with `slot`, which took the others. Returns all of its hours.
+fn withdraw_usual_page_around(
+    db: &Connection,
+    screen: &Screen,
+    slot: &Slot,
+    day: Date,
+) -> Result<Vec<Slot>, ScheduleError> {
+    let planned = slots(db, screen)?;
+    let repeated = planned.iter().map(|(other, _)| other);
+    let hidden: Vec<_> = repeated
+        .filter(|other| matches!(other.days, Days::Weekly { .. }) && other.days.includes(day))
+        .map(|other| on_day(other, day))
+        .filter(|run| run.overlap(slot).is_some() && is_given_up(run, &planned))
+        .collect();
+    for (other, page) in &planned {
+        let around = matches!(other.days, Days::Once(_))
+            && *page == SlotPage::Usual
+            && hidden.iter().any(|run| other.beside(run).is_empty());
+        if around {
+            db.execute("DELETE FROM schedule_slots WHERE id = ?", [&other.id])?;
+        }
+    }
+    Ok(hidden)
+}
+
+/// The days on which someone gave up a repeated slot: they stay without it.
+fn days_off(slot: &Slot, reach: Reach, planned: &[(Slot, SlotPage)]) -> impl Iterator<Item = Date> {
+    let mut days: Vec<_> = planned
+        .iter()
+        .filter_map(|(other, page)| match (reach, &other.days, page) {
+            (Reach::Always, Days::Once(day), SlotPage::Usual) => Some(*day),
+            (Reach::From(first), Days::Once(day), SlotPage::Usual) => {
+                (*day >= first).then_some(*day)
+            }
+            _ => None,
+        })
+        .filter(|day| matches!(slot.days, Days::Weekly { .. }) && slot.days.includes(*day))
+        .filter(|day| is_given_up(&on_day(slot, *day), planned))
+        .collect();
+    days.sort();
+    days.dedup();
+    days.into_iter()
+}
+
+/// Whether single days hide the whole of `run`, the usual page among them.
+fn is_given_up(run: &Slot, planned: &[(Slot, SlotPage)]) -> bool {
+    let usual =
+        |(slot, page): &(Slot, SlotPage)| *page == SlotPage::Usual && run.overlap(slot).is_some();
+    planned.iter().any(usual) && run.apart(planned.iter().map(|(slot, _)| slot)).is_empty()
+}
+
+fn on_day(slot: &Slot, day: Date) -> Slot {
+    Slot {
+        days: Days::Once(day),
+        ..slot.clone()
+    }
 }
 
 /// Where nothing else is planned for that single day.
-fn show_usual_page(db: &Connection, screen: &Screen, hidden: Slot) -> Result<(), ScheduleError> {
-    let mut parts = vec![hidden];
-    for (other, _) in slots(db, screen)? {
-        parts = parts.iter().flat_map(|part| part.beside(&other)).collect();
-    }
-    for part in parts {
+fn show_usual_page(db: &Connection, screen: &Screen, hidden: &Slot) -> Result<(), ScheduleError> {
+    let planned = slots(db, screen)?;
+    for part in hidden.apart(planned.iter().map(|(other, _)| other)) {
         insert_slot(db, screen, &part, None)?;
     }
     Ok(())
@@ -1869,6 +1944,122 @@ mod tests {
             .unwrap();
         assert_eq!(fixture.page_at("2027-01-07T12:30"), LUNCH);
         assert_eq!(fixture.rows("schedule_slots"), 1);
+    }
+
+    #[test]
+    fn a_day_already_changed_can_be_changed_again_or_given_back() {
+        let at = "2027-01-04T08:00";
+        let day = Date::constant(2027, 1, 6);
+        let wednesday = |hours: (&str, &str)| slot(Days::Once(day), hours.0, hours.1);
+        for (hours, expected) in [
+            (
+                ("12:00", "12:30"),
+                [("12:15", EVENING), ("12:45", ""), ("14:00", "")],
+            ),
+            (
+                ("12:00", "14:00"),
+                [("11:45", ""), ("13:30", EVENING), ("14:15", "")],
+            ),
+        ] {
+            let (fixture, _, brunch, lunch) = with_lunch_every_day();
+            let store = &fixture.store;
+            let change = |id: &str, hours| {
+                let (slot, page) = (wednesday(hours), Some(brunch.id.as_str()));
+                let reach = Reach::Day(day);
+                store
+                    .change_slot(&hall(), id, reach, &slot, page, &[], local(at))
+                    .unwrap()
+            };
+            let changed = change(&lunch, ("12:00", "13:00"));
+            let changed = change(&changed, hours);
+            for (hour, page) in expected {
+                assert_eq!(
+                    fixture.page_at(&format!("2027-01-06T{hour}")),
+                    page,
+                    "{hour}"
+                );
+            }
+            // The weekly schedule takes over again, as the console says.
+            store
+                .delete_slot(&hall(), &changed, Reach::Always, local(at))
+                .unwrap();
+            assert_eq!(fixture.rows("schedule_slots"), 1);
+            assert_eq!(fixture.page_at("2027-01-06T11:45"), LUNCH);
+        }
+
+        // Lunch is over for that day, whatever takes some of its hours.
+        let (fixture, _, brunch, lunch) = with_lunch_every_day();
+        let store = &fixture.store;
+        store
+            .delete_slot(&hall(), &lunch, Reach::Day(day), local(at))
+            .unwrap();
+        let program = store.program(&hall()).unwrap().unwrap();
+        let mut slots = program.schedule.slots.iter();
+        let closed = slots.find(|slot| slot.days == Days::Once(day)).unwrap();
+        let (slot, page) = (wednesday(("12:00", "13:00")), Some(brunch.id.as_str()));
+        store
+            .change_slot(
+                &hall(),
+                &closed.id,
+                Reach::Always,
+                &slot,
+                page,
+                &[],
+                local(at),
+            )
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-06T12:30"), EVENING);
+        assert_eq!(fixture.page_at("2027-01-06T13:30"), "");
+    }
+
+    #[test]
+    fn a_day_without_a_repeated_slot_stays_so_when_its_hours_change() {
+        let at = "2027-01-04T08:00";
+        let monday = Date::constant(2027, 1, 4);
+        let from_monday = Days::Weekly {
+            weekdays: EVERY_DAY.to_vec(),
+            first: monday,
+            last: None,
+        };
+        for (reach, days) in [
+            (Reach::Always, weekly(&EVERY_DAY)),
+            (Reach::From(monday), from_monday),
+        ] {
+            let (fixture, lunch, _, id) = with_lunch_every_day();
+            let store = &fixture.store;
+            let day = Date::constant(2027, 1, 6);
+            store
+                .delete_slot(&hall(), &id, Reach::Day(day), local(at))
+                .unwrap();
+            let longer = slot(days, "11:00", "15:00");
+            let page = Some(lunch.id.as_str());
+            store
+                .change_slot(&hall(), &id, reach, &longer, page, &[], local(at))
+                .unwrap();
+            for (at, page) in [
+                ("2027-01-05T11:15", LUNCH),
+                ("2027-01-06T11:15", ""),
+                ("2027-01-06T12:00", ""),
+                ("2027-01-06T14:45", ""),
+                ("2027-01-07T14:45", LUNCH),
+            ] {
+                assert_eq!(fixture.page_at(at), page, "{reach:?} {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_manual_change_holds_when_the_start_already_past_is_changed() {
+        let (fixture, lunch, _, id) = with_lunch_every_day();
+        let store = &fixture.store;
+        fixture.choose(EVENING, "2027-01-06T12:00");
+        let longer = slot(weekly(&EVERY_DAY), "11:00", "14:30");
+        let (page, now) = (Some(lunch.id.as_str()), local("2027-01-06T12:30"));
+        store
+            .change_slot(&hall(), &id, Reach::Always, &longer, page, &[], now)
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-06T14:29"), EVENING);
+        assert_eq!(fixture.page_at("2027-01-06T14:30"), "");
     }
 
     #[test]
