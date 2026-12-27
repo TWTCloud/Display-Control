@@ -70,11 +70,6 @@ impl Schedule {
         self.run_at(instant).map(|run| run.slot)
     }
 
-    /// When the slot to follow started.
-    pub fn followed_since(&self, instant: Timestamp) -> Option<Timestamp> {
-        self.run_at(instant).map(|run| run.start)
-    }
-
     /// The first instant after `after` when another slot, or the usual page, is
     /// followed. A slot hidden by a single day is not a change.
     pub fn next_change(&self, after: Timestamp) -> Option<Timestamp> {
@@ -247,6 +242,13 @@ impl Slot {
             .map(|(_, days)| days)
     }
 
+    /// What is left of this slot once it gives way to all the others.
+    pub fn apart<'a>(&self, others: impl Iterator<Item = &'a Slot>) -> Vec<Slot> {
+        others.fold(vec![self.clone()], |parts, other| {
+            parts.iter().flat_map(|part| part.beside(other)).collect()
+        })
+    }
+
     /// What is left of this slot when it gives way to another of the same
     /// level: other days and other hours are kept.
     pub fn beside(&self, other: &Slot) -> Vec<Slot> {
@@ -381,6 +383,25 @@ impl Days {
             Self::Weekly { first, last, .. } => (*first, *last),
             Self::Once(day) => (*day, Some(*day)),
         }
+    }
+
+    /// Those before `day`, if there are any.
+    pub fn before(&self, day: Date) -> Option<Self> {
+        let eve = day.yesterday().ok()?;
+        let days = match self {
+            Self::Weekly {
+                weekdays,
+                first,
+                last,
+            } => Self::Weekly {
+                weekdays: weekdays.clone(),
+                first: *first,
+                last: Some(last.map_or(eve, |last| last.min(eve))),
+            },
+            Self::Once(once) if *once < day => self.clone(),
+            Self::Once(_) => return None,
+        };
+        days.happen().then_some(days)
     }
 
     /// Whether one of these days exists.

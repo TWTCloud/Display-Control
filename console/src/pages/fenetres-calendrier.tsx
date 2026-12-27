@@ -4,18 +4,18 @@ import { LayerDialog, Select } from "@cloudflare/kumo";
 import { useState } from "react";
 import { executer } from "../api/etat.ts";
 import {
-  enMots, estUnique, heure, jourDe, nomDePageVue, periode, plage,
+  enMots, heure, jourDe, periode,
   type Creneau, type PageEnregistree, type Programme, type Rafraichissement,
 } from "../calendrier.ts";
 import { Confirmation, Message } from "../composants.tsx";
 import type { Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
 import { useChoixPageEnregistree } from "./choix-page.tsx";
-import { AjouterCreneau, type Depart } from "./creneau.tsx";
+import { FenetreCreneau, type Depart } from "./creneau.tsx";
 
 export type Sujet =
   | { nom: "ajout"; depart: Depart }
-  | { nom: "creneau"; programme: Programme; creneau: Creneau }
+  | { nom: "creneau"; programme: Programme; creneau: Creneau; /** Celui du passage que l’on a touché. */ jour: string }
   | { nom: "rafraichissement"; programme: Programme; rafraichissement: Rafraichissement }
   | { nom: "habituelle"; programme: Programme }
   | { nom: "fuseau"; actuel: string };
@@ -50,50 +50,30 @@ export function FenetreCalendrier({ demande, ...contexte }: Contexte & { demande
 
 function Fenetre({ sujet, ecrans, pages, maintenant, ouvert, fermer }: Contexte & { sujet: Sujet; ouvert: boolean }) {
   const cadre = { ouvert, fermer };
-  if (sujet.nom === "ajout") return <AjouterCreneau {...cadre} ecrans={ecrans} pages={pages} maintenant={maintenant} depart={sujet.depart} />;
+  const commun = { ...cadre, ecrans, pages, maintenant };
+  if (sujet.nom === "ajout") return <FenetreCreneau {...commun} depart={sujet.depart} />;
+  if (sujet.nom === "creneau") return <FenetreCreneau {...commun} depart={{ ecran: sujet.programme.id, jour: sujet.jour }} existant={sujet} />;
   if (sujet.nom === "fuseau") return <Fuseau {...cadre} actuel={sujet.actuel} />;
 
   const { programme } = sujet;
   const ecran = ecrans.find((e) => e.id === programme.id)?.label ?? "";
   const chemin = `/app/api/displays/${encodeURIComponent(programme.id)}`;
-  const habituelle = nomDePageVue(programme.usual, pages);
   if (sujet.nom === "habituelle") return <PageHabituelle {...cadre} ecran={ecran} chemin={chemin} actuelle={programme.usual.id} pages={pages} />;
-
-  const element = sujet.nom === "creneau" ? sujet.creneau : sujet.rafraichissement;
-  const quand = `${enMots(element)}, ${"time" in element ? t(`à ${heure(element.time)}`, `at ${heure(element.time)}`) : plage(element.start, element.end)}.${periode(element, jourDe(maintenant))}`;
-  const repete = !estUnique(element);
-  if (sujet.nom === "rafraichissement")
-    return (
-      <Confirmation
-        {...cadre}
-        titre={t("Rafraîchissement de la page", "Page refresh")}
-        action={t("Supprimer le rafraîchissement", "Delete the refresh")}
-        texte={
-          <>
-            <p className="m-0">{t(`Sur « ${ecran} », ${quand}`, `On “${ecran}”, ${quand}`)}</p>
-            <p className="mt-3 mb-0 text-kumo-subtle">{t("Si vous le supprimez, l’écran gardera sa page sans la recharger à cette heure-là.", "If you delete it, the display will keep its page without reloading it at that time.")}</p>
-          </>
-        }
-        surAction={() => executer(`${chemin}/refreshes/${encodeURIComponent(element.id)}/delete`)}
-      />
-    );
-  const { page } = sujet.creneau;
+  const { rafraichissement } = sujet;
+  const a = heure(rafraichissement.time);
+  const quand = `${enMots(rafraichissement)}, ${t(`à ${a}`, `at ${a}`)}.${periode(rafraichissement, jourDe(maintenant))}`;
   return (
     <Confirmation
       {...cadre}
-      titre={page === null ? habituelle : nomDePageVue({ id: page, url: "" }, pages)}
-      action={t("Supprimer le créneau", "Delete the slot")}
+      titre={t("Rafraîchissement de la page", "Page refresh")}
+      action={t("Supprimer le rafraîchissement", "Delete the refresh")}
       texte={
         <>
           <p className="m-0">{t(`Sur « ${ecran} », ${quand}`, `On “${ecran}”, ${quand}`)}</p>
-          <p className="mt-3 mb-0 text-kumo-subtle">
-            {repete
-              ? t(`Si vous le supprimez, il disparaît de toutes les semaines. « ${habituelle} », la page habituelle, s’affichera à sa place.`, `If you delete it, it disappears from every week. “${habituelle}”, the usual page, will be shown instead.`)
-              : t("Si vous le supprimez, le programme de la semaine reprend sa place ce jour-là.", "If you delete it, the weekly schedule takes over again on that day.")}
-          </p>
+          <p className="mt-3 mb-0 text-kumo-subtle">{t("Si vous le supprimez, l’écran gardera sa page sans la recharger à cette heure-là.", "If you delete it, the display will keep its page without reloading it at that time.")}</p>
         </>
       }
-      surAction={() => executer(`${chemin}/slots/${encodeURIComponent(element.id)}/delete`)}
+      surAction={() => executer(`${chemin}/refreshes/${encodeURIComponent(rafraichissement.id)}/delete`)}
     />
   );
 }

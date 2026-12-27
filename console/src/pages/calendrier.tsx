@@ -6,7 +6,7 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import type { Etat } from "../api/etat.ts";
 import { useProgrammes } from "../api/programmes.ts";
 import {
-  adresseDePage, ajouterJours, enMinutes, heure, jourDe, joursDeLaSemaine, jusqua, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, plageLibre, suite,
+  adresseDePage, ajouterJours, enMinutes, heure, jourDe, jourDuPassage, joursDeLaSemaine, jusqua, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, plageLibre, suite,
   type PageEnregistree, type Programme, type Rafraichissement,
 } from "../calendrier.ts";
 import { EnTete, Etape, Message, Page } from "../composants.tsx";
@@ -301,7 +301,7 @@ export function ListeDuJour({ programme, pages, jour, maintenant, ouvrir }: Prop
                 {estEnCours(partie, programme, jour, maintenant) && <EnCours />}
               </>,
               <CaretRightIcon size={14} />,
-              () => ouvrir({ nom: "creneau", programme, creneau: partie.creneau }),
+              () => ouvrir({ nom: "creneau", programme, creneau: partie.creneau, jour: jourDuPassage(partie) }),
             )}
           {partie && !partie.creneau &&
             rendre(

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Ajouter un créneau, ou un rafraîchissement, et régler le conflit que le contrôleur signale. */
+/** Ajouter ou modifier un créneau, ajouter un rafraîchissement, et régler le conflit que le contrôleur signale. */
 import { Button, Input, LayerDialog, Radio, Select, cn } from "@cloudflare/kumo";
 import { CheckIcon } from "@phosphor-icons/react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { ErreurApi } from "../api/client.ts";
-import { relire, soumettre } from "../api/etat.ts";
+import { executer, relire, soumettre } from "../api/etat.ts";
 import { relireProgrammes } from "../api/programmes.ts";
 import {
-  comparer, depuisMinutes, estUnique, heure, jourDe, libelleJour, nomDuJour, pageDe, proposer, propositions, resumer, resumerRafraichissement,
-  type Conflit, type Creneau, type Horaires, type PageEnregistree,
+  adresseDePage, comparer, depuisMinutes, enMots, estUnique, heure, jourDe, libelleJour, nomDePageVue, nomDuJour, pageDe, periode, plage, portees, proposer, propositions, resumer, resumerRafraichissement,
+  type ChoixPortee, type Conflit, type Creneau, type Horaires, type PageEnregistree, type Portee, type Programme,
 } from "../calendrier.ts";
 import { Message } from "../composants.tsx";
 import type { Ecran } from "../ecrans.ts";
@@ -29,21 +29,28 @@ interface Props {
   pages: readonly PageEnregistree[];
   maintenant: string;
   depart: Depart;
+  /** Le créneau que l’on a touché. Sans lui, on en ajoute un. */
+  existant?: { programme: Programme; creneau: Creneau };
   ouvert: boolean;
   fermer: () => void;
 }
 
 const JOURS = [1, 2, 3, 4, 5, 6, 7];
 
-export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, fermer }: Props) {
+/** Les étapes partagent un seul cadre : la fenêtre ne se referme pas de l’une à l’autre. */
+export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ouvert, fermer }: Props) {
   const aujourdhui = jourDe(maintenant);
+  const choix = existant ? portees(existant.creneau, depart.jour, aujourdhui) : [];
+  const [portee, setPortee] = useState(choix[0]?.portee);
+  const choisi = choix.find((c) => c.portee === portee);
+  const [etape, setEtape] = useState<"jours" | "formulaire">(existant ? "jours" : "formulaire");
   const [ecran, setEcran] = useState(depart.ecran);
   const [action, setAction] = useState<"page" | "refresh">("page");
   const [{ jour: jourPropose, ...proposes }] = useState(() => proposer(depart, maintenant));
   const [horaires, setHoraires] = useState<Horaires>({ ...proposes, last: "" });
   const [uneFois, setUneFois] = useState(false);
   const [jour, setJour] = useState(jourPropose);
-  const page = useChoixPageEnregistree(pages, t("Page", "Page"));
+  const page = useChoixPageEnregistree(pages, t("Page", "Page"), existant?.creneau.page, existant?.creneau.page === null ? existant.programme.usual : undefined);
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const [conflit, setConflit] = useState<Conflit | null>(null);
@@ -64,7 +71,13 @@ export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, ferm
       const { message } =
         action === "refresh"
           ? await soumettre(`${chemin}/refreshes`, { ...jours, time: start })
-          : await soumettre(`${chemin}/slots`, { ...jours, ...heures, page: await page.obtenir(), giving_way: places.join(",") });
+          : await soumettre(existant ? `${chemin}/slots/${encodeURIComponent(existant.creneau.id)}` : `${chemin}/slots`, {
+              ...jours,
+              ...heures,
+              page: await page.obtenir(),
+              giving_way: places.join(","),
+              ...(choisi && { reach: choisi.portee }),
+            });
       annoncer(message);
       void relire();
       relireProgrammes();
@@ -93,6 +106,34 @@ export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, ferm
     </LayerDialog.Root>
   );
 
+  const nomModifie = existant && nomDePageVue(adresseDePage(existant.creneau, existant.programme, pages), pages);
+  if (existant && nomModifie && choisi && etape === "jours") {
+    const { creneau, programme } = existant;
+    const modifier = () => {
+      const { weekdays, last, start, end } = creneau;
+      setHoraires({ weekdays, first: choisi.jour, last: last ?? "", start, end });
+      setUneFois(choisi.portee === "day" || estUnique(creneau));
+      setJour(choisi.jour);
+      setRefus(null);
+      setEtape("formulaire");
+    };
+    const supprimer = async () => {
+      setEnCours(true);
+      const raison = await executer(`/app/api/displays/${encodeURIComponent(programme.id)}/slots/${encodeURIComponent(creneau.id)}/delete`, { reach: choisi.portee, first: choisi.jour });
+      setEnCours(false);
+      setRefus(raison);
+      if (raison === null) fermer();
+    };
+    const quand = `${enMots(creneau)}, ${plage(creneau.start, creneau.end)}.${periode(creneau, aujourdhui)}`;
+    return cadre(
+      nomModifie,
+      t(`Sur « ${nomEcran} », ${quand}`, `On “${nomEcran}”, ${quand}`),
+      <JoursConcernes {...{ choix, choisi, enCours, refus }} choisir={setPortee} unique={estUnique(creneau)} habituelle={nomDePageVue(programme.usual, pages)} supprimer={() => void supprimer()} />,
+      // Une clé à part : devenu le bouton d’envoi pendant le clic, il enverrait aussitôt le formulaire.
+      <LayerDialog.Action key="modifier" disabled={enCours} onClick={modifier}>{t("Modifier", "Change")}</LayerDialog.Action>,
+    );
+  }
+
   if (conflit)
     return cadre(
       t("Deux créneaux se chevauchent", "Two slots overlap"),
@@ -110,12 +151,13 @@ export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, ferm
         }}
         choisir={(heures, cede) => void ajouter(heures ?? { start, end }, cede ? [...cedent, cede] : cedent)}
       />,
-      <LayerDialog.Action type="submit" form="corriger" loading={enCours}>{t("Corriger et ajouter", "Fix and add")}</LayerDialog.Action>,
+      <LayerDialog.Action type="submit" form="corriger" loading={enCours}>{existant ? t("Corriger et enregistrer", "Fix and save") : t("Corriger et ajouter", "Fix and add")}</LayerDialog.Action>,
     );
 
+  const surEcran = t(`Sur « ${nomEcran} »`, `On “${nomEcran}”`);
   return cadre(
-    t("Ajouter un créneau", "Add a slot"),
-    t("Ce que l’écran affiche, puis quand.", "What the display shows, then when."),
+    existant ? t(`Modifier « ${nomModifie} »`, `Change “${nomModifie}”`) : t("Ajouter un créneau", "Add a slot"),
+    !existant ? t("Ce que l’écran affiche, puis quand.", "What the display shows, then when.") : choix.length > 1 && choisi ? `${surEcran} · ${choisi.titre}` : surEcran,
     <form
       id="ajouter-creneau"
       noValidate
@@ -125,11 +167,13 @@ export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, ferm
         void ajouter({ start, end }, []);
       }}
     >
-      {ecrans.length > 1 && <Select label={t("Écran", "Display")} className="w-full" value={ecran} onValueChange={(v) => setEcran(String(v))} items={Object.fromEntries(ecrans.map((e) => [e.id, e.label]))} />}
-      <Radio.Group legend={t("Que doit faire l’écran ?", "What should the display do?")} appearance="segmented" value={action} onValueChange={(v) => setAction(v as typeof action)}>
-        <Radio.Item value="page" label={t("Afficher une page", "Show a page")} />
-        <Radio.Item value="refresh" label={t("Rafraîchir la page", "Refresh the page")} />
-      </Radio.Group>
+      {!existant && ecrans.length > 1 && <Select label={t("Écran", "Display")} className="w-full" value={ecran} onValueChange={(v) => setEcran(String(v))} items={Object.fromEntries(ecrans.map((e) => [e.id, e.label]))} />}
+      {!existant && (
+        <Radio.Group legend={t("Que doit faire l’écran ?", "What should the display do?")} appearance="segmented" value={action} onValueChange={(v) => setAction(v as typeof action)}>
+          <Radio.Item value="page" label={t("Afficher une page", "Show a page")} />
+          <Radio.Item value="refresh" label={t("Rafraîchir la page", "Refresh the page")} />
+        </Radio.Group>
+      )}
       {action === "page" ? (
         page.champ
       ) : (
@@ -137,12 +181,14 @@ export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, ferm
           {t("Recharge la page affichée à cette heure-là, sans changer de lien. Utile quand vous venez de corriger un prix.", "Reloads the page shown at that time, without changing its link. Useful after fixing a price.")}
         </p>
       )}
-      <Radio.Group legend={t("Quand ?", "When?")} appearance="segmented" value={uneFois ? "fois" : "semaine"} onValueChange={(v) => setUneFois(v === "fois")}>
-        <Radio.Item value="semaine" label={t("Chaque semaine", "Every week")} />
-        <Radio.Item value="fois" label={t("Une seule fois", "Only once")} />
-      </Radio.Group>
+      {!existant && (
+        <Radio.Group legend={t("Quand ?", "When?")} appearance="segmented" value={uneFois ? "fois" : "semaine"} onValueChange={(v) => setUneFois(v === "fois")}>
+          <Radio.Item value="semaine" label={t("Chaque semaine", "Every week")} />
+          <Radio.Item value="fois" label={t("Une seule fois", "Only once")} />
+        </Radio.Group>
+      )}
       {uneFois ? (
-        <Input type="date" label={t("Jour", "Day")} value={jour} min={aujourdhui} onChange={(e) => setJour(e.target.value)} />
+        choisi?.portee !== "day" && <Input type="date" label={t("Jour", "Day")} value={jour} min={aujourdhui} onChange={(e) => setJour(e.target.value)} />
       ) : (
         <JoursDeSemaine choisis={weekdays} changer={(rangs) => changer({ weekdays: rangs })} />
       )}
@@ -164,9 +210,49 @@ export function AjouterCreneau({ ecrans, pages, maintenant, depart, ouvert, ferm
         </p>
       )}
     </form>,
-    <LayerDialog.Action type="submit" form="ajouter-creneau" loading={enCours}>
-      {action === "page" ? t("Ajouter le créneau", "Add the slot") : t("Ajouter le rafraîchissement", "Add the refresh")}
+    <LayerDialog.Action key="envoyer" type="submit" form="ajouter-creneau" loading={enCours}>
+      {existant ? t("Enregistrer", "Save") : action === "page" ? t("Ajouter le créneau", "Add the slot") : t("Ajouter le rafraîchissement", "Add the refresh")}
     </LayerDialog.Action>,
+  );
+}
+
+interface PropsJours {
+  choix: readonly ChoixPortee[];
+  choisi: ChoixPortee;
+  choisir: (portee: Portee) => void;
+  unique: boolean;
+  habituelle: string;
+  enCours: boolean;
+  refus: string | null;
+  supprimer: () => void;
+}
+
+/** Avant de modifier ou de supprimer : un seul jour, la suite, ou toutes les semaines. */
+function JoursConcernes({ choix, choisi, choisir, unique, habituelle, enCours, refus, supprimer }: PropsJours) {
+  const suppression = {
+    day: t("Supprimer ce jour-là", "Delete on that day"),
+    following: t("Supprimer à partir de ce jour", "Delete from that day on"),
+    always: unique ? t("Supprimer le créneau", "Delete the slot") : t("Supprimer toutes les semaines", "Delete every week"),
+  }[choisi.portee];
+  return (
+    <div className="flex flex-col gap-5">
+      {refus && <Message ton="error" texte={refus} />}
+      {choix.length > 1 && (
+        <Radio.Group legend={t("Quels jours voulez-vous changer ?", "Which days would you like to change?")} appearance="card" controlPosition="start" value={choisi.portee} onValueChange={(v) => choisir(v as Portee)}>
+          {choix.map((c) => (
+            <Radio.Item key={c.portee} value={c.portee} label={c.titre} description={c.texte} />
+          ))}
+        </Radio.Group>
+      )}
+      <div className="flex flex-col gap-2">
+        <Button variant="secondary-destructive" className="self-start max-sm:h-11" loading={enCours} onClick={supprimer}>{suppression}</Button>
+        <p className="m-0 text-sm text-pretty text-kumo-subtle">
+          {unique
+            ? t("Si vous le supprimez, le programme de la semaine reprend sa place ce jour-là.", "If you delete it, the weekly schedule takes over again on that day.")
+            : t(`Si vous le supprimez, « ${habituelle} », la page habituelle, s’affichera à sa place.`, `If you delete it, “${habituelle}”, the usual page, will be shown instead.`)}
+        </p>
+      </div>
+    </div>
   );
 }
 

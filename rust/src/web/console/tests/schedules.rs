@@ -266,6 +266,109 @@ async fn several_slots_can_make_room_for_a_new_one() {
 }
 
 #[tokio::test]
+async fn a_repeated_slot_is_changed_and_removed_for_some_of_its_days() {
+    let restaurant = Restaurant::new().await;
+    let slots = format!("{HALL}/slots");
+    let lunch = &restaurant.lunch;
+    let week = format!("weekdays=1,2,3,4,5&first={MONDAY}&start=11:30&end=14:30");
+    restaurant
+        .accepted(&slots, &format!("page={lunch}&{week}"))
+        .await;
+    let id = restaurant.hall("").await["slots"][0]["id"].take();
+    let slot = format!("{slots}/{}", id.as_str().unwrap());
+    let hours = async || {
+        let runs = restaurant.hall(&format!("from={MONDAY}&days=7")).await["runs"].take();
+        let part = |run: &Value| {
+            let [start, end] = ["start", "end"].map(|key| run[key].as_str().unwrap().to_owned());
+            format!("{} {}-{}", &start[8..10], &start[11..], &end[11..])
+        };
+        let runs: Vec<_> = runs.as_array().unwrap().iter().map(part).collect();
+        runs.join(", ")
+    };
+
+    let message = restaurant
+        .accepted(
+            &slot,
+            &format!("reach=day&page={lunch}&weekdays=&first=2045-01-03&start=11:30&end=15:00"),
+        )
+        .await;
+    assert_eq!(message, "Le créneau de « Hall » est modifié.");
+    restaurant
+        .accepted(
+            &slot,
+            &format!(
+                "reach=following&page={lunch}&weekdays=3,4,5&first=2045-01-04&start=12:00&end=14:00"
+            ),
+        )
+        .await;
+    assert_eq!(
+        hours().await,
+        "02 11:30-14:30, 03 11:30-15:00, 04 12:00-14:00, 05 12:00-14:00, 06 12:00-14:00"
+    );
+
+    let hall = restaurant.hall("").await;
+    let last = hall["slots"].as_array().unwrap().last().unwrap();
+    let following = format!("{slots}/{}", last["id"].as_str().unwrap());
+    let delete = format!("{following}/delete");
+    restaurant
+        .accepted(&delete, "reach=day&first=2045-01-05")
+        .await;
+    restaurant
+        .accepted(&delete, "reach=following&first=2045-01-06")
+        .await;
+    assert_eq!(
+        hours().await,
+        "02 11:30-14:30, 03 11:30-15:00, 04 12:00-14:00, 05 12:00-14:00"
+    );
+    let runs = restaurant.hall("from=2045-01-05").await;
+    let hidden = runs["runs"][0]["slot"].as_str().unwrap();
+    let hidden = runs["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|slot| slot["id"] == hidden);
+    assert_eq!(hidden.unwrap()["page"], Value::Null);
+
+    for (path, fields, status, error) in [
+        (
+            &slot,
+            "reach=day&page=&weekdays=&first=2020-01-01&start=11:30&end=15:00",
+            422,
+            "past_days",
+        ),
+        (
+            &slot,
+            "reach=following&page=&weekdays=1&first=2020-01-01&start=11:30&end=15:00",
+            422,
+            "past_days",
+        ),
+        (
+            &delete,
+            "reach=following&first=2020-01-01",
+            422,
+            "past_days",
+        ),
+        (&delete, "reach=day&first=", 422, "invalid_days"),
+        (
+            &delete,
+            "reach=sometimes&first=2045-01-06",
+            422,
+            "invalid_days",
+        ),
+        // A Sunday, when it does not run.
+        (&delete, "reach=day&first=2045-01-08", 404, "unknown_slot"),
+    ] {
+        let refused = restaurant.post(path, fields).await;
+        assert_eq!(refused.json()["error"], error, "{fields}");
+        assert_eq!(refused.status, status, "{fields}");
+    }
+    restaurant.accepted(&delete, "").await;
+    assert_eq!(restaurant.post(&delete, "").await.status, 404);
+    let refresh = format!("{HALL}/refreshes/any");
+    assert_eq!(restaurant.post(&refresh, "").await.status, 404);
+}
+
+#[tokio::test]
 async fn a_page_someone_chose_is_shown_with_its_end_until_the_schedule_resumes() {
     let restaurant = Restaurant::new().await;
     let later = format!("page=&weekdays=1&first={MONDAY}&start=11:30&end=14:30");

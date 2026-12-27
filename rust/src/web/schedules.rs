@@ -17,7 +17,7 @@ use crate::relay::dashboard_ui::present_url;
 use crate::schedule::{Days, Refresh, Slot};
 use crate::storage::displays::Display;
 use crate::storage::schedules::{
-    Conflict, Program, SavedPage, ScheduleError, Screen, SlotPage, UsualPage,
+    Conflict, Program, Reach, SavedPage, ScheduleError, Screen, SlotPage, UsualPage,
 };
 
 use super::access::{View, blocking, form_or_default};
@@ -30,6 +30,7 @@ pub(super) fn router() -> Router<Arc<App>> {
         .route("/app/api/schedule", get(read))
         .route("/app/api/schedule/time-zone", post(change_time_zone))
         .route("/app/api/displays/{id}/{change}", post(change))
+        .route("/app/api/displays/{id}/slots/{slot}", post(change_slot))
         .route("/app/api/displays/{id}/{list}/{item}/delete", post(delete))
 }
 
@@ -241,10 +242,39 @@ struct ScheduleForm {
     time: String,
     /// The slots that leave their hours to the new one, separated by commas.
     giving_way: String,
+    /// `day`, `following` or `always`, counted from `first`.
+    reach: String,
     time_zone: String,
 }
 
 impl ScheduleForm {
+    fn reach(&self, today: Date) -> Result<Reach, Refusal> {
+        let from = || match self.first.parse() {
+            Ok(day) if day < today => Err(Refusal::Past),
+            day => day.map_err(|_| Refusal::Days),
+        };
+        match self.reach.as_str() {
+            "day" => from().map(Reach::Day),
+            "following" => from().map(Reach::From),
+            "" | "always" => Ok(Reach::Always),
+            _ => Err(Refusal::Days),
+        }
+    }
+
+    fn slot(&self, today: Date) -> Result<Slot, Refusal> {
+        Ok(Slot {
+            id: String::new(),
+            days: self.days(today)?,
+            start: time(&self.start)?,
+            end: time(&self.end)?,
+        })
+    }
+
+    fn giving_way(&self) -> Vec<&str> {
+        let slots = self.giving_way.split(',');
+        slots.filter(|id| !id.is_empty()).collect()
+    }
+
     fn days(&self, today: Date) -> Result<Days, Refusal> {
         let first = self.first.parse().map_err(|_| Refusal::Days)?;
         let days = if self.weekdays.is_empty() {
@@ -337,13 +367,14 @@ async fn delete(
         _ => return View::new(&app, &headers)?.error(&app, StatusCode::NOT_FOUND, None),
     };
     let place = format!("display:{id}");
-    submit(app, headers, form, place, move |app, workspace, _| {
+    submit(app, headers, form, place, move |app, workspace, form| {
         let display = app.displays.store().get(workspace, &id)?;
         let screen = screen(&display);
         let label = &display.label;
         if slots {
+            let (now, today) = today(app, workspace)?;
             app.schedules
-                .delete_slot(&screen, &item, Timestamp::now())?;
+                .delete_slot(&screen, &item, form.reach(today)?, now)?;
             return Ok((
                 format!("Le créneau de « {label} » est supprimé."),
                 format!("The slot of “{label}” is deleted."),
@@ -353,6 +384,35 @@ async fn delete(
         Ok((
             format!("Le rafraîchissement de « {label} » est supprimé."),
             format!("The refresh of “{label}” is deleted."),
+        ))
+    })
+    .await
+}
+
+async fn change_slot(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path((id, slot)): Path<(String, String)>,
+    form: Result<Form<ScheduleForm>, FormRejection>,
+) -> Result<Response, WebError> {
+    let place = format!("display:{id}");
+    submit(app, headers, form, place, move |app, workspace, form| {
+        let display = app.displays.store().get(workspace, &id)?;
+        let (now, today) = today(app, workspace)?;
+        page_showable(app, &display, form)?;
+        app.schedules.change_slot(
+            &screen(&display),
+            &slot,
+            form.reach(today)?,
+            &form.slot(today)?,
+            form.page(),
+            &form.giving_way(),
+            now,
+        )?;
+        let label = &display.label;
+        Ok((
+            format!("Le créneau de « {label} » est modifié."),
+            format!("The slot of “{label}” is changed."),
         ))
     })
     .await
@@ -430,22 +490,16 @@ fn screen(display: &Display) -> Screen {
 }
 
 fn add_slot(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message, Refusal> {
-    let now = Timestamp::now();
-    let zone = app.schedules.time_zone(&display.workspace_id)?;
-    let slot = Slot {
-        id: String::new(),
-        days: form.days(zone.to_datetime(now).date())?,
-        start: time(&form.start)?,
-        end: time(&form.end)?,
-    };
-    if let Some(id) = form.page() {
-        let page = app.schedules.page(&display.workspace_id, id)?;
-        showable(app, display, &page.url)?;
-    }
-    let giving_way = form.giving_way.split(',').filter(|id| !id.is_empty());
-    let giving_way: Vec<_> = giving_way.collect();
-    app.schedules
-        .add_slot(&screen(display), &slot, form.page(), &giving_way, now)?;
+    let (now, today) = today(app, &display.workspace_id)?;
+    let slot = form.slot(today)?;
+    page_showable(app, display, form)?;
+    app.schedules.add_slot(
+        &screen(display),
+        &slot,
+        form.page(),
+        &form.giving_way(),
+        now,
+    )?;
     let label = &display.label;
     Ok((
         format!("Le créneau est ajouté sur « {label} »."),
@@ -454,11 +508,10 @@ fn add_slot(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message
 }
 
 fn add_refresh(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message, Refusal> {
-    let now = Timestamp::now();
-    let zone = app.schedules.time_zone(&display.workspace_id)?;
+    let (now, today) = today(app, &display.workspace_id)?;
     let refresh = Refresh {
         id: String::new(),
-        days: form.days(zone.to_datetime(now).date())?,
+        days: form.days(today)?,
         time: time(&form.time)?,
     };
     app.schedules.add_refresh(&screen(display), &refresh, now)?;
@@ -498,6 +551,21 @@ fn resume(app: &App, display: &Display, _form: &ScheduleForm) -> Result<Message,
         format!("« {label} » suit de nouveau son programme."),
         format!("“{label}” follows its schedule again."),
     ))
+}
+
+/// Now, and the day it is in the time zone of the workspace.
+fn today(app: &App, workspace: &str) -> Result<(Timestamp, Date), Refusal> {
+    let now = Timestamp::now();
+    let zone = app.schedules.time_zone(workspace)?;
+    Ok((now, zone.to_datetime(now).date()))
+}
+
+fn page_showable(app: &App, display: &Display, form: &ScheduleForm) -> Result<(), Refusal> {
+    let Some(id) = form.page() else {
+        return Ok(());
+    };
+    let page = app.schedules.page(&display.workspace_id, id)?;
+    showable(app, display, &page.url)
 }
 
 fn showable(app: &App, display: &Display, url: &str) -> Result<(), Refusal> {
