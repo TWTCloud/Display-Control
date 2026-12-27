@@ -64,9 +64,9 @@ docker compose --env-file .env -f compose/compose.yaml up -d
 L’affichage de TWT Cast demande deux profils de sécurité : voir
 [Utiliser les artefacts Rust](exploitation.md#utiliser-les-artefacts-rust).
 
-**Revenir en arrière.** La 0.8.3 ne lit plus les données d’un contrôleur ouvertes par TWT
-Cast. Arrêtez-le, remettez la sauvegarde complète du dossier à la place de
-`DISPLAY_DATA_PATH`, puis relancez l’ancien dossier.
+**Revenir en arrière.** La 0.8.3 n’ouvre pas la base d’un contrôleur TWT Cast. Arrêtez-le,
+remettez la sauvegarde complète à la place du dossier `DISPLAY_DATA_PATH`, puis relancez
+l’ancien Compose.
 
 ## Paquets Debian
 
