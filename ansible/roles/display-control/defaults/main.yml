@@ -1,0 +1,26 @@
+---
+display_control_role: client
+display_control_timezone: Europe/Paris
+display_control_user: ''
+display_control_uid: 1000
+display_control_gid: 1000
+display_control_agent_host: ''
+display_control_discovery_cidr: ''
+display_control_public_host: ''
+# Sorties agent (DISPLAY_OUTPUTS) et sortie locale du contrôleur en mode both.
+display_control_outputs: ''
+display_control_dashboard_output: ''
+display_control_controller_ip: ''
+display_control_admin_cidr: ''
+display_control_admin_password: ''
+display_control_image: ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917
+display_control_source: "{{ role_path }}/../../../"
+display_control_install_dir: /opt/display-control
+display_control_data_dir: /var/lib/display-control
+display_control_mqtt_enabled: false
+display_control_mqtt_broker: ''
+display_control_mqtt_port: 1883
+display_control_mqtt_username: ''
+display_control_mqtt_password: ''
+display_control_mqtt_hosts: ''
+display_control_mqtt_discovery_prefix: homeassistant

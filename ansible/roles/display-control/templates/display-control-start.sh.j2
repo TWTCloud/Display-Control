@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+export DISPLAY_XAUTHORITY="${XAUTHORITY:-{{ ansible_facts['getent_passwd'][display_control_user][4] }}/.Xauthority}"
+if command -v xdotool >/dev/null 2>&1; then
+  xdotool mousemove 0 0 || true
+fi
+docker compose --env-file {{ display_control_install_dir }}/.env \
+  -f {{ display_control_install_dir }}/compose/compose.yaml up -d

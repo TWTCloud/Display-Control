@@ -1,0 +1,14 @@
+[Unit]
+Description=Display Control server
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ display_control_install_dir }}/compose
+ExecStart=/usr/bin/docker compose --env-file {{ display_control_install_dir }}/.env -f {{ display_control_install_dir }}/compose/compose.yaml up -d
+ExecStop=/usr/bin/docker compose --env-file {{ display_control_install_dir }}/.env -f {{ display_control_install_dir }}/compose/compose.yaml down
+
+[Install]
+WantedBy=multi-user.target
