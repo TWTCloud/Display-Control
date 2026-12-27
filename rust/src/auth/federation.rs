@@ -5,9 +5,10 @@
 mod http;
 mod storage;
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::http::HeaderMap;
@@ -21,6 +22,7 @@ use thiserror::Error;
 use crate::storage::sessions::{SessionError, SessionStore, token_hash};
 
 use super::federation_config::{CLOUDFLARE_PROXY, FederationConfig, HEADER_PROXY};
+use super::rate_limit::source_text;
 use storage::BoundSession;
 
 pub const OIDC_COOKIE: &str = "__Host-oidc";
@@ -116,6 +118,7 @@ enum Purpose {
 struct Pending {
     login: PendingLogin,
     purpose: Purpose,
+    source: String,
     created: Instant,
 }
 
@@ -191,8 +194,12 @@ impl Federation {
         self.oidc.providers()
     }
 
-    pub async fn begin_sign_in(&self, provider: &str) -> Result<BrowserStart, FederationError> {
-        self.begin(provider, Purpose::SignIn, None).await
+    pub async fn begin_sign_in(
+        &self,
+        provider: &str,
+        ip: &str,
+    ) -> Result<BrowserStart, FederationError> {
+        self.begin(provider, Purpose::SignIn, None, ip).await
     }
 
     /// Ask for local proof once the provider can start an authorization flow.
@@ -200,18 +207,22 @@ impl Federation {
         &self,
         provider: &str,
         sid: &str,
+        ip: &str,
         prove_local: impl FnOnce() -> F,
     ) -> Result<BrowserStart, FederationError>
     where
         F: Future<Output = Result<bool, FederationError>>,
     {
         let prepared = self.prepare_browser(provider, None).await?;
-        drop(self.available_pending()?);
         let session = self.authorize_link(sid, prove_local).await?;
-        self.register_browser(prepared, Purpose::Link(session))
+        self.register_browser(prepared, Purpose::Link(session), ip)
     }
 
-    pub async fn begin_confirmation(&self, sid: &str) -> Result<BrowserStart, FederationError> {
+    pub async fn begin_confirmation(
+        &self,
+        sid: &str,
+        ip: &str,
+    ) -> Result<BrowserStart, FederationError> {
         let digest = token_hash(sid);
         let (session, identity) = self
             .database(move |tx| {
@@ -228,6 +239,7 @@ impl Federation {
             &identity.provider,
             Purpose::Confirm(session),
             Some(identity.subject),
+            ip,
         )
         .await
     }
@@ -382,9 +394,10 @@ impl Federation {
         provider: &str,
         purpose: Purpose,
         subject: Option<String>,
+        ip: &str,
     ) -> Result<BrowserStart, FederationError> {
         let prepared = self.prepare_browser(provider, subject).await?;
-        self.register_browser(prepared, purpose)
+        self.register_browser(prepared, purpose, ip)
     }
 
     async fn prepare_browser(
@@ -425,27 +438,23 @@ impl Federation {
         &self,
         prepared: PreparedBrowser,
         purpose: Purpose,
+        ip: &str,
     ) -> Result<BrowserStart, FederationError> {
-        self.available_pending()?.insert(
+        let mut entries = self.pending.lock().map_err(|_| FederationError::Storage)?;
+        entries.retain(|_, entry| entry.created.elapsed() < PENDING_LIFETIME);
+        if entries.len() >= MAX_PENDING {
+            drop_oldest_of_busiest(&mut entries);
+        }
+        entries.insert(
             token_hash(&prepared.start.browser_token),
             Pending {
                 login: prepared.login,
                 purpose,
+                source: source_text(ip),
                 created: Instant::now(),
             },
         );
         Ok(prepared.start)
-    }
-
-    fn available_pending(
-        &self,
-    ) -> Result<MutexGuard<'_, HashMap<String, Pending>>, FederationError> {
-        let mut entries = self.pending.lock().map_err(|_| FederationError::Storage)?;
-        entries.retain(|_, entry| entry.created.elapsed() < PENDING_LIFETIME);
-        if entries.len() >= MAX_PENDING {
-            return Err(FederationError::Unavailable);
-        }
-        Ok(entries)
     }
 
     fn take_pending(&self, cookie: Option<&str>, now: Instant) -> Result<Pending, FederationError> {
@@ -521,6 +530,21 @@ pub(super) fn timestamp() -> i64 {
         .unwrap_or_default()
 }
 
+/// The source with the most unfinished attempts gives a place back: none can hold them all.
+fn drop_oldest_of_busiest(entries: &mut HashMap<String, Pending>) {
+    let mut held = HashMap::<&str, usize>::new();
+    for entry in entries.values() {
+        *held.entry(&entry.source).or_default() += 1;
+    }
+    let oldest = entries
+        .iter()
+        .max_by_key(|(_, entry)| (held[entry.source.as_str()], Reverse(entry.created)))
+        .map(|(key, _)| key.clone());
+    if let Some(key) = oldest {
+        entries.remove(&key);
+    }
+}
+
 fn valid_browser_token(token: &str) -> bool {
     token.len() == 43
         && token
@@ -566,12 +590,56 @@ mod tests {
         .unwrap()
     }
 
+    fn pending_login() -> PendingLogin {
+        serde_json::from_value(json!({
+            "provider": "fixture", "state": "fixture-state", "nonce": "fixture-nonce",
+            "pkce_verifier": "fixture-verifier", "started_at": 10_000,
+            "redirect_url": "https://display.example.test/login/oidc/fixture/callback"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn unfinished_attempts_of_one_network_leave_room_for_the_others() {
+        let federation = local_federation();
+        let begin = |ip: &str, browser_token: String| {
+            let prepared = PreparedBrowser {
+                login: pending_login(),
+                start: BrowserStart {
+                    authorization_url: "https://identity.example.test/authorize".into(),
+                    browser_token,
+                },
+            };
+            federation
+                .register_browser(prepared, Purpose::SignIn, ip)
+                .map(|start| start.browser_token)
+        };
+        let first = begin("192.0.2.1", "A".repeat(43)).unwrap();
+        for host in 1..=MAX_PENDING {
+            begin(&format!("2001:db8:0:1::{host:x}"), format!("{host:043}")).unwrap();
+        }
+        let last = begin("192.0.2.2", "B".repeat(43)).unwrap();
+
+        assert_eq!(federation.pending.lock().unwrap().len(), MAX_PENDING);
+        let now = Instant::now();
+        for token in [first, last, format!("{MAX_PENDING:043}")] {
+            assert!(
+                federation.take_pending(Some(&token), now).is_ok(),
+                "{token}"
+            );
+        }
+        assert!(matches!(
+            federation.take_pending(Some(&format!("{:043}", 1)), now),
+            Err(FederationError::Expired)
+        ));
+    }
+
     #[tokio::test]
     async fn an_unknown_provider_does_not_request_local_proof() {
         let federation = local_federation();
         let checked = Cell::new(false);
         let failed = federation
-            .begin_link("unconfigured", "fixture-sid", || async {
+            .begin_link("unconfigured", "fixture-sid", "192.0.2.1", || async {
                 checked.set(true);
                 Ok(true)
             })
@@ -585,18 +653,14 @@ mod tests {
     fn a_browser_attempt_can_only_be_taken_with_its_own_cookie_once() {
         let federation = local_federation();
         let cookie = "A".repeat(43);
-        let login: PendingLogin = serde_json::from_value(json!({
-            "provider": "fixture", "state": "fixture-state", "nonce": "fixture-nonce",
-            "pkce_verifier": "fixture-verifier", "started_at": 10_000,
-            "redirect_url": "https://display.example.test/login/oidc/fixture/callback"
-        }))
-        .unwrap();
+        let login = pending_login();
         let started = Instant::now();
         federation.pending.lock().unwrap().insert(
             token_hash(&cookie),
             Pending {
                 login: login.clone(),
                 purpose: Purpose::SignIn,
+                source: String::new(),
                 created: started,
             },
         );
@@ -619,6 +683,7 @@ mod tests {
             Pending {
                 login,
                 purpose: Purpose::SignIn,
+                source: String::new(),
                 created: started,
             },
         );

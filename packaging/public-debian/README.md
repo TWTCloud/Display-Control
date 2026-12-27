@@ -12,12 +12,12 @@ enregistre le commit, l'arbre Rust, le compilateur et les empreintes des sources
 des exécutables et des archives.
 
 Un assemblage local porte la date et le commit de ses sources, par exemple
-`0.8.3~beta1+git20261217.g1a2b3c4-1` pour Debian et `0.8.3-beta1.git20261217.g1a2b3c4`
-pour l'application. Cette version se classe après la dernière édition publiée
-(`0.8.3~beta1-1`) et avant la suivante. Une nouvelle édition demandera de fixer sa
-version exacte dans `build.sh`.
+`0.9.0~beta1+git20261217.g1a2b3c4-1` pour Debian et `0.9.0-beta1.git20261217.g1a2b3c4`
+pour l'application. Cette version se classe après la bêta 0.8.3 (`0.8.3~beta1-1`)
+et avant `0.9.0~beta2-1`. L'édition suivante demandera de changer ce numéro dans
+`build.sh`, `qualify.sh` et `scripts/public/qualify.sh`.
 Un candidat de qualification utilise le numéro de run avant le commit, par
-exemple `0.8.3~beta1+r724.g1a2b3c4-1`. Ce numéro ordonne les candidats
+exemple `0.9.0~beta1+r724.g1a2b3c4-1`. Ce numéro ordonne les candidats
 successifs sur `main`. Voir les [canaux et le mode d’essai](../../docs/update-channels.md).
 
 Les paquets joints à la release `v0.8.3-beta1` viennent de la recette du commit

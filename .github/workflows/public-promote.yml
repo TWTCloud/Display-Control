@@ -1,4 +1,4 @@
-name: Promote exact public historical image
+name: Promote an exact public image to a version tag
 on:
   workflow_dispatch:
     inputs:
@@ -6,7 +6,6 @@ on:
         description: Exact entry in release/public-promotions.json
         required: true
         type: string
-        default: v0.8.3-beta1
 permissions: {}
 concurrency:
   group: public-ghcr-promotion

@@ -17,7 +17,7 @@ use crate::auth::federation::{
 use crate::auth::manage::ManageAuth;
 use crate::auth::ui::{AccessCopy, Locale, Page};
 
-use super::access::{View, blocking, form_or_default, login_page, resume_signed_in};
+use super::access::{View, check_credentials, form_or_default, login_page, resume_signed_in};
 use super::session::secure_response;
 use super::{App, WebError, epoch_seconds};
 
@@ -33,6 +33,7 @@ pub(super) fn router() -> Router<Arc<App>> {
 
 async fn start(
     State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(provider): Path<String>,
 ) -> Result<Response, WebError> {
@@ -49,7 +50,8 @@ async fn start(
             &format!("{}/login/oidc/{provider}", app.public_url),
         );
     }
-    match app.federation.begin_sign_in(&provider).await {
+    let ip = app.request_ip(peer, &headers);
+    match app.federation.begin_sign_in(&provider, &ip).await {
         Ok(start) => redirect(&app, &view, start),
         Err(error) => failed(&app, view, error),
     }
@@ -131,6 +133,7 @@ async fn proxy(
 
 async fn confirm(
     State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     form: Result<Form<ProofForm>, FormRejection>,
 ) -> Result<Response, WebError> {
@@ -144,7 +147,8 @@ async fn confirm(
     let Some(sid) = view.session.sid() else {
         return view.redirect(&app, StatusCode::SEE_OTHER, "/login");
     };
-    match app.federation.begin_confirmation(sid).await {
+    let ip = app.request_ip(peer, &headers);
+    match app.federation.begin_confirmation(sid, &ip).await {
         Ok(start) => follow_provider(&app, view, start),
         Err(error) => failed(&app, view, error),
     }
@@ -201,14 +205,18 @@ async fn prove_link(
     if wait > 0 {
         return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
     }
+    let visitor = ip.clone();
     let application = Arc::clone(&app);
     let prove_local = move || async move {
         if form.password.is_empty() {
             return Ok(false);
         }
         let worker = Arc::clone(&application);
-        let proven = blocking(move || {
-            ManageAuth::new(
+        check_credentials(&application, move || {
+            if worker.limiter.retry_after(&ip, None) > 0 {
+                return Ok(false);
+            }
+            let proven = ManageAuth::new(
                 &worker.accounts,
                 &worker.sessions,
                 &worker.secrets,
@@ -220,17 +228,21 @@ async fn prove_link(
                 &form.code,
                 epoch_seconds(),
             )
-            .map_err(WebError::internal)
+            .map_err(WebError::internal)?;
+            if !proven {
+                worker.limiter.record_failure(&ip, None);
+            }
+            Ok(proven)
         })
         .await
-        .map_err(|_| FederationError::Storage)?;
-        if !proven {
-            application.limiter.record_failure(&ip, None);
-        }
-        Ok(proven)
+        .map_err(|_| FederationError::Storage)
     };
     if let Some(provider) = provider {
-        match app.federation.begin_link(&provider, sid, prove_local).await {
+        match app
+            .federation
+            .begin_link(&provider, sid, &visitor, prove_local)
+            .await
+        {
             Ok(start) => follow_provider(&app, view, start),
             Err(error) => failed(&app, view, error),
         }

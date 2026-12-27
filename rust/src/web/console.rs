@@ -200,11 +200,13 @@ mod tests {
     mod saved_pages;
     mod schedules;
 
+    use std::collections::HashMap;
     use std::net::SocketAddr;
 
     use axum::body::{Body, to_bytes};
     use axum::extract::ConnectInfo;
     use axum::http::{Request, header::HeaderName};
+    use futures_util::future::join_all;
     use serde_json::Value;
     use tempfile::{TempDir, tempdir};
     use tower::ServiceExt;
@@ -214,9 +216,11 @@ mod tests {
     use super::super::{epoch_seconds, routes, runtime::test_app};
     use super::*;
     use crate::APPLICATION_VERSION;
+    use crate::auth::email_accounts::EmailAccounts;
     use crate::auth::factors::totp_code;
     use crate::discovery::{DiscoveredDisplay, DisplayDiscovery};
     use crate::entitlements::{self, Mode};
+    use crate::mail::{MailDispatcher, parse_smtp_config};
     use crate::reader::service::ReaderPost;
     use crate::relay::catalogue::announce_catalogue;
     use crate::relay::front::RelayFront;
@@ -226,7 +230,7 @@ mod tests {
     use crate::remote::protocol::Hello;
     use crate::remote::store::RemoteStore;
     use crate::schedule::{Days, Slot};
-    use crate::storage::schedules::Screen;
+    use crate::storage::schedules::{Screen, SlotContent};
     use crate::storage::sessions::SHARED_PASSWORD_ACCOUNT;
     use crate::storage::{DATABASE_NAME, connect};
 
@@ -423,6 +427,36 @@ mod tests {
         ))
         .unwrap();
         "owner".to_owned()
+    }
+
+    fn with_signup(app: &mut App) -> String {
+        let account = with_account(app);
+        app.signup_enabled = true;
+        let mailer = MailDispatcher::new(
+            parse_smtp_config(&HashMap::from([
+                (
+                    "DISPLAY_SMTP_HOST".to_owned(),
+                    "smtp.example.com".to_owned(),
+                ),
+                (
+                    "DISPLAY_MAIL_FROM".to_owned(),
+                    "console@example.com".to_owned(),
+                ),
+            ]))
+            .unwrap()
+            .unwrap(),
+        )
+        .unwrap();
+        app.email_accounts = Some(Arc::new(
+            EmailAccounts::new(
+                app.directory.join(DATABASE_NAME),
+                &format!("https://{ADMIN}"),
+                Arc::new(mailer),
+                app.secrets.session_key(),
+            )
+            .unwrap(),
+        ));
+        account
     }
 
     fn with_relay(app: &mut App) -> String {
@@ -938,7 +972,7 @@ mod tests {
             ])
         );
         for (host, code, status, error) in [
-            ("hall", "123456", 503, "agent_unreachable"),
+            ("hall", "123456", 422, "agent_address_refused"),
             ("hall", "12345", 422, "invalid_pairing_details"),
             ("salle", "123456", 409, "already_paired"),
             ("gone", "123456", 409, "discovered_display_expired"),
@@ -1248,6 +1282,36 @@ mod tests {
                 "place": "display:other",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn simultaneous_attempts_share_one_limit() {
+        let sign_in = format!("csrf={CSRF}&email=owner%40example.com&password=wrong-password");
+        let link = format!(
+            "csrf={CSRF}&token={}&password=wrong-password",
+            "T".repeat(43)
+        );
+        // Five attempts are free on an account, then ten on an address. One more can start
+        // before the last one is counted.
+        for (path, form, refused, limit) in
+            [("/login", &sign_in, 401, 5), ("/join", &link, 400, 10)]
+        {
+            let bench = Bench::with(false, with_signup);
+            let headers = [bench.session()];
+            let attempts = (0..14).map(|_| bench.post(path, form, &headers));
+            let statuses: Vec<_> = join_all(attempts)
+                .await
+                .into_iter()
+                .map(|reply| reply.status)
+                .collect();
+            let checked = statuses.iter().filter(|status| **status == refused).count();
+            let blocked = statuses.iter().filter(|status| **status == 429).count();
+            assert!(
+                (limit..=limit + 1).contains(&checked),
+                "{path} {statuses:?}"
+            );
+            assert_eq!(checked + blocked, statuses.len(), "{path} {statuses:?}");
+        }
     }
 
     #[tokio::test]
@@ -1797,17 +1861,23 @@ mod tests {
         let schedules = &bench.app.schedules;
         assert_eq!(post("assign", "screen_id=hall").await.status, 200);
         schedules
-            .add_slot(&hall, &all_day, None, &[], jiff::Timestamp::now())
+            .add_slot(
+                &hall,
+                &all_day,
+                SlotContent::Usual,
+                &[],
+                jiff::Timestamp::now(),
+            )
             .unwrap();
         let first = schedules.program(&hall).unwrap().unwrap().usual_url;
         assert_eq!(post("assign", "screen_id=hall").await.status, 200);
         // The schedule must not take the shared resource away.
         let program = schedules.program(&hall).unwrap().unwrap();
-        let manual = program.manual.unwrap();
-        assert!(manual.url.contains(".relay.example.test/_relay/enter#"));
+        let manual = program.manual.unwrap().url.unwrap();
+        assert!(manual.contains(".relay.example.test/_relay/enter#"));
         // Sharing it again ended the previous link.
-        assert_ne!(first, manual.url);
-        assert_eq!(program.usual_url, manual.url);
+        assert_ne!(first, manual);
+        assert_eq!(program.usual_url, manual);
         let resource = read().await["owners"][0]["resources"][0].clone();
         assert_eq!(resource["status"]["code"], "enabled");
         assert_eq!(

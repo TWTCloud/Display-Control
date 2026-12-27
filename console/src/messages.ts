@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createKumoToastManager } from "@cloudflare/kumo";
 import { createElement } from "react";
-import { t } from "./langue.ts";
+import { t, tenirLesGuillemets } from "./langue.ts";
 
 export const messages = createKumoToastManager();
 
@@ -11,7 +11,6 @@ export function traduireFermeture(titre: Element | null) {
 }
 
 export const annoncer = (texte: string) => {
-  // Les messages du contrôleur ont une espace ordinaire après « : la ligne s’y couperait.
-  const title = createElement("span", { ref: traduireFermeture }, texte.replaceAll("« ", "«\u00a0"));
+  const title = createElement("span", { ref: traduireFermeture }, tenirLesGuillemets(texte));
   messages.add({ title, variant: "success", timeout: 6000 });
 };

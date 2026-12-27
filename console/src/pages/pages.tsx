@@ -5,7 +5,7 @@ import { BrowsersIcon, CheckIcon, DotsThreeIcon, MagnifyingGlassIcon, PlusIcon, 
 import { useState } from "react";
 import { executer, type Etat } from "../api/etat.ts";
 import { useProgrammes } from "../api/programmes.ts";
-import { COULEURS, ouSAffiche, type Couleur, type PageEnregistree } from "../calendrier.ts";
+import { COULEURS, montre, ouSAffiche, type Couleur, type PageEnregistree } from "../calendrier.ts";
 import { Confirmation, EnTete, Message, Page } from "../composants.tsx";
 import { adresseCourte, completer, correspond } from "../ecrans.ts";
 import { t } from "../langue.ts";
@@ -29,7 +29,7 @@ export function PagesEnregistrees({ etat }: { etat: Etat }) {
   const pages = etat.saved_pages;
   const noms = Object.fromEntries(etat.displays.map((e) => [e.id, e.label]));
   const ou = donnees && ((id: string) => ouSAffiche(id, donnees.displays, noms));
-  const employee = (id: string) => donnees?.displays.some((p) => p.usual.id === id || p.slots.some((c) => c.page === id)) ?? false;
+  const employee = (id: string) => donnees?.displays.some((p) => p.usual.id === id || p.slots.some((c) => montre(c, id))) ?? false;
 
   return (
     <Page>

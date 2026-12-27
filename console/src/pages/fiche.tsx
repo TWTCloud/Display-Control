@@ -4,7 +4,7 @@ import { ArrowClockwiseIcon, ArrowSquareOutIcon, CloudSlashIcon, GlobeSimpleIcon
 import { useState, type ReactNode } from "react";
 import { commander, executer, type Etat } from "../api/etat.ts";
 import { useProgrammes } from "../api/programmes.ts";
-import { adresseDePage, enMinutes, jourDe, jusqua, libelleJour, nomDePageVue, pageA, plageDe, suite, type PageEnregistree, type Programme } from "../calendrier.ts";
+import { aLaMain, adresseDePage, enMinutes, jourDe, jusqua, libelleJour, nomDePageVue, pageA, plageDe, suite, type PageEnregistree, type Programme } from "../calendrier.ts";
 import { Aide, BadgeEtat, Copiable, Depliable, Details, EnTete, ICONES, Ligne, Message, Page } from "../composants.tsx";
 import { adresseCourte, estPageWeb, tonDe, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
@@ -71,7 +71,7 @@ export function Fiche({ etat, e }: { etat: Etat; e: Ecran }) {
         )}
       </Page>
       <FenetreEcran demande={demande} fermer={fermer} />
-      <FenetreCalendrier demande={calendrier.demande} ecrans={[e]} pages={pages} maintenant={donnees?.now ?? ""} fermer={calendrier.fermer} />
+      <FenetreCalendrier demande={calendrier.demande} ecrans={[e]} programmes={donnees?.displays ?? []} pages={pages} maintenant={donnees?.now ?? ""} fermer={calendrier.fermer} />
     </>
   );
 }
@@ -123,24 +123,39 @@ function Situation({ e, changer }: { e: Ecran; changer: (() => void) | undefined
 
 /* ----------------------------------------------------------------------- Programme */
 
-function ChangeeALaMain({ programme, pages, maintenant }: { programme: Programme; pages: readonly PageEnregistree[]; maintenant: string }) {
+export function ChangeeALaMain({ programme, pages, maintenant }: { programme: Programme; pages: readonly PageEnregistree[]; maintenant: string }) {
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
-  const { page, source, until, then } = programme.now;
-  if (source !== "manual" || !until || !then) return null;
+  const { page, off, until, then } = programme.now;
+  const change = aLaMain(programme);
+  if (!change || !until || !then) return null;
   const reprendre = async () => {
     setEnCours(true);
     setRefus(await executer(`/app/api/displays/${encodeURIComponent(programme.id)}/resume`));
     setEnCours(false);
   };
+  const titres = {
+    page: t("Page changée à la main", "Page changed by hand"),
+    eteint: t("Écran éteint à la main", "Display turned off by hand"),
+    rallume: t("Écran rallumé à la main", "Display turned back on by hand"),
+  };
   const [actuelle, suivante, fin] = [nomDePageVue(page, pages), nomDePageVue(then, pages), jusqua(until, maintenant)];
+  const texte = off
+    ? t(`L’écran reste éteint ${fin}, puis suit de nouveau son programme.`, `The display stays off ${fin}, then follows its schedule again.`)
+    : then.off
+      ? t(`« ${actuelle} » reste affichée ${fin}, puis l’écran s’éteint.`, `“${actuelle}” stays on ${fin}, then the display turns off.`)
+      : then.turns
+        ? t(`« ${actuelle} » reste affichée ${fin}, puis ${then.turns} pages s’affichent à tour de rôle.`, `“${actuelle}” stays on ${fin}, then ${then.turns} pages take turns.`)
+        : actuelle === suivante
+          ? t(`L’écran reste allumé ${fin}, puis suit de nouveau son programme.`, `The display stays on ${fin}, then follows its schedule again.`)
+          : t(`« ${actuelle} » reste affichée ${fin}, puis « ${suivante} » prend le relais.`, `“${actuelle}” stays on ${fin}, then “${suivante}” takes over.`);
   return (
     <>
       {refus && <Message ton="error" texte={refus} />}
       <Message
         ton="alert"
-        titre={t("Page changée à la main", "Page changed by hand")}
-        texte={t(`« ${actuelle} » reste affichée ${fin}, puis « ${suivante} » prend le relais.`, `“${actuelle}” stays on ${fin}, then “${suivante}” takes over.`)}
+        titre={titres[change]}
+        texte={texte}
         action={<Button size="sm" variant="secondary" className="max-sm:h-11" loading={enCours} onClick={() => void reprendre()}>{t("Reprendre le programme", "Resume the schedule")}</Button>}
       />
     </>

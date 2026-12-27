@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::env;
+use std::error::Error;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
@@ -18,13 +19,14 @@ use ipnet::IpNet;
 use jiff::tz::TimeZone;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Semaphore, oneshot, watch};
 
 use crate::auth::email_accounts::EmailAccounts;
 use crate::auth::federation::Federation;
 use crate::auth::federation_config::FederationConfig;
-use crate::auth::password::hash_password;
+use crate::auth::password::{hash_password, verify_password};
 use crate::auth::secrets::Secrets;
+use crate::controller::agent_http::DEFAULT_AGENT_PORT;
 use crate::controller::calendar::Calendar;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
@@ -39,15 +41,19 @@ use crate::relay::{
 use crate::remote::{hub::RemoteHub, store::RemoteStore};
 use crate::storage::accounts::{Accounts, normalize_email};
 use crate::storage::schedules::ScheduleStore;
-use crate::storage::sessions::SessionStore;
+use crate::storage::sessions::{SHARED_PASSWORD_ACCOUNT, SessionStore};
 use crate::storage::{DATABASE_NAME, schema};
 
 use super::{App, console, epoch_seconds, metrics, reader::ReaderSettings, routes, token};
 
 const SETUP_CODE_NAME: &str = "setup.code";
+const SHARED_PASSWORD_NAME: &str = "shared-password.hash";
 const SHARED_PASSWORD_SECONDS: i64 = 31 * 24 * 3_600;
+/// One check of a password takes about 32 MiB.
+const CREDENTIAL_CHECKS: usize = 2;
 const TLS_ERROR: &str = "Le certificat TLS ou sa clé ne sont pas utilisables.";
 const SETUP_CODE_ERROR: &str = "Impossible de préparer le code d’installation.";
+const SHARED_PASSWORD_ERROR: &str = "Impossible de préparer le mot de passe partagé.";
 const SESSION_HOURS_ERROR: &str =
     "DISPLAY_SESSION_HOURS must be a whole number of hours between 1 and 168";
 const PUBLIC_URL_ERROR: &str = "DISPLAY_PUBLIC_URL must be an https origin without path, \
@@ -328,10 +334,14 @@ impl Settings {
         let sessions = SessionStore::new(path.clone());
         let federation = Federation::new(self.federation, sessions.clone())
             .map_err(|error| error.to_string())?;
-        let displays =
-            DisplayService::new(path.clone(), local_url.clone(), local_fingerprint.clone());
-        let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
         let agent_port = env_setting("DISPLAY_AGENT_PORT", "8781")?;
+        let displays = DisplayService::new(
+            path.clone(),
+            local_url.clone(),
+            local_fingerprint.clone(),
+            agent_port.trim().parse().unwrap_or(DEFAULT_AGENT_PORT),
+        );
+        let network = env_setting("DISPLAY_DISCOVERY_CIDR", "")?;
         let discovery = match DisplayDiscovery::start(&network, &self.host, &agent_port) {
             Ok(discovery) => discovery,
             Err(error) => {
@@ -373,6 +383,10 @@ impl Settings {
             && (federation.providers().next().is_some() || federation.proxy_enabled())
         {
             return Err("L’authentification fédérée exige le mode comptes du contrôleur.".into());
+        }
+        if let Some(password) = &shared_password {
+            sync_shared_password(&self.directory, &sessions, password)
+                .map_err(|_| SHARED_PASSWORD_ERROR.to_owned())?;
         }
         let email_accounts = mailer
             .filter(|_| {
@@ -474,6 +488,7 @@ impl Settings {
             relay,
             remote,
             limiter: Default::default(),
+            credential_checks: Arc::new(Semaphore::new(CREDENTIAL_CHECKS)),
             disclosures: Default::default(),
             setup_code: Mutex::new(setup_code),
             onboarding,
@@ -834,6 +849,25 @@ pub(super) fn prepare_setup_code_file(
     Ok(Some(code))
 }
 
+/// A session lasts as long as the shared password that opened it.
+fn sync_shared_password(
+    directory: &Path,
+    sessions: &SessionStore,
+    password: &str,
+) -> Result<(), Box<dyn Error>> {
+    let path = directory.join(SHARED_PASSWORD_NAME);
+    let previous = match fs::read(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        result => result?,
+    };
+    if verify_password(&String::from_utf8_lossy(&previous), password) {
+        return Ok(());
+    }
+    sessions.end_account_sessions(SHARED_PASSWORD_ACCOUNT)?;
+    private_file(directory, hash_password(password)?.as_bytes())?.persist(path)?;
+    Ok(())
+}
+
 fn ensure_relay_secret(directory: &Path) -> Result<[u8; 32], String> {
     const ERROR: &str = "Clé relais invalide.";
     let path = directory.join("relay.secret");
@@ -867,7 +901,54 @@ fn private_file(directory: &Path, contents: &[u8]) -> io::Result<NamedTempFile> 
 
 #[cfg(test)]
 mod tests {
-    use super::external_dashboard_url;
+    use rusqlite::OpenFlags;
+
+    use super::*;
+    use crate::storage::connect;
+
+    #[test]
+    fn a_new_shared_password_starts_without_the_previous_sessions() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(DATABASE_NAME);
+        schema::migrate(&path, 1_000).unwrap();
+        connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .unwrap()
+            .execute_batch("INSERT INTO auth_sessions VALUES ('fixture','other',1000,9000);")
+            .unwrap();
+        let sessions = SessionStore::new(path.clone());
+        let start = |password| sync_shared_password(directory.path(), &sessions, password).unwrap();
+        let open = || {
+            sessions
+                .create_session(SHARED_PASSWORD_ACCOUNT, 8_000, 1_000)
+                .unwrap()
+        };
+        let account = |sid: &str| sessions.session_account_in_background(sid, 1_001).unwrap();
+
+        let migrated = open();
+        start("first-shared-password");
+        assert_eq!(account(&migrated), None);
+        let session = open();
+        start("first-shared-password");
+        assert_eq!(account(&session).as_deref(), Some(SHARED_PASSWORD_ACCOUNT));
+
+        start("second-shared-password");
+        assert_eq!(account(&session), None);
+        let session = open();
+        start("second-shared-password");
+        assert_eq!(account(&session).as_deref(), Some(SHARED_PASSWORD_ACCOUNT));
+
+        let others: i64 = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM auth_sessions WHERE account = 'other'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(others, 1);
+        let file = fs::metadata(directory.path().join(SHARED_PASSWORD_NAME)).unwrap();
+        assert_eq!(file.permissions().mode() & 0o777, 0o600);
+    }
 
     #[test]
     fn federated_auth_opens_the_configured_public_https_origin() {

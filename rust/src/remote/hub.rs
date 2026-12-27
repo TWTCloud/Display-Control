@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
+use crate::auth::rate_limit::source_text;
 use crate::reader::{protocol as v2, service::ReaderService};
 use crate::relay::{
     broker::RelayLink,
@@ -502,12 +503,15 @@ impl RemoteHub {
         now: i64,
         quiet: bool,
     ) -> Result<(), StoreError> {
+        let source = source_text(&live.ip);
         let current = registry
             .pending
             .values()
             .filter(|pending| pending.expires_at > now);
         if current.clone().count() >= protocol::MAX_PENDING
-            || current.filter(|pending| pending.ip == live.ip).count()
+            || current
+                .filter(|pending| source_text(&pending.ip) == source)
+                .count()
                 >= protocol::MAX_PENDING_PER_IP
         {
             if live.version() == Version::Two && !live.bindings.is_empty() {
@@ -1187,6 +1191,37 @@ mod tests {
     use crate::storage::displays::{DisplayStore, UpdateChannel};
     use crate::storage::{DATABASE_NAME, connect, schema};
     use crate::updates::UPDATE_PREFERENCE_CAPABILITY;
+
+    #[test]
+    fn one_ipv6_network_shares_its_waiting_codes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(DATABASE_NAME);
+        let now = epoch_seconds();
+        schema::migrate(&path, now).unwrap();
+        let origin = "https://controller.example.test";
+        let settings = Settings::from_environment().unwrap();
+        let store = RemoteStore::new(path, origin.to_owned(), settings);
+        let hub = RemoteHub::new(store, origin.to_owned(), None);
+        let mut agents = Vec::new();
+        let mut join = |ip: &str| {
+            let (link, outbox) = Link::new();
+            agents.push(outbox);
+            let hello = protocol::Hello {
+                agent_id: Uuid::new_v4().to_string(),
+                hostname: "fixture".into(),
+                outputs: vec!["HDMI-1".into()],
+                screen_tokens: Default::default(),
+                enrolment_token: String::new(),
+            };
+            hub.accept_v1(link, ip.to_owned(), hello, now)
+                .map_err(|error| error.code)
+        };
+        for host in 1..=5 {
+            assert!(join(&format!("2001:db8:0:1::{host}")).is_ok());
+        }
+        assert_eq!(join("2001:db8:0:1::6").unwrap_err(), "too_many_pending");
+        assert!(join("2001:db8:0:2::1").is_ok());
+    }
 
     #[test]
     fn a_channel_change_reaches_only_an_agent_with_the_negotiated_capability() {

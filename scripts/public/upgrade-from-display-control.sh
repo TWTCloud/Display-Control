@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Upgrade real installations of the published 0.8.3 beta, named Display Control, to
 # this checkout: Docker, Debian packages, then the Ansible role. The steps are those
-# of docs/passage-twt-cast.md. Account, certificate, display and page must survive.
+# of docs/passage-twt-cast.md. Account, certificate, display and page must survive, with
+# an account and its second factor in Docker, and with a shared password elsewhere.
 set -Eeuo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
 [[ "$(uname -m)" == x86_64 && $# == 2 ]]
@@ -83,7 +84,7 @@ ready 8780 "$work/docker" from_former
 installation verify 8780 "$work/docker" 'Display Control'
 former_compose down
 echo '::endgroup::'
-echo 'Docker: 0.8.3 upgraded, account, certificate and display kept, way back checked.'
+echo 'Docker: 0.8.3 upgraded, account, second factor, certificate and display kept, way back checked.'
 
 echo '::group::Debian'
 mkdir "$work/debs"
@@ -117,13 +118,15 @@ done
 on_machine bash -euc '
   apt-get install -y --no-install-recommends /former/*.deb
   install -d -m 0755 /etc/display-control
-  printf "%s\n" DISPLAY_SERVER_PORT=8790 DISPLAY_PUBLIC_HOST=127.0.0.1 > /etc/display-control/server.env
+  printf "%s\n" DISPLAY_SERVER_PORT=8790 DISPLAY_PUBLIC_HOST=127.0.0.1 \
+    DISPLAY_ADMIN_PASSWORD=synthetic-upgrade-password > /etc/display-control/server.env
   systemctl enable --now display-control-server.service
 '
 ready 8790 "$work/debian" from_state
-from_state setup.code > "$work/debian/setup.code"
 installation prepare 8790 "$work/debian"
 on_machine bash -euc '
+  systemctl stop display-control-server.service
+  tar -C /var/lib/private -cpf /root/display-control-0.8.3.tar display-control
   apt-get install -y --no-install-recommends /new/twt-cast_*_amd64.deb /new/twt-cast-server_*_all.deb
   if dpkg --get-selections "display-control*" | grep -w install; then exit 1; fi
   systemctl is-enabled twt-cast-server.service
@@ -140,9 +143,20 @@ on_machine bash -euc '
 '
 ready 8790 "$work/debian" from_state
 installation verify 8790 "$work/debian" 'TWT Cast'
+on_machine bash -euc '
+  systemctl stop twt-cast-server.service
+  apt-get install -y --no-install-recommends /former/*.deb
+  if dpkg --get-selections "twt-cast*" | grep -w install; then exit 1; fi
+  mv /var/lib/private/twt-cast /var/lib/private/twt-cast-retire
+  rm -f /var/lib/twt-cast /var/lib/display-control
+  tar -C /var/lib/private -xpf /root/display-control-0.8.3.tar
+  systemctl enable --now display-control-server.service
+'
+ready 8790 "$work/debian" from_state
+installation verify 8790 "$work/debian" 'Display Control'
 docker rm -fv "$machine" >/dev/null
 echo '::endgroup::'
-echo 'Debian: 0.8.3 packages replaced, service activation, settings, account and display kept.'
+echo 'Debian: 0.8.3 packages replaced, service activation, settings, account and display kept, way back checked.'
 
 echo '::group::Ansible'
 python3 -m venv "$work/venv"

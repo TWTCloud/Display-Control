@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
 import {
-  adresseDePage, ajouterJours, comparer, enMots, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, proposer, propositions, resumer, resumerRafraichissement, suite,
+  ETEINT, aLaMain, adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerAlternance, resumerExtinction, resumerRafraichissement, suite,
   type Conflit, type Creneau, type Passage, type Programme,
 } from "./calendrier.ts";
 
 const LUNDI = "2027-01-11";
 
-const creneau = (champs: Partial<Creneau> = {}): Creneau => ({ id: "midi", page: "p1", weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30", ...champs });
+const creneau = (champs: Partial<Creneau> = {}): Creneau => ({ id: "midi", page: "p1", pages: [], off: false, weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30", ...champs });
 const programme = (champs: Partial<Programme> = {}): Programme => ({
   id: "salle",
+  switches_off: true,
   usual: { id: null, url: "https://resto.example.org/accueil" },
-  now: { page: { id: "p1", url: "https://resto.example.org/midi" }, source: "slot", slot: "midi", until: "2027-01-13T14:30", then: null },
+  now: { page: { id: "p1", url: "https://resto.example.org/midi" }, off: false, source: "slot", slot: "midi", until: "2027-01-13T14:30", then: null },
   slots: [creneau()],
   runs: [],
   refreshes: [],
@@ -93,8 +94,42 @@ test("une page se nomme, sinon son adresse la désigne", () => {
   expect(nomDePageVue({ id: "p1", url: "https://resto.example.org/midi" }, pages)).toBe("Menu du midi");
   expect(nomDePageVue({ id: null, url: "https://resto.example.org/" }, pages)).toBe("resto.example.org");
   expect(nomDePageVue({ id: null, url: "" }, pages)).toBe("Aucune page choisie");
-  expect(adresseDePage({ page: null }, programme(), pages)).toEqual({ id: null, url: "https://resto.example.org/accueil" });
-  expect(adresseDePage({ page: "p1" }, programme(), pages)).toEqual({ id: "p1", url: "https://resto.example.org/midi" });
+  expect(adresseDePage(creneau({ page: null }), programme(), pages)).toEqual({ id: null, url: "https://resto.example.org/accueil" });
+  expect(adresseDePage(creneau(), programme(), pages)).toEqual({ id: "p1", url: "https://resto.example.org/midi" });
+});
+
+test("un écran éteint se nomme comme une page", () => {
+  const nuit = creneau({ id: "nuit", page: null, off: true, weekdays: [1, 2, 3, 4, 5, 6, 7], start: "23:00", end: "07:00" });
+  expect(adresseDePage(nuit, programme(), [])).toEqual(ETEINT);
+  expect(nomDePageVue(ETEINT, [])).toBe("Écran éteint");
+  expect(lignesDe({ slots: [nuit], refreshes: [] }, [])).toEqual([{ id: "nuit", titre: "Écran éteint", texte: "Tous les jours, de 23:00 à 7:00" }]);
+  const horaires = { weekdays: nuit.weekdays, first: nuit.first, last: "", start: nuit.start, end: nuit.end };
+  expect(resumerExtinction("Salle", horaires, "2027-01-13")).toBe("«\u00a0Salle\u00a0» s’éteindra tous les jours, de 23:00 à 7:00 le lendemain, puis se rallumera.");
+});
+
+test("des pages en alternance se nomment par leur nombre", () => {
+  const soir = creneau({ id: "soir", page: null, pages: [{ page: "p1", seconds: 30 }, { page: "p2", seconds: 15 }, { page: "p3", seconds: 15 }], weekdays: [2, 3, 4, 5, 6], start: "17:30", end: "23:00" });
+  const vue = adresseDePage(soir, programme(), []);
+  expect(vue).toEqual({ id: null, url: "", turns: 3 });
+  expect(nomDePageVue(vue, [])).toBe("3 pages en alternance");
+  expect(lignesDe({ slots: [soir], refreshes: [] }, [])).toEqual([{ id: "soir", titre: "3 pages en alternance", texte: "Du mardi au samedi, de 17:30 à 23:00" }]);
+  expect(ouSAffiche("p2", [programme({ slots: [creneau(), soir] })], { salle: "Salle" })).toBe("Salle, du mardi au samedi");
+  const horaires = { weekdays: soir.weekdays, first: soir.first, last: "", start: soir.start, end: soir.end };
+  expect(resumerAlternance(soir.pages, "Salle", horaires, "2027-01-13").replaceAll("\u00a0", " ")).toBe("3 pages alterneront sur « Salle » du mardi au samedi, de 17:30 à 23:00. Le tour complet dure 1 minute.");
+  const [premiere] = soir.pages;
+  expect(resumerAlternance([premiere!, { page: "p2", seconds: 60 }], "Salle", horaires, "2027-01-13").replaceAll("\u00a0", " ")).toContain("Le tour complet dure 1 minute 30 secondes.");
+});
+
+test("un changement à la main dit ce qui a changé", () => {
+  const nuit = creneau({ id: "nuit", page: null, off: true });
+  const main = (off: boolean, slot: string | null) => aLaMain(programme({ slots: [creneau(), nuit], now: { ...programme().now, source: "manual", off, slot } }));
+  expect(main(false, "midi")).toBe("page");
+  expect(main(true, "midi")).toBe("eteint");
+  expect(main(true, null)).toBe("eteint");
+  expect(main(false, "nuit")).toBe("rallume");
+  // Une page envoyée la nuit ne rallume pas l’écran.
+  expect(main(true, "nuit")).toBe("page");
+  expect(aLaMain(programme())).toBeNull();
 });
 
 test("on voit où une page s’affiche avant de la changer", () => {
@@ -119,21 +154,56 @@ test("un ajout part de la semaine affichée : le créneau s’y voit aussitôt",
   expect(proposer({ jour: "2027-01-13" }, "2027-01-13T23:10")).toMatchObject({ start: "22:00", end: "00:00" });
 });
 
+test("un passage se rattache au jour où son créneau commence", () => {
+  const nuit = creneau({ start: "18:30", end: "02:00" });
+  expect(jourDuPassage({ creneau: nuit, passage: passage("2027-01-15T18:30", "2027-01-16T02:00") })).toBe("2027-01-15");
+  // Il n’en reste que la fin, après un créneau d’un seul jour.
+  expect(jourDuPassage({ creneau: nuit, passage: passage("2027-01-16T01:00", "2027-01-16T02:00") })).toBe("2027-01-15");
+  expect(jourDuPassage({ creneau: creneau(), passage: passage("2027-01-15T12:00", "2027-01-15T14:30") })).toBe("2027-01-15");
+});
+
+test("un créneau répété se modifie pour un jour, à partir d’un jour ou partout", () => {
+  const choix = (jour: string, champs: Partial<Creneau> = {}) => portees(creneau(champs), jour, "2027-01-13").map(({ portee, jour, titre }) => [portee, jour, titre]);
+  const partout = ["always", "2027-01-04", "Toutes les semaines"];
+  expect(choix("2027-01-15")).toEqual([
+    ["day", "2027-01-15", "Seulement le vendredi 15 janvier"],
+    ["following", "2027-01-15", "À partir du vendredi 15 janvier"],
+    partout,
+  ]);
+  // Le passé ne se réécrit pas.
+  expect(choix("2027-01-12")).toEqual([["following", "2027-01-13", "À partir d’aujourd’hui"], partout]);
+  // Rien n’existe avant ce jour-là : « à partir de » voudrait dire « partout ».
+  expect(choix("2027-01-15", { first: "2027-01-15" }).map(([portee]) => portee)).toEqual(["day", "always"]);
+  expect(choix("2027-01-12", { last: "2027-01-12" }).map(([portee]) => portee)).toEqual(["always"]);
+  expect(choix("2027-01-15", { weekdays: [], first: "2027-01-15" }).map(([portee]) => portee)).toEqual(["always"]);
+});
+
+test("ce qui sera copié ou remplacé se lit ligne par ligne", () => {
+  const pages = [{ id: "p1", name: "Menu du midi", url: "https://resto.example.org/midi", color: "ochre" as const }];
+  const soiree = creneau({ id: "jazz", page: null, weekdays: [], first: "2027-01-22", start: "18:30", end: "02:00" });
+  const rafraichissement = { id: "r1", weekdays: [1, 2, 3, 4, 5, 6, 7], first: "2027-01-04", last: null, time: "09:00" };
+  expect(lignesDe({ slots: [creneau(), soiree], refreshes: [rafraichissement] }, pages)).toEqual([
+    { id: "midi", titre: "Menu du midi", texte: "Du lundi au samedi, de 11:30 à 14:30" },
+    { id: "jazz", titre: "Page habituelle", texte: "Le vendredi 22 janvier, de 18:30 à 2:00" },
+    { id: "r1", titre: "Rafraîchissement de la page", texte: "Tous les jours, à 9:00" },
+  ]);
+});
+
 test("un conflit propose de déplacer l’un ou l’autre créneau", () => {
   const nouveau = { weekdays: [3], first: LUNDI, last: null, start: "14:00", end: "17:30" };
   const conflit: Conflit = { slot: creneau(), start: "2027-01-13T14:00", end: "2027-01-13T14:30", move_to: ["14:30", "17:30"], before: true, after: false };
   const titres = (c: Conflit, n = nouveau) => propositions(c, n, "Goûter", "Menu du midi").map((p) => p.titre);
   expect(propositions(conflit, nouveau, "Goûter", "Menu du midi")).toEqual([
-    { champs: { start: "14:30", end: "17:30" }, titre: "Commencer « Goûter » à 14:30", texte: "Juste après « Menu du midi », qui ne change pas." },
-    { cede: "midi", titre: "Terminer « Menu du midi » à 14:00, chaque mercredi", texte: "Le reste du temps, il ne change pas." },
+    { champs: { start: "14:30", end: "17:30" }, titre: "Commencer «\u00a0Goûter\u00a0» à 14:30", texte: "Juste après «\u00a0Menu du midi\u00a0», qui ne change pas." },
+    { cede: "midi", titre: "Terminer «\u00a0Menu du midi\u00a0» à 14:00, chaque mercredi", texte: "Le reste du temps, il ne change pas." },
   ]);
   expect(titres({ ...conflit, move_to: ["10:00", "11:30"], before: false, after: true }, { ...nouveau, start: "10:00", end: "12:00" })).toEqual([
-    "Terminer « Goûter » à 11:30",
-    "Commencer « Menu du midi » à 12:00, chaque mercredi",
+    "Terminer «\u00a0Goûter\u00a0» à 11:30",
+    "Commencer «\u00a0Menu du midi\u00a0» à 12:00, chaque mercredi",
   ]);
   // Au milieu de l’autre : aucune heure libre à proposer.
-  expect(titres({ ...conflit, move_to: null, after: true }, { ...nouveau, start: "12:00", end: "13:00" })).toEqual(["Interrompre « Menu du midi » de 12:00 à 13:00, chaque mercredi"]);
-  expect(titres({ ...conflit, move_to: null, before: false })).toEqual(["Remplacer « Menu du midi », chaque mercredi"]);
+  expect(titres({ ...conflit, move_to: null, after: true }, { ...nouveau, start: "12:00", end: "13:00" })).toEqual(["Interrompre «\u00a0Menu du midi\u00a0» de 12:00 à 13:00, chaque mercredi"]);
+  expect(titres({ ...conflit, move_to: null, before: false })).toEqual(["Remplacer «\u00a0Menu du midi\u00a0», chaque mercredi"]);
 });
 
 test("deux créneaux se comparent sur la même règle, même après minuit", () => {
@@ -150,10 +220,10 @@ test("deux créneaux se comparent sur la même règle, même après minuit", () 
 
 test("le résumé dit ce qui va se passer avant d’ajouter", () => {
   const horaires = { weekdays: [3], first: "2027-01-13", last: "", start: "18:30", end: "02:00" };
-  expect(resumer("Goûter", "Salle", horaires, "2027-01-13")).toBe("« Goûter » s’affichera sur « Salle » chaque mercredi, de 18:30 à 2:00 le lendemain.");
+  expect(resumer("Goûter", "Salle", horaires, "2027-01-13")).toBe("«\u00a0Goûter\u00a0» s’affichera sur «\u00a0Salle\u00a0» chaque mercredi, de 18:30 à 2:00 le lendemain.");
   expect(resumer("Goûter", "Salle", { ...horaires, first: "2027-02-01", last: "2027-06-30", end: "20:00" }, "2027-01-13")).toBe(
-    "« Goûter » s’affichera sur « Salle » chaque mercredi, de 18:30 à 20:00. À partir du 1er février 2027. Jusqu’au 30 juin 2027.",
+    "«\u00a0Goûter\u00a0» s’affichera sur «\u00a0Salle\u00a0» chaque mercredi, de 18:30 à 20:00. À partir du 1er février 2027. Jusqu’au 30 juin 2027.",
   );
-  expect(resumerRafraichissement("Salle", horaires, "2027-01-13")).toBe("« Salle » rechargera sa page chaque mercredi, à 18:30.");
-  expect(resumer("Goûter", "Salle", { ...horaires, weekdays: [], end: "20:00" }, "2027-01-01")).toBe("« Goûter » s’affichera sur « Salle » le mercredi 13 janvier, de 18:30 à 20:00.");
+  expect(resumerRafraichissement("Salle", horaires, "2027-01-13")).toBe("«\u00a0Salle\u00a0» rechargera sa page chaque mercredi, à 18:30.");
+  expect(resumer("Goûter", "Salle", { ...horaires, weekdays: [], end: "20:00" }, "2027-01-01")).toBe("«\u00a0Goûter\u00a0» s’affichera sur «\u00a0Salle\u00a0» le mercredi 13 janvier, de 18:30 à 20:00.");
 });

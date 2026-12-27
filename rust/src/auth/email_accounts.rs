@@ -16,6 +16,7 @@ use sha2::Sha256;
 use thiserror::Error;
 
 use super::password::{hash_password, verify_password};
+use super::rate_limit::source_text;
 use super::ui::Locale;
 use crate::mail::{MailDispatcher, valid_mailbox};
 use crate::storage::accounts::{MIN_EMAIL_MODE_PASSWORD, insert_account, normalize_email};
@@ -392,7 +393,7 @@ impl SendBudget {
             !entries.is_empty()
         });
         let limits = [
-            (Scope::Ip(ip.to_owned()), 5),
+            (Scope::Ip(source_text(ip)), 5),
             (Scope::Recipient(recipient.to_owned()), 3),
             (Scope::Instance, 200),
         ];
@@ -692,5 +693,23 @@ mod tests {
             service.confirm_signup(&fixture.token(), PASSWORD),
             Err(EmailError::InvalidToken)
         );
+    }
+
+    #[test]
+    fn one_ipv6_network_shares_its_sending_budget() {
+        let mut budget = SendBudget::default();
+        let mut send = |ip: &str, recipient: &str| budget.take(ip, recipient, Duration::ZERO);
+        for host in 1..=5 {
+            send(
+                &format!("2001:db8:0:1::{host}"),
+                &format!("{host}@example.test"),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            send("2001:db8:0:1::6", "6@example.test"),
+            Err(EmailError::RateLimited { retry_after: 3600 })
+        );
+        send("2001:db8:0:2::1", "7@example.test").unwrap();
     }
 }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Ce que la semaine, la journée et la fiche ont en commun. */
 import { cn } from "@cloudflare/kumo";
-import { ClockIcon } from "@phosphor-icons/react";
+import { ClockIcon, PowerIcon, SwapIcon } from "@phosphor-icons/react";
 import type { CSSProperties } from "react";
-import { adresseDePage, enMinutes, estUnique, jourDe, libelleFuseau, nomDePageVue, pageDe, type Libre, type Morceau, type PageEnregistree, type Programme } from "../calendrier.ts";
+import { adresseDePage, enMinutes, estUnique, jourDe, jourDuPassage, libelleFuseau, nomDePageVue, pageDe, type Libre, type Morceau, type PageEnregistree, type Programme } from "../calendrier.ts";
 import { t } from "../langue.ts";
 import type { Sujet } from "./fenetres-calendrier.tsx";
 
@@ -33,14 +33,15 @@ export function BoutonCreneau({ morceau, programme, pages, enCours, lignes, ouvr
   const vue = adresseDePage(creneau, programme, pages);
   const nom = nomDePageVue(vue, pages);
   const couleur = pageDe(vue, pages)?.color;
+  const Icone = vue.off ? PowerIcon : vue.turns ? SwapIcon : null;
   return (
     <button
       type="button"
       title={`${nom}, ${heures}`}
-      className={cn("creneau", couleur && `page-${couleur}`, estUnique(creneau) && "unique", enCours && "actuel", lignes === 1 && "court")}
-      onClick={() => ouvrir({ nom: "creneau", programme, creneau })}
+      className={cn("creneau", vue.off && "eteint", vue.turns && "alterne", couleur && `page-${couleur}`, estUnique(creneau) && "unique", enCours && "actuel", lignes === 1 && "court")}
+      onClick={() => ouvrir({ nom: "creneau", programme, creneau, jour: jourDuPassage(morceau) })}
     >
-      <b>{nom}</b>
+      <b>{Icone && <Icone size={13} aria-hidden="true" className="mr-1 inline align-[-2px]" />}{nom}</b>
       <span className={cn(lignes < 2 && "sr-only")}>{heures}</span>
       {enCours && <span className={cn("block font-medium text-kumo-default", lignes < 3 && "sr-only")}>{t("En ce moment", "Right now")}</span>}
     </button>

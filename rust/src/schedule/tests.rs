@@ -651,6 +651,36 @@ fn a_slot_gives_way_only_on_the_days_and_hours_it_must() {
     }
 }
 
+/// There is no day before the first nor after the last to leave to the slot. The
+/// time limit fails the test instead of blocking the others.
+#[test]
+fn a_slot_gives_way_on_the_first_and_last_days_there_are() {
+    for day in [Date::MIN, Date::MAX] {
+        let on_that_day = |slot: Slot| match slot.days {
+            Days::Weekly { last, .. } => Slot {
+                days: Days::Weekly {
+                    weekdays: vec![day.weekday()],
+                    first: day,
+                    last,
+                },
+                ..slot
+            },
+            Days::Once(_) => slot,
+        };
+        let old = on_that_day(weekly("old", &[], "10:00", "18:00"));
+        let new = on_that_day(weekly("new", &[], "12:00", "14:00"));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send((old.beside(&new), new)));
+        let (kept, new) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap_or_else(|_| panic!("the slot of {day} never gave way"));
+        assert!(!kept.is_empty(), "{day}");
+        for slot in &kept {
+            assert_eq!(slot.overlap(&new), None, "{day}");
+        }
+    }
+}
+
 #[test]
 fn a_week_lists_what_is_followed_with_its_visible_hours() {
     let weekend = [Weekday::Saturday, Weekday::Sunday];
@@ -712,14 +742,14 @@ fn giving_way_changes_nothing_but_the_hours_of_the_new_slot() {
     for _ in 0..100 {
         let mut any = |id: &str| {
             let weekdays: Vec<_> = EVERY_DAY.into_iter().filter(|_| pick(2) == 0).collect();
-            let from = later(first, pick(21) as i32);
+            let from = later(first, pick(21) as i32).unwrap();
             let clock = |hour: u64| Time::constant(hour as i8, 0, 0, 0);
             Slot {
                 id: id.to_owned(),
                 days: Days::Weekly {
                     weekdays,
                     first: from,
-                    last: (pick(2) == 0).then(|| later(from, pick(28) as i32)),
+                    last: (pick(2) == 0).then(|| later(from, pick(28) as i32).unwrap()),
                 },
                 start: clock(pick(24)),
                 end: clock(pick(24)),

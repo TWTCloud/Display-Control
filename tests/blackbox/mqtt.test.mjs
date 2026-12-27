@@ -157,7 +157,7 @@ async function lanAgent(t, directory, controller) {
       reply(response, 400, { error: "invalid_message" });
     }
   });
-  server.listen(0, loopback);
+  server.listen(controller.agentPort, loopback);
   t.after(() => new Promise((resolve) => {
     server.close(resolve);
     server.closeAllConnections();

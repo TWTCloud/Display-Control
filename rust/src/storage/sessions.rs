@@ -86,10 +86,7 @@ impl SessionStore {
         ttl_seconds: i64,
         now: i64,
     ) -> Result<String, SessionError> {
-        self.with_write_transaction(|tx| {
-            tx.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", [now])?;
-            Self::create_session_in(tx, account, ttl_seconds, now)
-        })
+        self.with_write_transaction(|tx| Self::create_session_in(tx, account, ttl_seconds, now))
     }
 
     /// Open a session for a verified principal within the caller's transaction.
@@ -105,6 +102,7 @@ impl SessionStore {
         }
         let expires_at = expiry(now, ttl_seconds)?;
         let sid = new_token()?;
+        tx.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", [now])?;
         tx.execute(
             "INSERT INTO auth_sessions (id_hash, account, created_at, expires_at) VALUES (?, ?, ?, ?)",
             params![token_hash(&sid), account, now, expires_at],
@@ -156,6 +154,12 @@ impl SessionStore {
             "DELETE FROM auth_sessions WHERE id_hash = ?",
             [token_hash(sid)],
         )?;
+        Ok(())
+    }
+
+    pub fn end_account_sessions(&self, account: &str) -> Result<(), SessionError> {
+        self.connection()?
+            .execute("DELETE FROM auth_sessions WHERE account = ?", [account])?;
         Ok(())
     }
 

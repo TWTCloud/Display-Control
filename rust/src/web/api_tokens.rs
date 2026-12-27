@@ -18,7 +18,7 @@ use crate::auth::account_ui::AccountFailure;
 use crate::auth::manage::{ManageAuth, Proof};
 use crate::storage::{DATABASE_NAME, api_tokens, connect};
 
-use super::access::{View, blocking, form_or_default};
+use super::access::{View, blocking, check_credentials, form_or_default};
 use super::session::Principal;
 use super::{App, WebError, epoch_seconds};
 
@@ -287,7 +287,7 @@ async fn submit(
     }
     let ip = app.request_ip(peer, &headers);
     let worker = Arc::clone(&app);
-    let outcome = blocking(move || {
+    let outcome = check_credentials(&app, move || {
         let proof = if use_confirmation {
             Proof::Confirmed { sid: &sid }
         } else {

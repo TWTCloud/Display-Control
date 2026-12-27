@@ -222,7 +222,7 @@ dépôt.
 | Force brute / bourrage d'identifiants | Limites par IP et par compte, 12 caractères minimum, TOTP facultatif | Attaque distribuée ; TOTP non activé = un seul facteur. Règle de limitation Cloudflare recommandée |
 | Verrouillage du compte par un tiers | Délai exponentiel par couple (compte, IP), plafonné à 60 s ; compteur global à 100 échecs / 15 min avec un délai fixe de 60 s ; jamais de blocage définitif | Au plus 60 s de ralentissement après 100 échecs en 15 min |
 | Usurpation de `CF-Connecting-IP` | Lu seulement depuis un pair déclaré | Reverse proxy joignable hors Cloudflare : limite par IP contournable |
-| Vol de session | `__Host-`, HttpOnly, Secure, sessions côté serveur (identifiant haché en base), 12 h d'inactivité en mode e-mail, déconnexion et changements de mot de passe ou de TOTP qui ferment les autres sessions | Téléphone compromis ; en mode mot de passe seul, sessions de 31 jours qu'un changement de mot de passe ne ferme pas |
+| Vol de session | `__Host-`, HttpOnly, Secure, sessions côté serveur (identifiant haché en base), 12 h d'inactivité en mode e-mail, déconnexion et changements de mot de passe ou de TOTP qui ferment les autres sessions | Téléphone compromis ; en mode mot de passe seul, sessions de 31 jours, fermées au redémarrage qui suit un changement de mot de passe |
 | CSRF / XSS | Jeton CSRF sur tous les POST, CSP à nonce, échappement existant | `style-src 'unsafe-inline'` (CSS intégré) |
 | Code d'appairage dans l'URL du QR | Expire en 5 min, 5 essais, retiré de l'URL au 1er passage | Visible dans les journaux de Cloudflare et du reverse proxy pendant sa validité |
 | `agent_url` du QR choisi par l'auteur du lien | Simple préremplissage, confirmation de l'admin authentifié | Un admin trompé peut faire joindre un hôte HTTPS arbitraire au contrôleur (déjà vrai du formulaire manuel). Le lot 5 réserve cet appairage à l'espace d'origine (§3.10) |
@@ -299,9 +299,9 @@ dépôt.
   Depuis le lot 5 (§3.3), il ne touche qu'aux comptes gérés par la configuration. Changer
   `DISPLAY_ADMIN_EMAIL` supprime l'ancien compte et son secret TOTP (journal
   `account_removed`) ; le second facteur disparaît jusqu'à sa réactivation.
-- En **mode mot de passe seul**, un changement de mot de passe **ne ferme pas** les
-  sessions ouvertes (le compte `admin` n'a pas de hash en base) ; redémarrer non
-  plus. Il n'existe pas de révocation globale dans ce mode.
+- En **mode mot de passe seul**, un changement de mot de passe ferme les sessions
+  ouvertes au redémarrage. Le compte `admin` n'a pas de hash en base : l'empreinte du
+  dernier mot de passe est dans `shared-password.hash`, dans le dossier de données.
 - Les sessions ouvertes dans **l'autre mode** restent en base jusqu'à leur échéance ;
   elles sont refusées (la ligne désigne son compte) mais pas supprimées.
 

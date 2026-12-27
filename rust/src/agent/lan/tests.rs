@@ -503,6 +503,18 @@ fn a_screen_without_a_chosen_page_waits_for_the_controller() {
 }
 
 #[test]
+fn only_the_last_orders_are_remembered() {
+    let mut display = PairedDisplay::new();
+    for power in ["off", "on"].iter().cycle().take(102) {
+        display.command(LanAction::Power, "power", power);
+    }
+    let inner = display.state.inner().unwrap();
+    assert_eq!(inner.commands.len(), 100);
+    let last = inner.commands.values().last().unwrap();
+    assert_eq!(last.revision, 102);
+}
+
+#[test]
 fn a_screen_turned_off_stays_off_during_an_outage() {
     let mut display = PairedDisplay::new();
     display.command(LanAction::Url, "url", PAGE);
@@ -561,4 +573,20 @@ fn an_agent_restarted_during_an_outage_finds_its_page_again() {
         .unwrap();
     assert_eq!(display.effects.take(), [DisplayEffect::Pairing]);
     assert_eq!(startup(&display.restart()), DisplayEffect::Pairing);
+}
+
+#[test]
+fn one_ipv6_network_shares_its_pairing_attempts() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = open(directory.path(), Arc::new(RecordedEffects::default()));
+    let attempt = |peer: &str| {
+        let body = json!({"display_id": DISPLAY, "code": ""});
+        let answer = state.lan_pair(&body, peer.parse().unwrap());
+        answer.err().unwrap().status()
+    };
+    for host in 1..=5 {
+        assert_eq!(attempt(&format!("2001:db8:0:1::{host}")), 403);
+    }
+    assert_eq!(attempt("2001:db8:0:1::6"), 429);
+    assert_eq!(attempt("2001:db8:0:2::1"), 403);
 }

@@ -195,3 +195,19 @@ fn repeated_rotation_recovers_cookie_and_thereafter_enforces_the_grace_window() 
         403,
     );
 }
+
+#[test]
+fn one_ipv6_network_shares_its_waiting_pairings() {
+    let (_directory, service, _) = fixture(allow_all);
+    let pair = |ip: &str| {
+        service.pairing(ReaderPost {
+            ip,
+            ..post("", "", NOW)
+        })
+    };
+    for host in 1..=5 {
+        pair(&format!("2001:db8:0:1::{host}")).unwrap();
+    }
+    protocol_error(pair("2001:db8:0:1::6"), "too_many_pairings", 429);
+    pair("2001:db8:0:2::1").unwrap();
+}

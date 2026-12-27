@@ -48,7 +48,10 @@ pub(super) enum Refusal {
     Schedule(ScheduleError),
     Days,
     Past,
+    TooFar,
     Hours,
+    Power,
+    Rotation,
 }
 
 impl From<ScheduleError> for Refusal {
@@ -235,12 +238,36 @@ pub(super) fn refuse(
                 "These days are already over.",
             ),
         ),
+        Refusal::TooFar => (
+            invalid,
+            "too_far_days",
+            text(
+                "Date trop lointaine. Choisissez une date avant 2100.",
+                "Choose a date before 2100.",
+            ),
+        ),
         Refusal::Hours => (
             invalid,
             "invalid_hours",
             text(
                 "Heure non acceptée. Indiquez une heure, par exemple 11:30.",
                 "Enter a time, such as 11:30.",
+            ),
+        ),
+        Refusal::Rotation => (
+            invalid,
+            "rotation_invalid",
+            text(
+                "Choisissez de 2 à 20 pages, affichées chacune de 10 secondes à 1 heure.",
+                "Choose 2 to 20 pages, each shown for 10 seconds to 1 hour.",
+            ),
+        ),
+        Refusal::Power => (
+            invalid,
+            "power_unavailable",
+            text(
+                "Cet écran ne peut pas s’éteindre depuis TWT Cast. Choisissez une page.",
+                "This display cannot be switched off from TWT Cast. Choose a page.",
             ),
         ),
         Refusal::Schedule(error) => match error {
@@ -261,6 +288,14 @@ pub(super) fn refuse(
                 text(
                     "Créneau introuvable. Il a peut-être été modifié ou supprimé.",
                     "Slot not found. It may have been changed or deleted.",
+                ),
+            ),
+            ScheduleError::Changed => (
+                StatusCode::CONFLICT,
+                "schedule_changed",
+                text(
+                    "Le programme vient de changer. Relisez ce qui sera remplacé, puis recommencez.",
+                    "The schedule has just changed. Check what will be replaced, then try again.",
                 ),
             ),
             ScheduleError::TooManySlots => (

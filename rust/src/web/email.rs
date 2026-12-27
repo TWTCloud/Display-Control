@@ -15,7 +15,7 @@ use crate::auth::email_accounts::{EmailAccounts, EmailError, valid_email_token};
 use crate::auth::ui::{AccessCopy, Locale, Page, Screen};
 use crate::storage::accounts::{MIN_EMAIL_MODE_PASSWORD, normalize_email, password_problem};
 
-use super::access::{View, blocking, form_or_default};
+use super::access::{View, check_credentials, form_or_default};
 use super::{App, WebError, epoch_seconds, setup};
 
 const MAX_FORM_BYTES: usize = 16 * 1024;
@@ -115,7 +115,7 @@ async fn request_link(
     };
     let ip = app.request_ip(peer, &headers);
     let locale = view.text(Locale::French, Locale::English);
-    let outcome = blocking(move || {
+    let outcome = check_credentials(&app, move || {
         Ok(if signup {
             service.request_signup(&form.email, &form.password, &ip, locale)
         } else {
@@ -173,14 +173,14 @@ async fn join(
         return view.error(&app, StatusCode::FORBIDDEN, None);
     }
     let ip = app.request_ip(peer, &headers);
-    let wait = app.limiter.retry_after(&ip, None);
-    if wait > 0 {
-        return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
-    }
     let sent_token = form.token.clone();
     let worker = Arc::clone(&app);
-    let outcome = blocking(
-        move || match service.confirm_signup(&form.token, &form.password) {
+    let outcome = check_credentials(&app, move || {
+        let retry_after = worker.limiter.retry_after(&ip, None);
+        if retry_after > 0 {
+            return Ok(Err(EmailError::RateLimited { retry_after }));
+        }
+        match service.confirm_signup(&form.token, &form.password) {
             Ok(account) => worker
                 .sessions
                 .create_session(&account, worker.session_seconds, epoch_seconds())
@@ -192,8 +192,8 @@ async fn join(
                 }
                 Ok(Err(error))
             }
-        },
-    )
+        }
+    })
     .await?;
     match outcome {
         Ok(sid) => {
@@ -233,10 +233,6 @@ async fn reset(
         return view.error(&app, StatusCode::FORBIDDEN, None);
     }
     let ip = app.request_ip(peer, &headers);
-    let wait = app.limiter.retry_after(&ip, None);
-    if wait > 0 {
-        return view.error(&app, StatusCode::TOO_MANY_REQUESTS, Some(wait));
-    }
     if let Some(problem) = password_problem(&form.password, &form.confirmation) {
         let failure = setup::password_problem_text(&view, problem);
         return form_page(
@@ -250,7 +246,11 @@ async fn reset(
     }
     let sent_token = form.token.clone();
     let worker = Arc::clone(&app);
-    let outcome = blocking(move || {
+    let outcome = check_credentials(&app, move || {
+        let retry_after = worker.limiter.retry_after(&ip, None);
+        if retry_after > 0 {
+            return Ok(Err(EmailError::RateLimited { retry_after }));
+        }
         let outcome = service.confirm_recovery(&form.token, &form.password);
         if outcome == Err(EmailError::InvalidToken) {
             worker.limiter.record_failure(&ip, None);

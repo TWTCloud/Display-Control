@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Désigner une page enregistrée, ou en enregistrer une nouvelle au passage. */
 import { Button, Input, Select, cn } from "@cloudflare/kumo";
+import { PowerIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { relire, soumettre } from "../api/etat.ts";
 import { nomDePageVue, pageDe, type Couleur, type PageEnregistree, type PageVue } from "../calendrier.ts";
 import { completer } from "../ecrans.ts";
 import { t } from "../langue.ts";
 
-export function Pastille({ couleur }: { couleur: Couleur | undefined }) {
-  return <i aria-hidden="true" className={cn("pastille", couleur && `page-${couleur}`)} />;
+export function Pastille({ couleur }: { couleur: Couleur | "plusieurs" | undefined }) {
+  return <i aria-hidden="true" className={cn("pastille", couleur && (couleur === "plusieurs" ? couleur : `page-${couleur}`))} />;
 }
 
-/** Le nom d’une page, avec sa couleur. */
-export function NomPage({ vue, pages, className }: { vue: PageVue; pages: readonly PageEnregistree[]; className?: string }) {
+/** Le nom d’une page, avec sa couleur, celui d’un écran éteint ou d’une alternance. */
+export function NomPage({ vue, pages, suite, className }: { vue: PageVue; pages: readonly PageEnregistree[]; suite?: string; className?: string }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
-      <Pastille couleur={pageDe(vue, pages)?.color} />
+      {vue.off ? <PowerIcon size={14} aria-hidden="true" className="shrink-0" /> : <Pastille couleur={vue.turns ? "plusieurs" : pageDe(vue, pages)?.color} />}
       <span className="min-w-0 truncate">{nomDePageVue(vue, pages)}</span>
+      {suite && <span className="shrink-0 text-kumo-subtle">{suite}</span>}
     </span>
   );
 }
@@ -49,16 +51,23 @@ interface ChoixPage {
   obtenir: () => Promise<string>;
 }
 
-export function useChoixPageEnregistree(pages: readonly PageEnregistree[], libelle: string, initiale?: string | null): ChoixPage {
+/** Dans la liste seulement : le contrôleur désigne la page habituelle par l’absence de page. */
+const HABITUELLE = "habituelle";
+
+/** `habituelle` propose aussi la page habituelle de l’écran. */
+export function useChoixPageEnregistree(pages: readonly PageEnregistree[], libelle: string, initiale?: string | null, habituelle?: PageVue): ChoixPage {
   const [unique] = pages.length === 1 ? pages : [];
-  const [id, setId] = useState(initiale ?? unique?.id ?? "");
-  const [nouvelle, setNouvelle] = useState(pages.length === 0);
+  const [id, setId] = useState(initiale ?? (habituelle ? HABITUELLE : (unique?.id ?? "")));
+  const [nouvelle, setNouvelle] = useState(pages.length === 0 && !habituelle);
   const [nom, setNom] = useState("");
   const [lien, setLien] = useState("");
   const choisie = pages.find((page) => page.id === id);
+  const garde = id === HABITUELLE && habituelle;
+  const montrerHabituelle = habituelle && <NomPage vue={habituelle} pages={pages} suite={t("page habituelle", "usual page")} />;
 
   const obtenir = async () => {
     if (!nouvelle) {
+      if (garde) return "";
       if (!choisie) throw new Error(t("Choisissez une page.", "Choose a page."));
       return id;
     }
@@ -88,8 +97,9 @@ export function useChoixPageEnregistree(pages: readonly PageEnregistree[], libel
         value={id}
         placeholder={t("Choisissez une page", "Choose a page")}
         onValueChange={(valeur) => setId(String(valeur))}
-        renderValue={() => (choisie ? <NomPage vue={choisie} pages={pages} /> : t("Choisissez une page", "Choose a page"))}
+        renderValue={() => garde ? montrerHabituelle : (choisie ? <NomPage vue={choisie} pages={pages} /> : t("Choisissez une page", "Choose a page"))}
       >
+        {habituelle && <Select.Option value={HABITUELLE}>{montrerHabituelle}</Select.Option>}
         {pages.map((page) => (
           <Select.Option key={page.id} value={page.id}>
             <NomPage vue={page} pages={pages} />
@@ -105,5 +115,5 @@ export function useChoixPageEnregistree(pages: readonly PageEnregistree[], libel
       </p>
     </div>
   );
-  return { champ, nom: nouvelle ? nom.trim() : (choisie?.name ?? ""), obtenir };
+  return { champ, nom: nouvelle ? nom.trim() : garde ? nomDePageVue(garde, pages) : (choisie?.name ?? ""), obtenir };
 }

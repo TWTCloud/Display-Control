@@ -166,6 +166,11 @@ impl Schedule {
             .min()
     }
 
+    /// Whether a slot is running or still to come.
+    pub fn is_ahead(&self, slot: &Slot, instant: Timestamp) -> bool {
+        self.runs(slot, instant).next().is_some()
+    }
+
     /// The runs of a slot that are not over at `instant`, in order.
     fn runs<'a>(&'a self, slot: &'a Slot, instant: Timestamp) -> impl Iterator<Item = Run<'a>> {
         slot.days
@@ -247,6 +252,13 @@ impl Slot {
             .map(|(_, days)| days)
     }
 
+    /// What is left of this slot once it gives way to all the others.
+    pub fn apart<'a>(&self, others: impl Iterator<Item = &'a Slot>) -> Vec<Slot> {
+        others.fold(vec![self.clone()], |parts, other| {
+            parts.iter().flat_map(|part| part.beside(other)).collect()
+        })
+    }
+
     /// What is left of this slot when it gives way to another of the same
     /// level: other days and other hours are kept.
     pub fn beside(&self, other: &Slot) -> Vec<Slot> {
@@ -284,14 +296,10 @@ impl Slot {
         let (other_start, other_end) = other.on(other_day)?;
         let mut parts = Vec::new();
         if start < other_start {
-            parts.push((0, self.start, other_start.time()));
+            parts.push((day, self.start, other_start.time()));
         }
         if other_end < end {
-            parts.push((
-                days_between(day, other_end.date()),
-                other_end.time(),
-                self.end,
-            ));
+            parts.push((other_end.date(), other_end.time(), self.end));
         }
         let Days::Weekly {
             weekdays,
@@ -299,22 +307,19 @@ impl Slot {
             last,
         } = &self.days
         else {
-            let part = |(days, start, end)| {
-                let days = Days::Once(later(day, days));
-                Slot {
-                    days,
-                    start,
-                    end,
-                    ..self.clone()
-                }
+            let part = |(day, start, end)| Slot {
+                days: Days::Once(day),
+                start,
+                end,
+                ..self.clone()
             };
             return Some(parts.into_iter().map(part).collect());
         };
 
         let gap = days_between(other_day, day);
         let (other_first, other_last) = other.days.period();
-        let from = later(other_first, gap).max(*first);
-        let to = match (other_last.map(|day| later(day, gap)), *last) {
+        let from = later(other_first, gap).map_or(*first, |day| day.max(*first));
+        let to = match (other_last.and_then(|day| later(day, gap)), *last) {
             (Some(one), Some(other)) => Some(one.min(other)),
             (one, other) => one.or(other),
         };
@@ -332,19 +337,23 @@ impl Slot {
             .copied()
             .filter(|day| *day != weekday)
             .collect();
-        let mut slots = vec![
-            on(others, *first, *last),
-            on(vec![weekday], *first, Some(later(from, -1))),
-        ];
-        if let Some(to) = to {
-            slots.push(on(vec![weekday], later(to, 1), *last));
+        let mut slots = vec![on(others, *first, *last)];
+        if let Some(eve) = later(from, -1) {
+            slots.push(on(vec![weekday], *first, Some(eve)));
         }
-        for (days, start, end) in parts {
-            let moved = vec![later(day, days).weekday()];
+        if let Some(next) = to.and_then(|to| later(to, 1)) {
+            slots.push(on(vec![weekday], next, *last));
+        }
+        for (part_day, start, end) in parts {
+            let gap = days_between(day, part_day);
+            let Some(first) = later(from, gap) else {
+                continue;
+            };
+            let last = to.and_then(|to| later(to, gap));
             slots.push(Slot {
                 start,
                 end,
-                ..on(moved, later(from, days), to.map(|day| later(day, days)))
+                ..on(vec![part_day.weekday()], first, last)
             });
         }
         slots.retain(|slot| slot.days.happen());
@@ -366,8 +375,10 @@ fn days_between(from: Date, to: Date) -> i32 {
     (to - from).get_days()
 }
 
-fn later(day: Date, days: i32) -> Date {
-    day.saturating_add(Span::new().days(days))
+/// None past the last day there is, or before the first one: staying on it
+/// would leave the same day to cut again, without end.
+fn later(day: Date, days: i32) -> Option<Date> {
+    day.checked_add(Span::new().days(days)).ok()
 }
 
 impl Days {
@@ -381,6 +392,43 @@ impl Days {
             Self::Weekly { first, last, .. } => (*first, *last),
             Self::Once(day) => (*day, Some(*day)),
         }
+    }
+
+    /// Those from `day` on, if there are any.
+    pub fn since(&self, day: Date) -> Option<Self> {
+        let days = match self {
+            Self::Weekly {
+                weekdays,
+                first,
+                last,
+            } => Self::Weekly {
+                weekdays: weekdays.clone(),
+                first: day.max(*first),
+                last: *last,
+            },
+            Self::Once(once) if *once >= day => self.clone(),
+            Self::Once(_) => return None,
+        };
+        days.happen().then_some(days)
+    }
+
+    /// Those before `day`, if there are any.
+    pub fn before(&self, day: Date) -> Option<Self> {
+        let eve = day.yesterday().ok()?;
+        let days = match self {
+            Self::Weekly {
+                weekdays,
+                first,
+                last,
+            } => Self::Weekly {
+                weekdays: weekdays.clone(),
+                first: *first,
+                last: Some(last.map_or(eve, |last| last.min(eve))),
+            },
+            Self::Once(once) if *once < day => self.clone(),
+            Self::Once(_) => return None,
+        };
+        days.happen().then_some(days)
     }
 
     /// Whether one of these days exists.

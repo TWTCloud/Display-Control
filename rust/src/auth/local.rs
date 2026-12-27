@@ -4,10 +4,11 @@
 
 use std::borrow::Cow;
 
+use rusqlite::{OptionalExtension, params};
 use subtle::ConstantTimeEq;
 use thiserror::Error;
 
-use crate::storage::accounts::{AccountError, Accounts, normalize_email};
+use crate::storage::accounts::{Account, AccountError, Accounts, normalize_email};
 use crate::storage::sessions::{SHARED_PASSWORD_ACCOUNT, SessionError, SessionStore};
 
 use super::password::verify_password;
@@ -96,47 +97,80 @@ impl<'a> LocalAuth<'a> {
             return Ok(LoginOutcome::Throttled { retry_after });
         }
 
-        let account = match &self.mode {
+        let outcome = match &self.mode {
             LoginMode::SharedPassword {
                 password: configured,
-            } => bool::from(password.as_bytes().ct_eq(configured.as_bytes()))
-                .then(|| SHARED_PASSWORD_ACCOUNT.to_owned()),
+            } => {
+                if bool::from(password.as_bytes().ct_eq(configured.as_bytes())) {
+                    let account = SHARED_PASSWORD_ACCOUNT.to_owned();
+                    let sid =
+                        self.sessions
+                            .create_session(&account, self.mode.session_seconds(), now)?;
+                    LoginOutcome::Authenticated { account, sid }
+                } else {
+                    LoginOutcome::Refused
+                }
+            }
             LoginMode::Email { dummy_hash, .. } => {
                 let user = self.accounts.user_by_email(email)?;
                 let hash = user
                     .as_ref()
                     .map_or(*dummy_hash, |record| record.password_hash.as_str());
                 let verified = verify_password(hash, password);
-                if let Some(user) = user.filter(|_| verified) {
-                    if user.totp_secret.is_some() {
-                        // Keep the counters until the second factor has been verified.
-                        let challenge =
-                            self.sessions
-                                .create_challenge(&user.id, TOTP_PENDING_SECONDS, now)?;
-                        return Ok(LoginOutcome::Challenge { challenge });
-                    }
-                    Some(user.id)
-                } else {
-                    None
+                match user.filter(|_| verified) {
+                    Some(user) => self.open(&user, now)?,
+                    None => LoginOutcome::Refused,
                 }
             }
         };
-        let Some(account) = account else {
-            self.limiter.record_failure(ip, Some(account_key.as_ref()));
-            return Ok(LoginOutcome::Refused);
-        };
+        match &outcome {
+            LoginOutcome::Refused => self.limiter.record_failure(ip, Some(account_key.as_ref())),
+            LoginOutcome::Authenticated { .. } => {
+                self.limiter.record_success(account_key.as_ref(), ip);
+            }
+            // Keep the counters until the second factor has been verified.
+            LoginOutcome::Challenge { .. } | LoginOutcome::Throttled { .. } => {}
+        }
+        Ok(outcome)
+    }
 
-        let sid = self
-            .sessions
-            .create_session(&account, self.mode.session_seconds(), now)?;
-        self.limiter.record_success(account_key.as_ref(), ip);
-        Ok(LoginOutcome::Authenticated { account, sid })
+    /// Open what the account allows now: it may have changed while its password was checked.
+    fn open(&self, user: &Account, now: i64) -> Result<LoginOutcome, SessionError> {
+        self.sessions.with_write_transaction(|tx| {
+            let second_factor = tx
+                .query_row(
+                    "SELECT totp_secret IS NOT NULL FROM users WHERE id = ? AND password_hash = ?",
+                    params![user.id, user.password_hash],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(match second_factor {
+                None => LoginOutcome::Refused,
+                Some(true) => LoginOutcome::Challenge {
+                    challenge: SessionStore::create_challenge_in(
+                        tx,
+                        &user.id,
+                        TOTP_PENDING_SECONDS,
+                        now,
+                    )?,
+                },
+                Some(false) => LoginOutcome::Authenticated {
+                    account: user.id.clone(),
+                    sid: SessionStore::create_session_in(
+                        tx,
+                        &user.id,
+                        self.mode.session_seconds(),
+                        now,
+                    )?,
+                },
+            })
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::{Connection, params};
+    use rusqlite::Connection;
 
     use super::*;
     use crate::auth::password::hash_password;
@@ -216,6 +250,46 @@ mod tests {
             auth.sign_in(IP, EMAIL, PASSWORD, NOW).unwrap(),
             LoginOutcome::Throttled { retry_after } if retry_after > 0
         ));
+    }
+
+    #[test]
+    fn a_sign_in_follows_the_account_in_place_when_it_ends() {
+        let fixture = Fixture::new();
+        let id = fixture
+            .accounts
+            .create_first_user(EMAIL, PASSWORD, NOW)
+            .unwrap()
+            .unwrap();
+        let auth = fixture.auth(LoginMode::Email {
+            dummy_hash: "",
+            session_seconds: 3600,
+        });
+        let db = Connection::open(fixture.directory.path().join(DATABASE_NAME)).unwrap();
+        let factor = fixture.secrets.seal(b"fixture totp seed");
+
+        // The account read before its password is checked can change meanwhile.
+        let verified = fixture.accounts.user(&id).unwrap().unwrap();
+        db.execute("UPDATE users SET totp_secret = ?", [&factor])
+            .unwrap();
+        assert!(matches!(
+            auth.open(&verified, NOW).unwrap(),
+            LoginOutcome::Challenge { .. }
+        ));
+        for second_factor in [None, Some(&factor)] {
+            db.execute(
+                "UPDATE users SET password_hash = 'replaced', totp_secret = ?",
+                [second_factor],
+            )
+            .unwrap();
+            assert!(matches!(
+                auth.open(&verified, NOW).unwrap(),
+                LoginOutcome::Refused
+            ));
+        }
+        let sessions: i64 = db
+            .query_row("SELECT COUNT(*) FROM auth_sessions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(sessions, 0);
     }
 
     #[test]

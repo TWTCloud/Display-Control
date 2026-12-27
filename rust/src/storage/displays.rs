@@ -89,6 +89,16 @@ pub struct Display {
 }
 
 impl Display {
+    /// Whether it can be switched off and on again from here.
+    pub fn switches_off(&self) -> bool {
+        let capabilities = self.capabilities.as_deref().unwrap_or_default();
+        self.transport != "web"
+            && (self.protocol_major != Some(2)
+                || ["\"display.power.off\"", "\"display.power.on\""]
+                    .iter()
+                    .all(|name| capabilities.contains(name)))
+    }
+
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             id: row.get("id")?,
@@ -465,6 +475,7 @@ mod tests {
             database,
             "https://controller.example.invalid".into(),
             "".into(),
+            8781,
         );
         let secrets = Secrets::load(directory.path()).unwrap();
         let db = service.store().write().unwrap();

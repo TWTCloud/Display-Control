@@ -3,11 +3,16 @@
 Display Control s’appelle désormais TWT Cast. Vos comptes, vos écrans appairés et leurs
 pages sont conservés.
 
-**Aucune version TWT Cast n’est encore publiée.** D’ici là, gardez la 0.8.3 : elle continue
-de fonctionner. La CI joue ce passage à chaque changement, depuis la vraie 0.8.3.
+**Mettez à jour dès la publication de la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première
+version de TWT Cast : la 0.8.3 ne recevra plus de correctif. La CI joue ce passage à chaque
+changement, depuis la vraie 0.8.3.
 
 Faites la mise à jour du contrôleur d’abord, puis celle des agents. Un agent 0.8.3 reste
-utilisable avec un contrôleur TWT Cast.
+utilisable avec un contrôleur TWT Cast. Avec un mot de passe partagé, vous vous reconnectez
+une fois.
+
+Un retour arrière rend les données telles qu’elles étaient avant la mise à jour : ce qui a
+changé depuis est perdu, y compris un mot de passe changé ou un accès retiré.
 
 ## Contrôleur avec Docker
 
@@ -36,9 +41,10 @@ docker run --rm --volume display-control-controller_controller-data:/avant:ro --
 docker compose -f compose/controller.yaml up -d
 ```
 
-Connectez-vous et vérifiez vos écrans. Pour revenir en arrière, arrêtez le nouveau
-contrôleur et relancez l’ancien : son volume n’a pas changé. Ne faites jamais tourner les
-deux en même temps.
+Connectez-vous et vérifiez vos écrans.
+
+**Revenir en arrière.** Arrêtez le nouveau contrôleur et relancez l’ancien : son volume n’a
+pas changé. Ne faites jamais tourner les deux en même temps.
 
 ## Agent ou mode `both` avec Docker
 
@@ -58,6 +64,10 @@ docker compose --env-file .env -f compose/compose.yaml up -d
 
 L’affichage de TWT Cast demande deux profils de sécurité : voir
 [Utiliser les artefacts Rust](exploitation.md#utiliser-les-artefacts-rust).
+
+**Revenir en arrière.** La 0.8.3 n’ouvre pas la base d’un contrôleur TWT Cast. Arrêtez-le,
+remettez la sauvegarde complète à la place du dossier `DISPLAY_DATA_PATH`, puis relancez
+l’ancien Compose.
 
 ## Paquets Debian
 
@@ -87,9 +97,41 @@ réglages de `/etc/display-control/server.env` sont toujours lus ; ceux de
 `display-control-client` lancent TWT Cast. Un agent garde son dossier
 `~/.local/state/display-control`.
 
+**Revenir en arrière.** Réinstallez les paquets 0.8.3 ; `apt` retire ceux de TWT Cast :
+
+```bash
+sudo systemctl stop twt-cast-server.service
+```
+
+```bash
+sudo apt install ./display-control_0.8.3.beta1-1_all.deb ./display-control-server_0.8.3.beta1-1_all.deb
+```
+
+Mettez les nouvelles données de côté, puis remettez la sauvegarde :
+
+```bash
+sudo mv /var/lib/private/twt-cast /var/lib/private/twt-cast-retire
+```
+
+```bash
+sudo rm -f /var/lib/twt-cast /var/lib/display-control
+```
+
+```bash
+sudo tar -C /var/lib/private -xpf display-control-0.8.3.tar
+```
+
+```bash
+sudo systemctl enable --now display-control-server.service
+```
+
 ## Ansible
 
 Voir [Reprendre une installation Display Control](../ansible/README.md#reprendre-une-installation-display-control).
+
+**Revenir en arrière.** Arrêtez le nouveau conteneur, remettez les sauvegardes de
+`/opt/display-control` et du dossier de données à leur place, puis relancez votre ancien
+déploiement.
 
 ## Ce qui garde l’ancien nom
 

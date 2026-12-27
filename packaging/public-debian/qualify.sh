@@ -47,10 +47,10 @@ cmp "$work/a/build-manifest.json" "$work/b/build-manifest.json"
 (cd "$work/a" && sha256sum --check SHA256SUMS)
 app_version="$(jq -er .application_version "$work/a/build-manifest.json")"
 debian_version="$(jq -er .debian_version "$work/a/build-manifest.json")"
-dpkg --compare-versions "$debian_version" gt 0.8.3~beta1-1
-dpkg --compare-versions "$debian_version" lt 0.8.3~beta2-1
+dpkg --compare-versions "$debian_version" gt 0.9.0~beta1-1
+dpkg --compare-versions "$debian_version" lt 0.9.0~beta2-1
 if [[ -n "${TWT_CAST_BUILD_ORDINAL:-}" ]]; then
-  [[ "$debian_version" == "0.8.3~beta1+r${TWT_CAST_BUILD_ORDINAL}.g${GITHUB_SHA:0:7}-1" ]]
+  [[ "$debian_version" == "0.9.0~beta1+r${TWT_CAST_BUILD_ORDINAL}.g${GITHUB_SHA:0:7}-1" ]]
 fi
 
 git show "$GITHUB_SHA:packaging/public-debian/runtime-smoke.sh" > "$work/a/runtime-smoke.sh"

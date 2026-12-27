@@ -12,5 +12,11 @@ export function choisirLangue(nouvelle: Langue) {
   if (typeof document !== "undefined") document.documentElement.lang = nouvelle;
 }
 
+/** Une espace ordinaire laisserait la ligne se couper entre un guillemet et son mot. */
+export const tenirLesGuillemets = (texte: string) => texte.replaceAll("« ", "«\u00a0").replaceAll(" »", "\u00a0»");
+
 /** À appeler pendant le rendu, jamais au chargement d’un module : la langue n’y est pas encore connue. */
-export const t = <T,>(fr: T, en: T): T => (langue === "fr" ? fr : en);
+export const t = <T,>(fr: T, en: T): T => {
+  const texte = langue === "fr" ? fr : en;
+  return typeof texte === "string" ? (tenirLesGuillemets(texte) as T) : texte;
+};

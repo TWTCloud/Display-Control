@@ -14,6 +14,7 @@ use serde_json::Value;
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
+use crate::auth::rate_limit::source;
 use crate::controller::agent_http::{normalize_http_url, pinned_request};
 use crate::storage::displays::UpdateChannel;
 use crate::updates::{ScopedUpdatePreference, UpdatePreference};
@@ -206,7 +207,7 @@ impl AgentState {
         next.remote = false;
         self.replace_display(&mut inner, &output, next)?;
         inner.codes.remove(&output);
-        inner.pairing_attempts.shift_remove(&peer);
+        inner.pairing_attempts.shift_remove(&source(peer));
         inner.health.remove(&output);
         self.apply_effect(&output, DisplayEffect::Navigate(success_url.into_owned()))?;
         Ok(PairingReceipt {
@@ -641,7 +642,7 @@ fn check_pairing_attempt(
     }
     if inner
         .pairing_attempts
-        .get(&peer)
+        .get(&source(peer))
         .is_some_and(|attempt| attempt.blocked_until > now)
     {
         return Err(PAIRING_BLOCKED);
@@ -650,6 +651,7 @@ fn check_pairing_attempt(
 }
 
 fn record_pairing_failure(inner: &mut AgentInner, peer: IpAddr, now: Instant) {
+    let peer = source(peer);
     let mut attempt = inner
         .pairing_attempts
         .shift_remove(&peer)

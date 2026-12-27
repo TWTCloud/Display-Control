@@ -20,7 +20,13 @@ export interface PageEnregistree {
 export interface PageVue {
   id: string | null;
   url: string;
+  /** L’écran est éteint : il ne montre aucune page. */
+  off?: boolean;
+  /** Combien de pages alternent. Celle du moment change trop vite pour être nommée. */
+  turns?: number;
 }
+
+export const ETEINT: PageVue = { id: null, url: "", off: true };
 
 export interface Jours {
   /** 1 pour lundi. Vide pour un seul jour, `first`. */
@@ -29,10 +35,20 @@ export interface Jours {
   last: string | null;
 }
 
+/** Le tour d’une page, quand plusieurs alternent. */
+export interface Tour {
+  page: string;
+  seconds: number;
+}
+
 export interface Creneau extends Jours {
   id: string;
   /** `null` pour la page habituelle. */
   page: string | null;
+  /** Celles qui alternent, dans l’ordre. Vide pour une seule page. */
+  pages: Tour[];
+  /** L’écran s’éteint, puis se rallume à la fin. */
+  off: boolean;
   start: string;
   end: string;
 }
@@ -52,12 +68,16 @@ export interface Rafraichissement extends Jours {
 
 export interface Programme {
   id: string;
+  /** Vrai si TWT Cast peut l’éteindre et le rallumer. */
+  switches_off: boolean;
   usual: PageVue;
   now: {
+    /** Celle qu’il garde pendant qu’il est éteint. */
     page: PageVue;
+    off: boolean;
     source: "manual" | "slot" | "usual";
     slot: string | null;
-    /** `null` quand plus rien n’est prévu. */
+    /** `null` quand plus rien n’est prévu, ou qu’il ne se rallumera pas seul. */
     until: string | null;
     then: PageVue | null;
   };
@@ -225,15 +245,39 @@ export const plageDe = ({ debut, fin }: Pick<Morceau, "debut" | "fin">): string 
 /* --------------------------------------------------------------------------- Pages */
 
 /** La page d’un créneau, habituelle ou enregistrée. */
-export function adresseDePage(creneau: Pick<Creneau, "page">, programme: Programme, pages: readonly PageEnregistree[]): PageVue {
+export function adresseDePage(creneau: Pick<Creneau, "page" | "pages" | "off">, programme: Programme, pages: readonly PageEnregistree[]): PageVue {
+  if (creneau.off) return ETEINT;
+  if (creneau.pages.length > 0) return enAlternance(creneau.pages);
   if (creneau.page === null) return programme.usual;
   return { id: creneau.page, url: pages.find((page) => page.id === creneau.page)?.url ?? "" };
 }
 
 export const pageDe = (vue: PageVue, pages: readonly PageEnregistree[]): PageEnregistree | undefined => pages.find((page) => page.id === vue.id);
 
-export const nomDePageVue = (vue: PageVue, pages: readonly PageEnregistree[]): string =>
-  pageDe(vue, pages)?.name ?? (adresseCourte(vue.url) || t("Aucune page choisie", "No page chosen"));
+export const enAlternance = (tours: readonly Tour[]): PageVue => ({ id: null, url: "", turns: tours.length });
+
+export function nomDePageVue(vue: PageVue, pages: readonly PageEnregistree[]): string {
+  if (vue.off) return t("Écran éteint", "Display off");
+  if (vue.turns) return t(`${vue.turns} pages en alternance`, `${vue.turns} pages taking turns`);
+  return pageDe(vue, pages)?.name ?? (adresseCourte(vue.url) || t("Aucune page choisie", "No page chosen"));
+}
+
+/** Le nom d’un créneau, quel que soit l’écran : la page habituelle n’y est pas la même. */
+export function nomDuCreneau(creneau: Pick<Creneau, "page" | "pages" | "off">, pages: readonly PageEnregistree[]): string {
+  if (creneau.off) return nomDePageVue(ETEINT, pages);
+  if (creneau.pages.length > 0) return nomDePageVue(enAlternance(creneau.pages), pages);
+  return pages.find((page) => page.id === creneau.page)?.name ?? t("Page habituelle", "Usual page");
+}
+
+export const montre = (creneau: Pick<Creneau, "page" | "pages">, id: string): boolean => creneau.page === id || creneau.pages.some((tour) => tour.page === id);
+
+/** Ce que quelqu’un a changé à la main. `null` quand l’écran suit son programme. */
+export function aLaMain({ now, slots }: Pick<Programme, "now" | "slots">): "page" | "eteint" | "rallume" | null {
+  if (now.source !== "manual") return null;
+  const prevuEteint = slots.some((creneau) => creneau.id === now.slot && creneau.off);
+  if (now.off === prevuEteint) return "page";
+  return now.off ? "eteint" : "rallume";
+}
 
 /** La page enregistrée qui a cette adresse. */
 export const pageA = (url: string, pages: readonly PageEnregistree[]): PageEnregistree | undefined => pages.find((page) => page.url === url);
@@ -242,8 +286,8 @@ export const pageA = (url: string, pages: readonly PageEnregistree[]): PageEnreg
 export function ouSAffiche(id: string, programmes: readonly Programme[], noms: Record<string, string>): string {
   const nommer = (liste: readonly Programme[]) => enumerer(liste.map((p) => noms[p.id] ?? ""));
   const habituelles = programmes.filter((p) => p.usual.id === id);
-  const prevues = programmes.filter((p) => p.slots.some((c) => c.page === id));
-  const jours = new Set(prevues.flatMap((p) => p.slots.filter((c) => c.page === id).map(enMots)));
+  const prevues = programmes.filter((p) => p.slots.some((c) => montre(c, id)));
+  const jours = new Set(prevues.flatMap((p) => p.slots.filter((c) => montre(c, id)).map(enMots)));
   const [unique] = jours;
   const parties = [
     ...(habituelles.length > 0 ? [t(`Page habituelle de ${nommer(habituelles)}`, `Usual page of ${nommer(habituelles)}`)] : []),
@@ -279,6 +323,64 @@ export function proposer({ jour, plage }: { jour: string; plage?: { debut: numbe
   };
 }
 
+/** Le jour où commence un passage, même quand il n’en reste que la fin, après minuit. */
+export const jourDuPassage = ({ creneau, passage }: Pick<Morceau, "creneau" | "passage">): string => {
+  const jour = jourDe(passage.start);
+  return enMinutes(passage.start) < enMinutes(creneau.start) ? ajouterJours(jour, -1) : jour;
+};
+
+/** Les jours qu’un changement concerne, tels que le contrôleur les nomme. */
+export type Portee = "day" | "following" | "always";
+
+export interface ChoixPortee {
+  portee: Portee;
+  /** Le premier jour concerné. */
+  jour: string;
+  titre: string;
+  texte: string;
+}
+
+export function portees(creneau: Creneau, jour: string, aujourdhui: string): ChoixPortee[] {
+  const depart = jour < aujourdhui ? aujourdhui : jour;
+  const [ceJour, repete] = [libelleJour(jour, "long"), !estUnique(creneau)];
+  return [
+    ...(repete && jour === depart
+      ? [{ portee: "day" as const, jour, titre: t(`Seulement le ${ceJour}`, `Only on ${ceJour}`), texte: t("Pour un jour férié, une fermeture, un menu spécial.", "For a public holiday, a closure, a special menu.") }]
+      : []),
+    ...(repete && creneau.first < depart && (creneau.last === null || depart <= creneau.last)
+      ? [{
+          portee: "following" as const,
+          jour: depart,
+          titre: jour === depart ? t(`À partir du ${ceJour}`, `From ${ceJour} on`) : t("À partir d’aujourd’hui", "From today on"),
+          texte: t("Pour de nouveaux tarifs : les jours d’avant ne changent pas.", "For new prices: the days before do not change."),
+        }]
+      : []),
+    { portee: "always", jour: creneau.first, titre: t("Toutes les semaines", "Every week"), texte: t("Pour corriger une erreur partout.", "To fix a mistake everywhere.") },
+  ];
+}
+
+/** Une partie du programme d’un écran, sans les dates de la semaine affichée. */
+export interface Extrait {
+  slots: Creneau[];
+  refreshes: Omit<Rafraichissement, "at">[];
+}
+
+export function lignesDe({ slots, refreshes }: Extrait, pages: readonly PageEnregistree[]): { id: string; titre: string; texte: string }[] {
+  const enPhrase = (texte: string) => texte.charAt(0).toUpperCase() + texte.slice(1);
+  return [
+    ...slots.map((creneau) => ({
+      id: creneau.id,
+      titre: nomDuCreneau(creneau, pages),
+      texte: enPhrase(`${enMots(creneau)}, ${plage(creneau.start, creneau.end)}`),
+    })),
+    ...refreshes.map((rafraichissement) => ({
+      id: rafraichissement.id,
+      titre: t("Rafraîchissement de la page", "Page refresh"),
+      texte: enPhrase(`${enMots(rafraichissement)}, ${t(`à ${heure(rafraichissement.time)}`, `at ${heure(rafraichissement.time)}`)}`),
+    })),
+  ];
+}
+
 /** Ce qui borne une répétition, à la suite d’une phrase. Rien pour un seul jour. */
 export const periode = ({ weekdays, first, last }: { weekdays: number[]; first: string; last: string | null }, aujourdhui: string): string =>
   [
@@ -286,12 +388,31 @@ export const periode = ({ weekdays, first, last }: { weekdays: number[]; first: 
     ...(weekdays.length > 0 && last ? [t(` Jusqu’au ${libelleJour(last, "sansJour")}.`, ` Until ${libelleJour(last, "sansJour")}.`)] : []),
   ].join("");
 
-export function resumer(page: string, ecran: string, horaires: Horaires, aujourdhui: string): string {
+const quandEnMots = (horaires: Horaires): string => {
   const { start, end } = horaires;
-  const quand = enMots(horaires);
-  const heures = plage(start, end) + (enMinutes(end) <= enMinutes(start) ? t(" le lendemain", " the next day") : "");
-  return t(`« ${page} » s’affichera sur « ${ecran} » ${quand}, ${heures}.`, `“${page}” will be shown on “${ecran}” ${quand}, ${heures}.`) + periode(horaires, aujourdhui);
+  return `${enMots(horaires)}, ${plage(start, end)}${enMinutes(end) <= enMinutes(start) ? t(" le lendemain", " the next day") : ""}`;
+};
+
+export const resumer = (page: string, ecran: string, horaires: Horaires, aujourdhui: string): string =>
+  t(`« ${page} » s’affichera sur « ${ecran} » ${quandEnMots(horaires)}.`, `“${page}” will be shown on “${ecran}” ${quandEnMots(horaires)}.`) + periode(horaires, aujourdhui);
+
+/** « 1 minute 30 secondes ». */
+export const dureeEnMots = (secondes: number): string =>
+  ([[Math.floor(secondes / 3600), "hour"], [Math.floor(secondes / 60) % 60, "minute"], [secondes % 60, "second"]] as const)
+    .filter(([nombre]) => nombre > 0)
+    .map(([nombre, unit]) => new Intl.NumberFormat(t("fr-FR", "en-GB"), { style: "unit", unit, unitDisplay: "long" }).format(nombre))
+    .join(" ");
+
+export function resumerAlternance(tours: readonly Tour[], ecran: string, horaires: Horaires, aujourdhui: string): string {
+  const tour = dureeEnMots(tours.reduce((somme, { seconds }) => somme + seconds, 0));
+  return (
+    t(`${tours.length} pages alterneront sur « ${ecran} » ${quandEnMots(horaires)}. Le tour complet dure ${tour}.`, `${tours.length} pages will take turns on “${ecran}” ${quandEnMots(horaires)}. A full round lasts ${tour}.`) +
+    periode(horaires, aujourdhui)
+  );
 }
+
+export const resumerExtinction = (ecran: string, horaires: Horaires, aujourdhui: string): string =>
+  t(`« ${ecran} » s’éteindra ${quandEnMots(horaires)}, puis se rallumera.`, `“${ecran}” will turn off ${quandEnMots(horaires)}, then back on.`) + periode(horaires, aujourdhui);
 
 export function resumerRafraichissement(ecran: string, horaires: Omit<Horaires, "end">, aujourdhui: string): string {
   const [quand, a] = [enMots(horaires), heure(horaires.start)];

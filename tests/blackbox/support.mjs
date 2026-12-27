@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import http from "node:http";
@@ -133,8 +134,8 @@ export async function startController(t, { command, cwd, directory, env = {} } =
     if (ownsDirectory) await rm(directory, { recursive: true, force: true });
   });
 
-  const [port, metricsPort, relayPort] = await unusedPorts(3);
-  const fixture = { port, metricsPort, relayPort, directory };
+  const [port, metricsPort, relayPort, agentPort] = await unusedPorts(4);
+  const fixture = { port, metricsPort, relayPort, agentPort, directory };
   const extra = typeof env === "function" ? env(fixture) : env;
   const [program, ...commandArgs] = commandLine(command);
   const child = spawn(program, commandArgs, {
@@ -146,6 +147,7 @@ export async function startController(t, { command, cwd, directory, env = {} } =
       DISPLAY_SERVER_PORT: String(port),
       DISPLAY_SERVER_METRICS_PORT: String(metricsPort),
       DISPLAY_RELAY_PORT: String(relayPort),
+      DISPLAY_AGENT_PORT: String(agentPort),
     }),
     stdio: "ignore",
   });
@@ -247,4 +249,27 @@ export async function login(client, { email, password }) {
   const response = await client.request("/login", { method: "POST", form });
   assert.equal(response.status, 302, "Successful login status");
   return response;
+}
+
+/** The code of the current 30 seconds, or of a later step, which an account also accepts. */
+export function totpCode(secret, ahead = 0) {
+  const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bytes = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const character of secret) {
+    const value = base32Alphabet.indexOf(character);
+    assert.ok(value >= 0, "Invalid synthetic TOTP secret encoding");
+    buffer = (buffer << 5) | value;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + ahead));
+  const mac = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+  const truncated = mac.readUInt32BE(mac[mac.length - 1] & 15) & 0x7fff_ffff;
+  return String(truncated % 1_000_000).padStart(6, "0");
 }
