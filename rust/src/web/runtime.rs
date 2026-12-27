@@ -916,7 +916,9 @@ mod tests {
         };
         let account = |sid: &str| sessions.session_account_in_background(sid, 1_001).unwrap();
 
+        let migrated = open();
         start("first-shared-password");
+        assert_eq!(account(&migrated), None);
         let session = open();
         start("first-shared-password");
         assert_eq!(account(&session).as_deref(), Some(SHARED_PASSWORD_ACCOUNT));
