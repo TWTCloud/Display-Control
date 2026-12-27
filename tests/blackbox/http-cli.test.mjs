@@ -117,11 +117,12 @@ test("HTTPS health, first account, session cookie, CSRF, metrics and logout", { 
   expectRedirect(await browser.request("/account"), "/login", "Signed-out account route");
 });
 
-test("Base64 configuration enables the shared password mode", { timeout: 25_000 }, async (t) => {
+test("Base64 configuration enables the shared password mode", { timeout: 50_000 }, async (t) => {
   const sharedPassword = "shared-fixture-password-élan";
-  const app = await startController(t, {
-    env: { DISPLAY_ADMIN_PASSWORD_B64: Buffer.from(sharedPassword).toString("base64") },
+  const configured = (value) => ({
+    env: { DISPLAY_ADMIN_PASSWORD_B64: Buffer.from(value).toString("base64") },
   });
+  const app = await startController(t, configured(sharedPassword));
   const browser = app.client();
   assert.equal((await browser.request("/setup")).status, 404);
   const form = await browser.request("/login");
@@ -134,6 +135,17 @@ test("Base64 configuration enables the shared password mode", { timeout: 25_000 
   expectRedirect(await login(browser, { password: sharedPassword }), "/", "Shared password sign in");
   assert.equal((await browser.request("/")).status, 200);
   assert.equal((await browser.request("/account")).status, 404);
+
+  const cookie = browser.cookieHeader();
+  await app.stop();
+  const restart = async (value) => {
+    const restarted = await startController(t, { directory: app.directory, ...configured(value) });
+    const reply = await restarted.client().request("/", { headers: { cookie } });
+    await restarted.stop();
+    return reply;
+  };
+  assert.equal((await restart(sharedPassword)).status, 200, "The session survives a restart");
+  expectRedirect(await restart("another-fixture-password"), "/login", "New shared password");
 });
 
 test("Configured account sessions survive a controller swap", { timeout: 40_000 }, async (t) => {

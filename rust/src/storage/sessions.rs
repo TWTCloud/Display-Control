@@ -159,6 +159,12 @@ impl SessionStore {
         Ok(())
     }
 
+    pub fn end_account_sessions(&self, account: &str) -> Result<(), SessionError> {
+        self.connection()?
+            .execute("DELETE FROM auth_sessions WHERE account = ?", [account])?;
+        Ok(())
+    }
+
     pub fn end_other_sessions(&self, account: &str, keep_sid: &str) -> Result<(), SessionError> {
         Self::end_other_sessions_in(&self.connection()?, account, keep_sid)
     }
