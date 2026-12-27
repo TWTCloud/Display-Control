@@ -463,6 +463,55 @@ async fn a_night_that_is_over_leaves_the_power_alone() {
     assert_eq!(bench.power_after("2027-01-08T09:01").await, "on");
 }
 
+#[tokio::test]
+async fn an_order_that_repeats_the_schedule_is_not_a_manual_change() {
+    let bench = Bench::new();
+    let closed = Slot {
+        id: String::new(),
+        days: Days::Once(Date::constant(2027, 1, 4)),
+        start: "20:00".parse().unwrap(),
+        end: "22:00".parse().unwrap(),
+    };
+    let at = local("2027-01-04T08:00");
+    let schedules = &bench.orders.schedules;
+    let hall = screen("hall");
+    schedules
+        .add_slot(&hall, &closed, SlotContent::Off, &[], at)
+        .unwrap();
+    let manual = || schedules.program(&hall).unwrap().unwrap().manual;
+    bench.by_hand("off", "2027-01-04T09:00").await;
+    assert!(manual().is_some());
+    bench.by_hand("on", "2027-01-04T10:00").await;
+    assert_eq!(manual(), None);
+
+    assert_eq!(bench.power_after("2027-01-04T20:00").await, "off");
+    bench.by_hand("on", "2027-01-04T20:30").await;
+    assert!(manual().is_some());
+    bench.by_hand("off", "2027-01-04T20:45").await;
+    assert_eq!(manual(), None);
+    assert_eq!(bench.power_after("2027-01-04T21:00").await, "off");
+    assert_eq!(bench.power_after("2027-01-04T22:00").await, "on");
+}
+
+#[tokio::test]
+async fn an_order_to_switch_off_is_given_until_it_is_answered() {
+    let bench = Bench::new();
+    bench.slot("bar", "23:00", "07:00", SlotContent::Off);
+    bench
+        .db
+        .execute("UPDATE displays SET power = 'off' WHERE id = 'bar'", [])
+        .unwrap();
+    let away = bench.follow_on("bar", "2027-01-04T23:00").await;
+    assert!(away.1.is_err());
+
+    let (address, fingerprint, asked) = agent(bench.directory.path()).await;
+    bench.moves("bar", &address, &fingerprint);
+    for at in ["2027-01-04T23:01", "2027-01-05T01:00", "2027-01-05T07:00"] {
+        bench.follow_on("bar", at).await.1.unwrap();
+    }
+    assert_eq!(*asked.lock().unwrap(), ["off", "on"]);
+}
+
 /// The order was carried out, but its answer was lost: what is stored is wrong.
 #[tokio::test]
 async fn the_power_does_not_depend_on_an_answer_that_was_lost() {

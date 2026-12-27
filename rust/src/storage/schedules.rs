@@ -149,6 +149,16 @@ pub struct ManualChange {
     pub at: Timestamp,
 }
 
+/// How far its schedule went in switching a display off. From `Asked` on, it
+/// comes back on, even if the slot that did it is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchedOff {
+    No,
+    /// The answer may be lost, or the order.
+    Asked,
+    Done,
+}
+
 /// What a display follows, and what it was last asked to show. A display has a
 /// program once it has a slot, a refresh or a saved usual page: until then, the
 /// page it shows is its usual page and nothing changes it.
@@ -158,9 +168,7 @@ pub struct Program {
     pub usual_page_id: Option<String>,
     pub usual_url: String,
     pub manual: Option<ManualChange>,
-    /// Its schedule switched it off: it comes back on even if the slot that did
-    /// is gone.
-    pub turns_back_on: bool,
+    pub switched_off: SwitchedOff,
     pub refreshed_at: Option<Timestamp>,
     pub transport: String,
     pub url: String,
@@ -180,7 +188,7 @@ impl Program {
             usual_page_id: None,
             usual_url: display.url.clone(),
             manual: None,
-            turns_back_on: false,
+            switched_off: SwitchedOff::No,
             refreshed_at: None,
             transport: display.transport.clone(),
             url: display.url.clone(),
@@ -221,7 +229,7 @@ impl Program {
     }
 
     fn sets_power(&self, now: Timestamp) -> bool {
-        self.turns_back_on || self.will_be_off(now)
+        self.switched_off != SwitchedOff::No || self.will_be_off(now)
     }
 
     /// Whether a slot still to come, or running, switches the display off.
@@ -363,8 +371,8 @@ pub(super) fn migrate(db: &Connection, _now: i64) -> rusqlite::Result<()> {
 
 pub(super) fn migrate_power(db: &Connection, _now: i64) -> rusqlite::Result<()> {
     db.execute_batch(
-        "ALTER TABLE display_programs ADD COLUMN turns_back_on INTEGER NOT NULL DEFAULT 0
-            CHECK(turns_back_on IN (0, 1));",
+        "ALTER TABLE display_programs ADD COLUMN switched_off TEXT
+            CHECK(switched_off IN ('asked', 'done'));",
     )
 }
 
@@ -515,7 +523,7 @@ impl ScheduleStore {
             .unzip();
         db.query_row(
             "SELECT p.usual_page_id, COALESCE(s.url, p.usual_url) AS usual_url, p.manual_url,
-                p.manual_power, p.manual_at, p.turns_back_on, p.refreshed_at, d.transport, d.url, d.power, w.timezone
+                p.manual_power, p.manual_at, p.switched_off, p.refreshed_at, d.transport, d.url, d.power, w.timezone
              FROM display_programs p JOIN displays d ON d.id = p.display_id
              JOIN workspaces w ON w.id = p.workspace_id
              LEFT JOIN saved_pages s ON s.id = p.usual_page_id
@@ -535,7 +543,11 @@ impl ScheduleStore {
                     usual_url: row.get("usual_url")?,
                     manual: instant(row, "manual_at")?
                         .map(|at| ManualChange { url, power, at }),
-                    turns_back_on: row.get("turns_back_on")?,
+                    switched_off: match row.get::<_, Option<String>>("switched_off")?.as_deref() {
+                        None => SwitchedOff::No,
+                        Some("done") => SwitchedOff::Done,
+                        Some(_) => SwitchedOff::Asked,
+                    },
                     refreshed_at: instant(row, "refreshed_at")?,
                     transport: row.get("transport")?,
                     url: row.get("url")?,
@@ -725,7 +737,8 @@ impl ScheduleStore {
     }
 
     /// Someone switched the display on or off. It holds until the next change if
-    /// the schedule sets its power, and stays as it was left otherwise.
+    /// the schedule sets its power, and stays as it was left otherwise. What
+    /// repeats the schedule is not a change: the schedule goes on.
     pub fn power_chosen(
         &self,
         screen: &Screen,
@@ -737,21 +750,27 @@ impl ScheduleStore {
             let Some(program) = self.program_in(db, screen)? else {
                 return Ok(());
             };
-            let followed = program.will_be_off(now);
-            if followed {
+            let planned_off = program.slot_page_at(now) == Some(&SlotPage::Off);
+            if power == "off" && planned_off {
+                forget_manual_change(db, screen)?;
+                return set_switched_off(db, screen, SwitchedOff::Done);
+            }
+            set_switched_off(db, screen, SwitchedOff::No)?;
+            if program.will_be_off(now) && (power == "off" || planned_off) {
                 set_manual_power(db, screen, power, now)?;
             } else {
                 forget_manual_power(db, screen)?;
-            }
-            if power == "on" || !followed {
-                turn_back_on(db, screen, false)?;
             }
             Ok(())
         })
     }
 
-    pub fn turn_back_on(&self, screen: &Screen, expected: bool) -> Result<(), ScheduleError> {
-        self.write(|db| turn_back_on(db, screen, expected))
+    pub fn set_switched_off(
+        &self,
+        screen: &Screen,
+        switched_off: SwitchedOff,
+    ) -> Result<(), ScheduleError> {
+        self.write(|db| set_switched_off(db, screen, switched_off))
     }
 
     fn forget_ended_change(
@@ -1205,10 +1224,19 @@ fn forget_manual_power(db: &Connection, screen: &Screen) -> rusqlite::Result<()>
     Ok(())
 }
 
-fn turn_back_on(db: &Connection, screen: &Screen, expected: bool) -> Result<(), ScheduleError> {
+fn set_switched_off(
+    db: &Connection,
+    screen: &Screen,
+    switched_off: SwitchedOff,
+) -> Result<(), ScheduleError> {
+    let stored = match switched_off {
+        SwitchedOff::No => None,
+        SwitchedOff::Asked => Some("asked"),
+        SwitchedOff::Done => Some("done"),
+    };
     db.execute(
-        "UPDATE display_programs SET turns_back_on = ? WHERE workspace_id = ? AND display_id = ?",
-        params![expected, screen.workspace, screen.id],
+        "UPDATE display_programs SET switched_off = ? WHERE workspace_id = ? AND display_id = ?",
+        params![stored, screen.workspace, screen.id],
     )?;
     Ok(())
 }

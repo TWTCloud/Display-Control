@@ -11,7 +11,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio::task::{Id, JoinHandle, JoinSet};
 use tokio::time::Instant;
 
-use crate::storage::schedules::{Program, Screen};
+use crate::storage::schedules::{Program, Screen, SwitchedOff};
 
 use super::displays::DisplayError;
 use super::orders::{Order, ScreenOrders, blocking};
@@ -189,14 +189,14 @@ async fn send_missing(
         .is_some_and(|due| program.refreshed_at.is_none_or(|done| done < due));
     let power = program.power_at(now);
     let mut loaded = missed_refresh;
-    // Asked once whatever is stored: the answer to an earlier order may be lost.
-    let first = program.turns_back_on != (power == Some("off"));
     if power == Some("off") {
         // Someone who switched it off has already been obeyed.
-        if program.manual_power_at(now).is_none() && (first || program.power != "off") {
+        let done = program.switched_off == SwitchedOff::Done && program.power == "off";
+        if program.manual_power_at(now).is_none() && !done {
             // Said first: it must come back on even if the schedule changes meanwhile.
-            turn_back_on(orders, screen, program, true).await?;
+            set_switched_off(orders, screen, SwitchedOff::Asked).await?;
             give(orders, screen, program, "power", "off").await?;
+            set_switched_off(orders, screen, SwitchedOff::Done).await?;
         }
     } else {
         // The page comes before the power: the previous one is not seen again.
@@ -209,10 +209,14 @@ async fn send_missing(
             give(orders, screen, program, "refresh", "").await?;
         }
         if power == Some("on") {
-            if first || program.power != "on" {
+            // What is stored may be wrong: the answer to an earlier order may be lost.
+            let was_off = program.switched_off != SwitchedOff::No;
+            if was_off || program.power != "on" {
                 give(orders, screen, program, "power", "on").await?;
             }
-            turn_back_on(orders, screen, program, false).await?;
+            if was_off {
+                set_switched_off(orders, screen, SwitchedOff::No).await?;
+            }
         }
     }
     if loaded {
@@ -246,17 +250,13 @@ async fn give(
     }
 }
 
-async fn turn_back_on(
+async fn set_switched_off(
     orders: &ScreenOrders,
     screen: &Screen,
-    program: &Program,
-    expected: bool,
+    switched_off: SwitchedOff,
 ) -> Result<(), DisplayError> {
-    if program.turns_back_on == expected {
-        return Ok(());
-    }
     let (schedules, target) = (orders.schedules.clone(), screen.clone());
-    blocking(move || Ok(schedules.turn_back_on(&target, expected)?)).await
+    blocking(move || Ok(schedules.set_switched_off(&target, switched_off)?)).await
 }
 
 #[cfg(test)]
