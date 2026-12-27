@@ -75,6 +75,9 @@ test("la fiche dit ce qui se passe après un écran éteint ou rallumé à la ma
   const rallume = main({ slot: "nuit", until: "2027-01-14T07:00" });
   expect(rallume).toContain("Écran rallumé à la main");
   expect(rallume).toContain("reste affichée jusqu’à 7:00 demain");
+  const memePage = main({ slot: "nuit", until: "2027-01-14T07:00", then: { id: "midi", url: "" } });
+  expect(memePage).toContain("L’écran reste allumé jusqu’à 7:00 demain, puis suit de nouveau son programme.");
+  expect(memePage).not.toContain("prend le relais");
   expect(main({ then: { id: null, url: "", turns: 3 } })).toContain("puis 3 pages s’affichent à tour de rôle.");
   const avantLaNuit = main({ until: "2027-01-13T23:00", then: { id: null, url: "", off: true } });
   expect(avantLaNuit).toContain("reste affichée jusqu’à 23:00, puis l’écran s’éteint.");

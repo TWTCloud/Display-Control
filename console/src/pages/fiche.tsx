@@ -146,7 +146,9 @@ export function ChangeeALaMain({ programme, pages, maintenant }: { programme: Pr
       ? t(`« ${actuelle} » reste affichée ${fin}, puis l’écran s’éteint.`, `“${actuelle}” stays on ${fin}, then the display turns off.`)
       : then.turns
         ? t(`« ${actuelle} » reste affichée ${fin}, puis ${then.turns} pages s’affichent à tour de rôle.`, `“${actuelle}” stays on ${fin}, then ${then.turns} pages take turns.`)
-        : t(`« ${actuelle} » reste affichée ${fin}, puis « ${suivante} » prend le relais.`, `“${actuelle}” stays on ${fin}, then “${suivante}” takes over.`);
+        : actuelle === suivante
+          ? t(`L’écran reste allumé ${fin}, puis suit de nouveau son programme.`, `The display stays on ${fin}, then follows its schedule again.`)
+          : t(`« ${actuelle} » reste affichée ${fin}, puis « ${suivante} » prend le relais.`, `“${actuelle}” stays on ${fin}, then “${suivante}” takes over.`);
   return (
     <>
       {refus && <Message ton="error" texte={refus} />}
