@@ -13,17 +13,19 @@ use axum::{Extension, Json, Router, routing::get};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ipnet::IpNet;
 use serde_json::json;
+use tokio::sync::Notify;
 
 use crate::auth::manage::RecoveryDisclosures;
 use crate::auth::rate_limit::AttemptLimiter;
 use crate::auth::secrets::Secrets;
 use crate::auth::ui::{Locale, Screen};
 use crate::controller::displays::DisplayService;
-use crate::controller::orders::ScreenOrders;
+use crate::controller::orders::{ScreenOrders, Turns};
 use crate::discovery::DisplayDiscovery;
 use crate::relay::front::RelayFront;
 use crate::remote::hub::RemoteHub;
 use crate::storage::accounts::Accounts;
+use crate::storage::schedules::ScheduleStore;
 use crate::storage::sessions::SessionStore;
 
 mod access;
@@ -60,6 +62,10 @@ struct App {
     sessions: SessionStore,
     secrets: Arc<Secrets>,
     displays: Arc<DisplayService>,
+    schedules: ScheduleStore,
+    /// Told each time a schedule, or a page it uses, changes.
+    schedule_changed: Arc<Notify>,
+    turns: Arc<Turns>,
     discovery: Option<DisplayDiscovery>,
     reader: Option<reader::ReaderSite>,
     relay: Option<Arc<RelayFront>>,
@@ -92,6 +98,8 @@ impl App {
             remote: Arc::clone(&self.remote),
             reader: self.reader.as_ref().map(|site| Arc::clone(&site.hub)),
             secrets: Arc::clone(&self.secrets),
+            schedules: self.schedules.clone(),
+            turns: Arc::clone(&self.turns),
         }
     }
 

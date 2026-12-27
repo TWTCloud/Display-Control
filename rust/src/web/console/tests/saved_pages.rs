@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use std::time::Duration;
+
 use super::*;
 
 const PAGES: &str = "/app/api/pages";
@@ -115,6 +117,29 @@ async fn a_refused_page_says_why_and_changes_nothing() {
         .await;
     assert_eq!(expired.json()["error"], "session_expired");
     assert_eq!(pages(&bench).await, before);
+}
+
+#[tokio::test]
+async fn the_calendar_hears_of_a_changed_page() {
+    let bench = Bench::new(true);
+    let changed = || {
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            bench.app.schedule_changed.notified(),
+        )
+    };
+    submit(&bench, PAGES, &format!("name=Midi&url={LUNCH}")).await;
+    let _ = changed().await;
+    let id = pages(&bench).await[0]["id"].as_str().unwrap().to_owned();
+    assert!(changed().await.is_err());
+    let answer = submit(
+        &bench,
+        &format!("{PAGES}/{id}"),
+        "name=Midi&url=https://other.example.test/&color=sage",
+    )
+    .await;
+    assert_eq!(answer.status, 200);
+    assert!(changed().await.is_ok());
 }
 
 #[tokio::test]

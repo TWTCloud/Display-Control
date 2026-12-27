@@ -2,14 +2,17 @@
 
 //! The one way to send an order to a screen, whatever its kind and whoever asks.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use jiff::Timestamp;
+use tokio::sync::OwnedMutexGuard;
 
 use crate::auth::secrets::Secrets;
 use crate::reader::hub::{ReaderHub, UserAction};
 use crate::remote::{hub::RemoteHub, store::StoreError as RemoteError};
 use crate::storage::displays::StoreError;
+use crate::storage::schedules::{ScheduleError, ScheduleStore, Screen};
 use crate::surfaces::SurfaceError;
 
 use super::displays::{DisplayError, DisplayService, storage};
@@ -19,6 +22,28 @@ pub struct ScreenOrders {
     pub remote: Arc<RemoteHub>,
     pub reader: Option<Arc<ReaderHub>>,
     pub secrets: Arc<Secrets>,
+    pub schedules: ScheduleStore,
+    pub turns: Arc<Turns>,
+}
+
+/// One order at a time for each screen: the schedule must not take over between
+/// an order and the record that someone gave it.
+#[derive(Default)]
+pub struct Turns(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
+
+impl Turns {
+    pub async fn take(&self, display_id: &str) -> OwnedMutexGuard<()> {
+        self.of(display_id).lock_owned().await
+    }
+
+    pub fn take_blocking(&self, display_id: &str) -> OwnedMutexGuard<()> {
+        self.of(display_id).blocking_lock_owned()
+    }
+
+    fn of(&self, display_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut turns = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(turns.entry(display_id.to_owned()).or_default())
+    }
 }
 
 pub struct Order {
@@ -35,13 +60,45 @@ pub struct Delivery {
 }
 
 impl ScreenOrders {
+    /// An order someone gave, from the console, MQTT or an API token.
     pub async fn send(&self, order: Order) -> Result<Delivery, DisplayError> {
         let (workspace, id) = (order.workspace.clone(), order.display_id.clone());
+        let screen = Screen {
+            workspace: workspace.clone(),
+            id: id.clone(),
+        };
         let display = storage(self.displays.store(), move |store| {
             store.get(&workspace, &id)
         })
         .await?;
-        let queued = match display.transport.as_str() {
+        // A slot may start while the screen is busy: this order came before it.
+        let now = Timestamp::now();
+        let _turn = self.turns.take(&screen.id).await;
+        let action = order.action.clone();
+        let queued = self.deliver(order, &display.transport).await?;
+        let schedules = self.schedules.clone();
+        blocking(move || {
+            match action.as_str() {
+                "url" | "reset" => schedules.page_chosen(&screen, now)?,
+                "refresh" => schedules.page_loaded(&screen, now)?,
+                _ => {}
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(Delivery {
+            label: display.label,
+            queued,
+        })
+    }
+
+    /// Whoever calls it has taken the turn of the screen.
+    pub(super) async fn deliver(
+        &self,
+        order: Order,
+        transport: &str,
+    ) -> Result<bool, DisplayError> {
+        Ok(match transport {
             "web" => {
                 let reader = self
                     .reader
@@ -57,10 +114,6 @@ impl ScreenOrders {
                 order.to_lan(&self.displays, &self.secrets).await?;
                 false
             }
-        };
-        Ok(Delivery {
-            label: display.label,
-            queued,
         })
     }
 }
@@ -121,7 +174,16 @@ impl From<SurfaceError> for DisplayError {
     }
 }
 
-async fn blocking<T: Send + 'static>(
+impl From<ScheduleError> for DisplayError {
+    fn from(error: ScheduleError) -> Self {
+        match error {
+            ScheduleError::UnknownDisplay => StoreError::UnknownDisplay.into(),
+            _ => StoreError::Database.into(),
+        }
+    }
+}
+
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, DisplayError> + Send + 'static,
 ) -> Result<T, DisplayError> {
     tokio::task::spawn_blocking(work)

@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use crate::controller::agent_http::{AgentHttpError, normalize_http_url};
 use crate::controller::displays::DisplayError;
 use crate::reader::protocol::MAX_URL_BYTES;
-use crate::storage::DATABASE_NAME;
 use crate::storage::schedules::{SavedPage, ScheduleError, ScheduleStore};
 
 use super::access::{View, blocking, form_or_default};
@@ -55,15 +54,11 @@ impl From<ScheduleError> for Refusal {
 }
 
 pub(super) fn describe(app: &App, workspace: &str) -> Result<Value, WebError> {
-    let pages = store(app).pages(workspace).map_err(WebError::internal)?;
+    let pages = app.schedules.pages(workspace).map_err(WebError::internal)?;
     let rows = pages.iter().map(
         |page| json!({ "id": page.id, "name": page.name, "url": page.url, "color": page.color }),
     );
     Ok(rows.collect())
-}
-
-fn store(app: &App) -> ScheduleStore {
-    ScheduleStore::new(app.directory.join(DATABASE_NAME))
 }
 
 async fn add(
@@ -110,9 +105,10 @@ async fn submit(
         Request::Add => String::new(),
         Request::Change(id) | Request::Delete(id) => format!("page:{id}"),
     };
-    let store = store(&app);
+    let store = app.schedules.clone();
     match blocking(move || Ok(apply(&store, &principal.workspace_id, request, form))).await? {
         Ok(Saved { message, place }) => {
+            app.schedule_changed.notify_one();
             let message = view.text(message.0, message.1);
             view.json(
                 &app,
@@ -192,7 +188,11 @@ fn refuse(app: &App, view: View, refusal: &Refusal, place: &str) -> Result<Respo
         Refusal::Page(error) => error,
     };
     let (status, code, french, english) = match error {
-        ScheduleError::Database => return Err(WebError::internal(error)),
+        ScheduleError::Database
+        | ScheduleError::UnknownDisplay
+        | ScheduleError::UnknownSlot
+        | ScheduleError::TooManySlots
+        | ScheduleError::Overlap { .. } => return Err(WebError::internal(error)),
         ScheduleError::UnknownPage => (
             StatusCode::NOT_FOUND,
             "unknown_page",

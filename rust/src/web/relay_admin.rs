@@ -6,10 +6,12 @@ use axum::extract::{Form, Path, State, rejection::FormRejection};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Router, routing::post};
+use jiff::Timestamp;
 use serde::Deserialize;
 
 use crate::relay::dashboard_ui::{clean_display_text, navigable};
 use crate::relay::service::ServiceError;
+use crate::storage::schedules::Screen;
 
 use super::access::{View, blocking, form_or_default};
 use super::dashboard::{redirect_with_feedback, relay_feedback_page};
@@ -148,11 +150,24 @@ fn apply(
                         status: 400,
                     });
                 }
+                let target = Screen {
+                    workspace: workspace.to_owned(),
+                    id: screen.id.clone(),
+                };
+                let given_at = Timestamp::now();
+                let _turn = app.turns.take_blocking(&screen.id);
                 service.assign_navigation(workspace, key, &screen.id, relay.domain(), now)?;
                 queued = !app
                     .remote
                     .push_committed(workspace, &screen.id)
                     .unwrap_or(false);
+                app.schedules
+                    .page_chosen(&target, given_at)
+                    .and_then(|()| app.schedules.link_replaced(&target))
+                    .map_err(|_| ServiceError {
+                        code: "schedule_not_recorded",
+                        status: 500,
+                    })?;
             } else {
                 service.unassign(workspace, key, &screen.id)?;
             }

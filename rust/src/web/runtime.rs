@@ -15,6 +15,7 @@ use axum_server::{Handle, tls_rustls::RustlsConfig};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use data_encoding::HEXLOWER;
 use ipnet::IpNet;
+use jiff::tz::TimeZone;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use tokio::sync::{oneshot, watch};
@@ -24,6 +25,7 @@ use crate::auth::federation::Federation;
 use crate::auth::federation_config::FederationConfig;
 use crate::auth::password::hash_password;
 use crate::auth::secrets::Secrets;
+use crate::controller::calendar::Calendar;
 use crate::controller::displays::DisplayService;
 use crate::discovery::DisplayDiscovery;
 use crate::mail::{MailDispatcher, SmtpConfig};
@@ -36,6 +38,7 @@ use crate::relay::{
 };
 use crate::remote::{hub::RemoteHub, store::RemoteStore};
 use crate::storage::accounts::{Accounts, normalize_email};
+use crate::storage::schedules::ScheduleStore;
 use crate::storage::sessions::SessionStore;
 use crate::storage::{DATABASE_NAME, schema};
 
@@ -154,6 +157,7 @@ async fn serve_controller(
         .map(|config| MqttBridge::start(config, &app.directory, &app.accounts, app.orders()))
         .transpose()
         .map_err(|error| error.to_string())?;
+    let calendar = Calendar::start(app.orders(), Arc::clone(&app.schedule_changed));
 
     let relay = async move {
         if let Some((listener, tls, front)) = relay_listener {
@@ -180,6 +184,7 @@ async fn serve_controller(
     };
     https_handle.shutdown();
     metrics_handle.shutdown();
+    calendar.shutdown().await;
     if let Some(mqtt) = mqtt {
         mqtt.shutdown().await;
     }
@@ -430,6 +435,7 @@ impl Settings {
                 self.client_ip_header.clone(),
             )))
         };
+        let schedules = ScheduleStore::new(path.clone(), controller_time_zone(&self.timezone));
         let remote_origin = if self.public_url.is_empty() {
             local_url.clone()
         } else {
@@ -460,6 +466,9 @@ impl Settings {
             sessions,
             secrets: Arc::new(secrets),
             displays: Arc::new(displays),
+            schedules,
+            schedule_changed: Default::default(),
+            turns: Default::default(),
             discovery,
             reader,
             relay,
@@ -519,6 +528,14 @@ pub(super) fn test_app(directory: &std::path::Path) -> App {
             None,
         )
         .unwrap()
+}
+
+/// A name that was only displayed until now must not prevent a start.
+fn controller_time_zone(name: &str) -> TimeZone {
+    TimeZone::get(name.trim()).unwrap_or_else(|_| {
+        eprintln!("DISPLAY_TIMEZONE is not a known time zone: schedules follow UTC.");
+        TimeZone::UTC
+    })
 }
 
 fn env_setting(name: &str, default: &str) -> Result<String, String> {
