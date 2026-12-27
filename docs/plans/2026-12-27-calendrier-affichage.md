@@ -1,6 +1,7 @@
 # Calendrier d’affichage de TWT Cast
 
-État au 27/12/2026 : maquette et règles validées, rien n’est codé. Constats relevés sur `main` à `6e4868f`.
+État au 27/12/2026 : étape 1 écrite, étape 2 à faire. Aucun essai sur un vrai écran. Constats relevés avant
+le codage, sur `main` à `6e4868f`. Ce qui a été fait autrement est dans [Écarts](#écarts-avec-ce-plan).
 Maquette : [`docs/maquettes/calendrier/`](../maquettes/calendrier/README.md).
 
 ## But
@@ -176,8 +177,7 @@ Migration 13. Les noms sont indicatifs. Tout est rattaché à l’espace, comme 
 | `display_programs` | écran, page habituelle (page enregistrée ou lien), changement à la main (page, alimentation, instant), dernier rafraîchissement fait |
 | `workspaces` | une colonne pour le fuseau, remplie au départ avec `DISPLAY_TIMEZONE` |
 
-- La migration copie la page actuelle de chaque écran dans sa page habituelle. Elle ne crée aucune page
-  enregistrée.
+- La migration ne copie rien. La page affichée devient la page habituelle au premier créneau de l’écran.
 - Une fin inférieure ou égale au début veut dire « le lendemain » ; début et fin égaux, 24 heures.
 - Supprimer un écran supprime ses créneaux. Supprimer une page encore utilisée est refusé, avec la liste des
   endroits.
@@ -241,6 +241,8 @@ faire.
 
 ### Étape 1 : programmer des pages
 
+**Écrite**, essai sur un vrai écran à faire.
+
 1. Le calcul et ses tests.
 2. Le service d’ordres commun, sans changement visible.
 3. La migration, les pages enregistrées et la page habituelle.
@@ -272,8 +274,26 @@ faire.
 5. **Jetons d’API** : pas d’accès au calendrier au départ.
 6. **Panne du contrôleur** : l’écran garde la dernière page, avec un signe discret.
 
-## À établir pendant le codage
+## Écarts avec ce plan
 
-- Une ressource partagée peut-elle devenir une page enregistrée ? Son lien dépend d’un accès accordé écran par
-  écran.
-- L’ordre envoyé à un écran dont la base vient d’être restaurée (`restore_pending`, `rust/src/surfaces.rs:59`).
+- **Limite** : 200 créneaux par écran, pour que le contrôle des chevauchements reste immédiat.
+- **Fuseau** : vide tant que personne ne le règle ; c’est alors celui du contrôleur.
+- **Conflit** : l’ancien créneau « laisse sa place ». Supprimer le nouveau ensuite ne la lui rend pas.
+- **Modifier un seul jour** : le créneau de ce jour passe devant, et les heures libérées affichent la page
+  habituelle. Les autres jours ne changent pas.
+- **Changement à la main** : une fois terminé, une modification du calendrier ne le fait pas revenir. Quand plus
+  rien n’est prévu, il devient la page habituelle.
+- **Copie vers un autre écran** : elle part du lundi affiché, ou d’aujourd’hui si la semaine est commencée. Elle
+  comprend les rafraîchissements. Elle est refusée si le programme remplacé a changé depuis sa lecture.
+- **Copie vers la semaine suivante** : elle évite les créneaux déjà prévus ces jours-là. La refaire n’ajoute rien.
+- **Téléphone** : les rafraîchissements sont des lignes de la liste du jour.
+- **Ressource partagée** : elle ne devient pas une page enregistrée, car son lien dépend de l’écran. L’afficher
+  est un changement à la main.
+- **Écran local éteint ou débranché** : un ordre qui part au même moment peut attendre une dizaine de secondes,
+  le temps que l’essai en cours échoue.
+- **Dernière nuit** : après minuit, un créneau commencé la veille ne se modifie plus « seulement ce jour-là ».
+
+## À établir
+
+- L’ordre envoyé à un écran dont la base vient d’être restaurée (`restore_pending`, `rust/src/surfaces.rs`) : il
+  suit le chemin des autres ordres, sans essai propre au calendrier.
