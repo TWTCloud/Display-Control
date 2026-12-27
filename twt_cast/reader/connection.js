@@ -101,11 +101,9 @@ export function createConnection({ api, screens, player, instance, applicationVe
 
   function showConnectionState() {
     if (screens.current === "already_open") return;
-    if (lastContactAt !== null) {
-      const serverEpoch = serverTimeBase === null ? null : serverTimeBase + (lastContactAt - serverTimeMono) / 1000;
-      const timeLabel = serverEpoch === null ? null : contactTimeFormat.format(new Date(serverEpoch * 1000));
-      screens.lastContact((clock.now() - lastContactAt) / 1000, timeLabel);
-    } else screens.lastContact(null);
+    const serverEpoch = lastContactAt === null || serverTimeBase === null ? null :
+      serverTimeBase + (lastContactAt - serverTimeMono) / 1000;
+    screens.lastContact(serverEpoch === null ? null : contactTimeFormat.format(new Date(serverEpoch * 1000)));
     if (navigator.onLine === false || (lostAt !== null && clock.now() - lostAt >= OFFLINE_AFTER_MS)) {
       screens.show("offline");
     } else if (!["already_open", "expired", "revoked", "error"].includes(screens.current)) {

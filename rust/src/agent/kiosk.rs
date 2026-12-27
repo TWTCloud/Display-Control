@@ -175,24 +175,23 @@ impl Kiosk {
         };
 
         let mut windows = BTreeMap::new();
-        let statuses = state.statuses().map_err(|error| error.code().to_owned())?;
         let initial_screen = screen(&timezone, low_power);
         for output in monitors {
             let name = output.name.clone();
-            let status = statuses
-                .get(&name)
-                .ok_or_else(|| "L’état d’une sortie du kiosque est indisponible.".to_owned())?;
+            let effect = state
+                .startup_effect(&name)
+                .map_err(|error| error.code().to_owned())?;
             let mut view = KioskWindow::new(output, &display, false, low_power);
-            if status.power == Power::Off {
-                view.power(Power::Off)?;
-            } else {
+            if effect != DisplayEffect::Power(Power::Off) {
                 view.show()?;
-                if status.paired {
-                    view.offline(initial_screen)?;
-                } else {
-                    view.pairing(initial_screen, &state)?;
-                }
             }
+            apply(
+                &mut view,
+                effect,
+                &state,
+                initial_screen,
+                pinned_runtime.as_ref(),
+            )?;
             windows.insert(name, view);
         }
 
@@ -207,23 +206,16 @@ impl Kiosk {
                 let Ok(event) = events.try_recv() else {
                     break;
                 };
-                if let Some(window) = windows.get_mut(&event.output) {
-                    let result = match event.effect {
-                        DisplayEffect::Pairing => window.pairing(screen, &state),
-                        DisplayEffect::Offline => window.offline(screen),
-                        DisplayEffect::Navigate(url) => {
-                            let result = window.navigate(&state, &url, pinned_runtime.as_ref());
-                            if result.is_err() {
-                                let _ = window.offline(screen);
-                            }
-                            result
-                        }
-                        DisplayEffect::Refresh => window.refresh(),
-                        DisplayEffect::Power(power) => window.power(power),
-                    };
-                    if let Err(error) = result {
-                        eprintln!("{error}");
-                    }
+                if let Some(window) = windows.get_mut(&event.output)
+                    && let Err(error) = apply(
+                        window,
+                        event.effect,
+                        &state,
+                        screen,
+                        pinned_runtime.as_ref(),
+                    )
+                {
+                    eprintln!("{error}");
                 }
             }
             let now = Instant::now();
@@ -259,6 +251,27 @@ impl Kiosk {
         gtk::main();
         Ok(())
     }
+}
+
+fn apply(
+    window: &mut KioskWindow,
+    effect: DisplayEffect,
+    state: &AgentState,
+    screen: Screen<'_>,
+    runtime: Option<&Handle>,
+) -> Result<(), String> {
+    let shown = match effect {
+        DisplayEffect::Pairing => return window.pairing(screen, state),
+        DisplayEffect::Offline => return window.offline(screen),
+        DisplayEffect::Refresh => return window.refresh(),
+        DisplayEffect::Power(power) => return window.power(power),
+        DisplayEffect::Navigate(url) => window.navigate(state, &url, runtime),
+        DisplayEffect::Keep { url, online } => window.keep(state, &url, online, runtime),
+    };
+    shown.or_else(|error| {
+        eprintln!("{error}");
+        window.offline(screen)
+    })
 }
 
 fn screen(timezone: &str, low_power: bool) -> Screen<'_> {

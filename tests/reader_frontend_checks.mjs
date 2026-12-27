@@ -8,6 +8,7 @@ import { createReaderApi, createPlayer, readerBootstrapRoute } from "../twt_cast
 import { createConnection } from "../twt_cast/reader/connection.js";
 import { createTabLease } from "../twt_cast/reader/instance.js";
 import { createPairing } from "../twt_cast/reader/pairing.js";
+import { createScreens } from "../twt_cast/reader/screens.js";
 
 test("the pairing screen keeps a square quiet zone and bounded rendering", async () => {
   const stylesheet = await readFile(new URL("../twt_cast/screens.css", import.meta.url), "utf8");
@@ -738,6 +739,26 @@ test("restored hint travels in hello and first HTTPS sync before any snapshot re
     globalThis.location = previous.location;
     globalThis.WebSocket = previous.WebSocket;
   }
+});
+
+test("an outage keeps the page and adds one quiet line", async () => {
+  const page = await readFile(new URL("../twt_cast/reader/index.html", import.meta.url), "utf8");
+  const banners = [...page.matchAll(/<section class="connection-banner"[^]*?<\/section>/g)].map(([banner]) => banner);
+  assert.equal(banners.length, 2);
+  for (const banner of banners) {
+    assert.match(banner, /Connexion au contrôleur…/);
+    assert.doesNotMatch(banner, /La page reste affichée|Vérifiez/);
+  }
+
+  const contact = {};
+  const screens = createScreens({
+    body: { dataset: {} }, getElementById: () => ({}),
+    querySelectorAll: (selector) => (selector === ".last-contact" ? [contact] : []),
+  });
+  screens.lastContact("14:32");
+  assert.equal(contact.textContent, "Dernier échange à 14:32");
+  screens.lastContact(null);
+  assert.equal(contact.textContent, "");
 });
 
 const WAITING_CODE = { screen: "waiting", code: "K7M2QX9R",

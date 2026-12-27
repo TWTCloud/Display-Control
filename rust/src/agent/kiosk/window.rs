@@ -19,6 +19,8 @@ use super::pin::{Pin, Tunnel};
 const LOAD_DELAY: Duration = Duration::from_millis(250);
 const LOAD_PULSE: Duration = Duration::from_millis(100);
 const RESTORE_DELAY: Duration = Duration::from_secs(1);
+const NOTICE_HEIGHT: i32 = 36;
+const NOTICE_MARGIN: i32 = 24;
 const BROWSER_RETRY: Duration = Duration::from_secs(5);
 const VIEW_ERROR: &str = "Impossible d’afficher la page du kiosque.";
 
@@ -32,7 +34,10 @@ pub(super) fn configure_style(display: &gdk::Display) -> Result<(), String> {
         #twt-cast-loading trough { background: #283448; min-height: 4px;
             border-radius: 2px; border: 0; }
         #twt-cast-loading progress { background: #91b6ff; min-height: 4px;
-            border-radius: 2px; border: 0; }",
+            border-radius: 2px; border: 0; }
+        #twt-cast-connection { background: #141f31; border: 1px solid #30405a;
+            border-radius: 8px; padding: 6px 12px; }
+        #twt-cast-connection label { color: #e4edff; font-size: 14px; }",
     )
     .map_err(|_| VIEW_ERROR.to_owned())?;
     gtk::StyleContext::add_provider_for_screen(
@@ -74,6 +79,42 @@ impl Page {
             Self::Remote { runtime, .. } => runtime.clone(),
         }
     }
+
+    fn is_at(&self, address: &str) -> bool {
+        matches!(self, Self::Remote { url, .. } if url == address)
+    }
+}
+
+/// A small window above the page that never takes the focus.
+fn overlay(display: &gdk::Display) -> gtk::Window {
+    let window = gtk::Window::new(gtk::WindowType::Popup);
+    let screen = display.default_screen();
+    window.set_screen(&screen);
+    if let Some(visual) = screen.rgba_visual() {
+        window.set_visual(Some(&visual));
+        window.set_app_paintable(true);
+    }
+    window.set_accept_focus(false);
+    window.set_focus_on_map(false);
+    window.set_keep_above(true);
+    window.set_resizable(false);
+    window
+}
+
+fn connection_notice(output: &Output, display: &gdk::Display) -> gtk::Window {
+    let window = overlay(display);
+    let frame = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    frame.set_widget_name("twt-cast-connection");
+    frame.set_size_request(-1, NOTICE_HEIGHT);
+    let label = gtk::Label::new(Some("Connexion au contrôleur…"));
+    frame.pack_start(&label, true, true, 0);
+    window.add(&frame);
+    let (x, y, _, height) = output.logical_bounds();
+    window.move_(
+        x.saturating_add(NOTICE_MARGIN),
+        y.saturating_add((height - NOTICE_HEIGHT - NOTICE_MARGIN).max(0)),
+    );
+    window
 }
 
 struct Loading {
@@ -85,18 +126,7 @@ struct Loading {
 
 impl Loading {
     fn new(output: &Output, display: &gdk::Display, low_power: bool) -> Rc<Self> {
-        let window = gtk::Window::new(gtk::WindowType::Popup);
-        let screen = display.default_screen();
-        window.set_screen(&screen);
-        if let Some(visual) = screen.rgba_visual() {
-            window.set_visual(Some(&visual));
-            window.set_app_paintable(true);
-        }
-        window.set_accept_focus(false);
-        window.set_focus_on_map(false);
-        window.set_keep_above(true);
-        window.set_resizable(false);
-
+        let window = overlay(display);
         let frame = gtk::Box::new(gtk::Orientation::Vertical, 8);
         frame.set_widget_name("twt-cast-loading");
         frame.set_size_request(260, 72);
@@ -167,6 +197,7 @@ pub(super) struct KioskWindow {
     display: gdk::Display,
     backdrop: gtk::Window,
     loading: Rc<Loading>,
+    notice: gtk::Window,
     browser: Option<Browser>,
     page: Option<Page>,
     pairing_code: Option<String>,
@@ -176,6 +207,9 @@ pub(super) struct KioskWindow {
     visible: bool,
     pending: bool,
     was_loading: bool,
+    load_failed: bool,
+    disconnected: bool,
+    covered: bool,
     browser_opened: bool,
 }
 
@@ -194,6 +228,7 @@ impl KioskWindow {
 
         Self {
             loading: Loading::new(&output, display, low_power),
+            notice: connection_notice(&output, display),
             output,
             display: display.clone(),
             backdrop,
@@ -206,6 +241,9 @@ impl KioskWindow {
             visible: false,
             pending: false,
             was_loading: false,
+            load_failed: false,
+            disconnected: false,
+            covered: false,
             browser_opened: false,
         }
     }
@@ -213,12 +251,13 @@ impl KioskWindow {
     pub fn show(&mut self) -> Result<(), String> {
         self.visible = true;
         self.render_pending()?;
-        if let Some(browser) = &self.browser {
+        if let Some(browser) = self.browser.as_ref().filter(|_| !self.covered) {
             browser.view.show(self.output.chromium_bounds())?;
             self.backdrop.hide();
         } else {
             self.show_backdrop();
         }
+        self.update_notice();
         Ok(())
     }
 
@@ -228,6 +267,7 @@ impl KioskWindow {
                 self.restore_at = None;
                 self.visible = false;
                 self.finish_loading();
+                self.update_notice();
                 self.backdrop.hide();
                 if let Some(browser) = &self.browser {
                     browser.view.hide()?;
@@ -262,10 +302,25 @@ impl KioskWindow {
 
         if let Some(browser) = &self.browser {
             let loading = browser.view.is_loading();
-            if browser.view.take_load_failure() && self.interactive {
+            self.load_failed |= browser.view.take_load_failure();
+            if self.load_failed && (self.interactive || self.disconnected) {
                 self.retry_at.get_or_insert(now + BROWSER_RETRY);
             }
-            if loading && !self.was_loading {
+            // Without the controller, nothing else will replace the browser's
+            // error page: hide it until an attempt succeeds.
+            let covered = (self.load_failed && self.disconnected) || (self.covered && loading);
+            if covered != self.covered {
+                self.covered = covered;
+                if covered {
+                    self.show_backdrop();
+                    browser.view.hide()?;
+                } else {
+                    browser.view.show(self.output.chromium_bounds())?;
+                    self.backdrop.hide();
+                }
+                self.update_notice();
+            }
+            if loading && !self.was_loading && !covered {
                 self.loading.start();
             } else if !loading && self.was_loading {
                 self.loading.finish();
@@ -310,6 +365,34 @@ impl KioskWindow {
         url: &str,
         runtime: Option<&Handle>,
     ) -> Result<(), String> {
+        self.disconnected = false;
+        self.open(state, url, runtime)
+    }
+
+    /// Loading the page again would lose what it shows, and could fail while
+    /// the network is still down.
+    pub fn keep(
+        &mut self,
+        state: &AgentState,
+        url: &str,
+        online: bool,
+        runtime: Option<&Handle>,
+    ) -> Result<(), String> {
+        self.disconnected = !online;
+        let shown = self.page.as_ref().is_some_and(|page| page.is_at(url));
+        if shown && !(online && self.load_failed) {
+            self.update_notice();
+            return Ok(());
+        }
+        self.open(state, url, runtime)
+    }
+
+    fn open(
+        &mut self,
+        state: &AgentState,
+        url: &str,
+        runtime: Option<&Handle>,
+    ) -> Result<(), String> {
         let pin = state
             .display_pin(&self.output.name)
             .map_err(|_| VIEW_ERROR.to_owned())?
@@ -324,7 +407,8 @@ impl KioskWindow {
         })
     }
 
-    pub fn refresh(&self) -> Result<(), String> {
+    pub fn refresh(&mut self) -> Result<(), String> {
+        self.load_failed = false;
         if let Some(browser) = &self.browser {
             match &self.page {
                 Some(Page::Html(html)) => browser.view.load_html(html)?,
@@ -348,6 +432,7 @@ impl KioskWindow {
     pub fn offline(&mut self, screen: Screen<'_>) -> Result<(), String> {
         let html =
             ui::status(screen, &self.output.name, false).map_err(|_| VIEW_ERROR.to_owned())?;
+        self.disconnected = false;
         self.pairing_code = None;
         self.update(Page::Html(html))
     }
@@ -356,6 +441,7 @@ impl KioskWindow {
         let snapshot = state
             .pairing_snapshot(&self.output.name)
             .map_err(|_| VIEW_ERROR.to_owned())?;
+        self.disconnected = false;
         let live_pairing = self.browser.as_ref().filter(|browser| {
             self.visible
                 && browser.mode == PageMode::Local
@@ -400,7 +486,9 @@ impl KioskWindow {
         self.page = Some(page);
         self.pending = true;
         self.retry_at = None;
-        self.render_pending()
+        self.render_pending()?;
+        self.update_notice();
+        Ok(())
     }
 
     fn render_pending(&mut self) -> Result<(), String> {
@@ -423,6 +511,7 @@ impl KioskWindow {
             let runtime = page.runtime();
             self.open_browser(mode, runtime.as_ref())?;
         }
+        self.load_failed = false;
         let browser = self.browser.as_ref().ok_or_else(|| VIEW_ERROR.to_owned())?;
         match self.page.as_ref().ok_or_else(|| VIEW_ERROR.to_owned())? {
             Page::Html(html) => browser.view.load_html(html)?,
@@ -463,12 +552,24 @@ impl KioskWindow {
             _tunnel: tunnel,
         });
         self.browser_opened = true;
+        self.covered = false;
         self.backdrop.hide();
         Ok(())
     }
 
     fn show_backdrop(&self) {
         self.output.fullscreen(&self.backdrop, &self.display);
+    }
+
+    fn update_notice(&self) {
+        if self.visible && self.disconnected {
+            self.notice.show_all();
+            if let Some(window) = self.notice.window() {
+                window.raise();
+            }
+        } else {
+            self.notice.hide();
+        }
     }
 
     fn finish_loading(&mut self) {
