@@ -94,7 +94,8 @@ conservés. Un écran reste noir jusqu’à la réouverture de sa session X11.
 
 Avant de lancer le playbook :
 
-1. Sauvegarder le dossier de données de chaque machine, conteneur arrêté.
+1. Sauvegarder `/opt/display-control` et le dossier de données de chaque machine, conteneur
+   arrêté.
 2. Renommer les groupes de l’inventaire et les variables : `display_control_…` devient
    `twt_cast_…`, y compris `vault_display_control_admin_password`.
 
