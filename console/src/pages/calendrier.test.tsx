@@ -79,8 +79,8 @@ test("la journée aligne les écrans et dit ce qui reste de la page habituelle",
 
 test("un calendrier vide explique quoi faire, avec la page de l’écran", () => {
   const rendu = renderToStaticMarkup(<RienDePrevu ecran="Terrasse" programme={programme({ slots: [], runs: [] })} pages={pages} ajouter={rien} />);
-  expect(rendu).toContain("Rien n’est programmé sur « Terrasse »");
-  expect(rendu).toContain("« Accueil » toute la journée");
+  expect(rendu).toContain("Rien n’est programmé sur «\u00a0Terrasse\u00a0»");
+  expect(rendu).toContain("«\u00a0Accueil\u00a0» toute la journée");
   const sansPage = renderToStaticMarkup(<RienDePrevu ecran="Terrasse" programme={programme({ slots: [], runs: [], usual: { id: null, url: "" } })} pages={pages} ajouter={rien} />);
   expect(sansPage).not.toContain("Aucune page choisie »");
 });

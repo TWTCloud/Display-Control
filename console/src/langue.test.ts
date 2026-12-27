@@ -16,3 +16,8 @@ test("suit la langue choisie", () => {
   choisirLangue("en");
   expect(t("Écrans", "Displays")).toBe("Displays");
 });
+
+test("un guillemet ne reste jamais seul en bout de ligne", () => {
+  choisirLangue("fr");
+  expect(t("Vers « Salle ».", "To “Salle”.")).toBe("Vers «\u00a0Salle\u00a0».");
+});

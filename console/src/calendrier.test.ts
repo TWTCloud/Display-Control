@@ -159,16 +159,16 @@ test("un conflit propose de déplacer l’un ou l’autre créneau", () => {
   const conflit: Conflit = { slot: creneau(), start: "2027-01-13T14:00", end: "2027-01-13T14:30", move_to: ["14:30", "17:30"], before: true, after: false };
   const titres = (c: Conflit, n = nouveau) => propositions(c, n, "Goûter", "Menu du midi").map((p) => p.titre);
   expect(propositions(conflit, nouveau, "Goûter", "Menu du midi")).toEqual([
-    { champs: { start: "14:30", end: "17:30" }, titre: "Commencer « Goûter » à 14:30", texte: "Juste après « Menu du midi », qui ne change pas." },
-    { cede: "midi", titre: "Terminer « Menu du midi » à 14:00, chaque mercredi", texte: "Le reste du temps, il ne change pas." },
+    { champs: { start: "14:30", end: "17:30" }, titre: "Commencer «\u00a0Goûter\u00a0» à 14:30", texte: "Juste après «\u00a0Menu du midi\u00a0», qui ne change pas." },
+    { cede: "midi", titre: "Terminer «\u00a0Menu du midi\u00a0» à 14:00, chaque mercredi", texte: "Le reste du temps, il ne change pas." },
   ]);
   expect(titres({ ...conflit, move_to: ["10:00", "11:30"], before: false, after: true }, { ...nouveau, start: "10:00", end: "12:00" })).toEqual([
-    "Terminer « Goûter » à 11:30",
-    "Commencer « Menu du midi » à 12:00, chaque mercredi",
+    "Terminer «\u00a0Goûter\u00a0» à 11:30",
+    "Commencer «\u00a0Menu du midi\u00a0» à 12:00, chaque mercredi",
   ]);
   // Au milieu de l’autre : aucune heure libre à proposer.
-  expect(titres({ ...conflit, move_to: null, after: true }, { ...nouveau, start: "12:00", end: "13:00" })).toEqual(["Interrompre « Menu du midi » de 12:00 à 13:00, chaque mercredi"]);
-  expect(titres({ ...conflit, move_to: null, before: false })).toEqual(["Remplacer « Menu du midi », chaque mercredi"]);
+  expect(titres({ ...conflit, move_to: null, after: true }, { ...nouveau, start: "12:00", end: "13:00" })).toEqual(["Interrompre «\u00a0Menu du midi\u00a0» de 12:00 à 13:00, chaque mercredi"]);
+  expect(titres({ ...conflit, move_to: null, before: false })).toEqual(["Remplacer «\u00a0Menu du midi\u00a0», chaque mercredi"]);
 });
 
 test("deux créneaux se comparent sur la même règle, même après minuit", () => {
@@ -185,10 +185,10 @@ test("deux créneaux se comparent sur la même règle, même après minuit", () 
 
 test("le résumé dit ce qui va se passer avant d’ajouter", () => {
   const horaires = { weekdays: [3], first: "2027-01-13", last: "", start: "18:30", end: "02:00" };
-  expect(resumer("Goûter", "Salle", horaires, "2027-01-13")).toBe("« Goûter » s’affichera sur « Salle » chaque mercredi, de 18:30 à 2:00 le lendemain.");
+  expect(resumer("Goûter", "Salle", horaires, "2027-01-13")).toBe("«\u00a0Goûter\u00a0» s’affichera sur «\u00a0Salle\u00a0» chaque mercredi, de 18:30 à 2:00 le lendemain.");
   expect(resumer("Goûter", "Salle", { ...horaires, first: "2027-02-01", last: "2027-06-30", end: "20:00" }, "2027-01-13")).toBe(
-    "« Goûter » s’affichera sur « Salle » chaque mercredi, de 18:30 à 20:00. À partir du 1er février 2027. Jusqu’au 30 juin 2027.",
+    "«\u00a0Goûter\u00a0» s’affichera sur «\u00a0Salle\u00a0» chaque mercredi, de 18:30 à 20:00. À partir du 1er février 2027. Jusqu’au 30 juin 2027.",
   );
-  expect(resumerRafraichissement("Salle", horaires, "2027-01-13")).toBe("« Salle » rechargera sa page chaque mercredi, à 18:30.");
-  expect(resumer("Goûter", "Salle", { ...horaires, weekdays: [], end: "20:00" }, "2027-01-01")).toBe("« Goûter » s’affichera sur « Salle » le mercredi 13 janvier, de 18:30 à 20:00.");
+  expect(resumerRafraichissement("Salle", horaires, "2027-01-13")).toBe("«\u00a0Salle\u00a0» rechargera sa page chaque mercredi, à 18:30.");
+  expect(resumer("Goûter", "Salle", { ...horaires, weekdays: [], end: "20:00" }, "2027-01-01")).toBe("«\u00a0Goûter\u00a0» s’affichera sur «\u00a0Salle\u00a0» le mercredi 13 janvier, de 18:30 à 20:00.");
 });
