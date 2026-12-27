@@ -7,7 +7,7 @@ import { ErreurApi } from "../api/client.ts";
 import { executer, relire, soumettre } from "../api/etat.ts";
 import { relireProgrammes } from "../api/programmes.ts";
 import {
-  adresseDePage, comparer, depuisMinutes, enMots, estUnique, heure, jourDe, libelleJour, nomDePageVue, nomDuJour, pageDe, periode, plage, portees, proposer, propositions, resumer, resumerRafraichissement,
+  ETEINT, adresseDePage, comparer, depuisMinutes, enMots, estUnique, heure, jourDe, libelleJour, nomDePageVue, nomDuCreneau, nomDuJour, pageDe, periode, plage, portees, proposer, propositions, resumer, resumerExtinction, resumerRafraichissement,
   type ChoixPortee, type Conflit, type Creneau, type Horaires, type PageEnregistree, type Portee, type Programme,
 } from "../calendrier.ts";
 import { Message } from "../composants.tsx";
@@ -26,6 +26,8 @@ export interface Depart {
 
 interface Props {
   ecrans: readonly Ecran[];
+  /** Ceux que TWT Cast peut éteindre et rallumer. */
+  eteignables: readonly string[];
   pages: readonly PageEnregistree[];
   maintenant: string;
   depart: Depart;
@@ -35,22 +37,27 @@ interface Props {
   fermer: () => void;
 }
 
+type Action = "page" | "off" | "refresh";
+
 const JOURS = [1, 2, 3, 4, 5, 6, 7];
 
 /** Les étapes partagent un seul cadre : la fenêtre ne se referme pas de l’une à l’autre. */
-export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ouvert, fermer }: Props) {
+export function FenetreCreneau({ ecrans, eteignables, pages, maintenant, depart, existant, ouvert, fermer }: Props) {
   const aujourdhui = jourDe(maintenant);
   const choix = existant ? portees(existant.creneau, depart.jour, aujourdhui) : [];
   const [portee, setPortee] = useState(choix[0]?.portee);
   const choisi = choix.find((c) => c.portee === portee);
   const [etape, setEtape] = useState<"jours" | "formulaire">(existant ? "jours" : "formulaire");
   const [ecran, setEcran] = useState(depart.ecran);
-  const [action, setAction] = useState<"page" | "refresh">("page");
+  const [demandee, setDemandee] = useState<Action>(existant?.creneau.off ? "off" : "page");
+  const eteignable = eteignables.includes(ecran);
+  // L’écran choisi ensuite ne sait pas forcément s’éteindre.
+  const action = demandee === "off" && !eteignable ? "page" : demandee;
   const [{ jour: jourPropose, ...proposes }] = useState(() => proposer(depart, maintenant));
   const [horaires, setHoraires] = useState<Horaires>({ ...proposes, last: "" });
   const [uneFois, setUneFois] = useState(false);
   const [jour, setJour] = useState(jourPropose);
-  const page = useChoixPageEnregistree(pages, t("Page", "Page"), existant?.creneau.page, existant?.creneau.page === null ? existant.programme.usual : undefined);
+  const page = useChoixPageEnregistree(pages, t("Page", "Page"), existant?.creneau.off ? undefined : existant?.creneau.page, existant?.creneau.page === null && !existant.creneau.off ? existant.programme.usual : undefined);
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const [conflit, setConflit] = useState<Conflit | null>(null);
@@ -60,7 +67,7 @@ export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ou
   const changer = (champs: Partial<Horaires>) => setHoraires((h) => ({ ...h, ...champs }));
   const demandes: Horaires = uneFois ? { ...horaires, weekdays: [], first: jour, last: "" } : horaires;
   const { weekdays, first, last, start, end } = demandes;
-  const complet = (uneFois || weekdays.length > 0) && first && start && (action === "refresh" || (end && page.nom));
+  const complet = (uneFois || weekdays.length > 0) && first && start && (action === "refresh" || (end && (action === "off" || page.nom)));
 
   const ajouter = async (heures: Pick<Horaires, "start" | "end">, places: string[]) => {
     setEnCours(true);
@@ -74,7 +81,7 @@ export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ou
           : await soumettre(existant ? `${chemin}/slots/${encodeURIComponent(existant.creneau.id)}` : `${chemin}/slots`, {
               ...jours,
               ...heures,
-              page: await page.obtenir(),
+              ...(action === "off" ? { action } : { page: await page.obtenir() }),
               giving_way: places.join(","),
               ...(choisi && { reach: choisi.portee }),
             });
@@ -142,8 +149,8 @@ export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ou
         // Un autre conflit repart de son propre choix.
         key={`${conflit.slot.id} ${conflit.start}`}
         conflit={conflit}
-        nouveau={demandes}
-        noms={[page.nom, pages.find((p) => p.id === conflit.slot.page)?.name ?? t("Page habituelle", "Usual page")]}
+        nouveau={{ ...demandes, off: action === "off" }}
+        noms={[action === "off" ? nomDePageVue(ETEINT, pages) : page.nom, nomDuCreneau(conflit.slot, pages)]}
         pages={pages}
         revenir={() => {
           setConflit(null);
@@ -168,15 +175,16 @@ export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ou
       }}
     >
       {!existant && ecrans.length > 1 && <Select label={t("Écran", "Display")} className="w-full" value={ecran} onValueChange={(v) => setEcran(String(v))} items={Object.fromEntries(ecrans.map((e) => [e.id, e.label]))} />}
-      {!existant && (
-        <Radio.Group legend={t("Que doit faire l’écran ?", "What should the display do?")} appearance="segmented" value={action} onValueChange={(v) => setAction(v as typeof action)}>
+      {(!existant || eteignable) && (
+        <Radio.Group legend={t("Que doit faire l’écran ?", "What should the display do?")} appearance="segmented" value={action} onValueChange={(v) => setDemandee(v as Action)}>
           <Radio.Item value="page" label={t("Afficher une page", "Show a page")} />
-          <Radio.Item value="refresh" label={t("Rafraîchir la page", "Refresh the page")} />
+          {eteignable && <Radio.Item value="off" label={t("S’éteindre", "Turn off")} />}
+          {!existant && <Radio.Item value="refresh" label={t("Rafraîchir la page", "Refresh the page")} />}
         </Radio.Group>
       )}
-      {action === "page" ? (
-        page.champ
-      ) : (
+      {action === "page" && page.champ}
+      {action === "off" && <p className="m-0 text-sm text-pretty text-kumo-subtle">{t("L’écran se rallume tout seul à la fin du créneau.", "The display turns back on by itself at the end of the slot.")}</p>}
+      {action === "refresh" && (
         <p className="m-0 text-sm text-pretty text-kumo-subtle">
           {t("Recharge la page affichée à cette heure-là, sans changer de lien. Utile quand vous venez de corriger un prix.", "Reloads the page shown at that time, without changing its link. Useful after fixing a price.")}
         </p>
@@ -193,8 +201,8 @@ export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ou
         <JoursDeSemaine choisis={weekdays} changer={(rangs) => changer({ weekdays: rangs })} />
       )}
       <div className="grid grid-cols-2 gap-3">
-        <Input type="time" label={action === "page" ? t("À partir de", "From") : t("À", "At")} value={start} onChange={(e) => changer({ start: e.target.value })} />
-        {action === "page" && <Input type="time" label={t("Jusqu’à", "Until")} value={end} onChange={(e) => changer({ end: e.target.value })} />}
+        <Input type="time" label={action === "refresh" ? t("À", "At") : t("À partir de", "From")} value={start} onChange={(e) => changer({ start: e.target.value })} />
+        {action !== "refresh" && <Input type="time" label={t("Jusqu’à", "Until")} value={end} onChange={(e) => changer({ end: e.target.value })} />}
       </div>
       {!uneFois && (
         <div className="grid grid-cols-2 gap-3">
@@ -206,12 +214,14 @@ export function FenetreCreneau({ ecrans, pages, maintenant, depart, existant, ou
       {!refus && complet && (
         <p aria-live="polite" className="m-0 flex gap-2.5 rounded-lg bg-kumo-canvas px-3.5 py-3 text-sm text-pretty text-kumo-default ring ring-kumo-hairline">
           <CheckIcon size={16} className="mt-0.5 shrink-0 text-kumo-subtle" />
-          {action === "page" ? resumer(page.nom, nomEcran, demandes, aujourdhui) : resumerRafraichissement(nomEcran, demandes, aujourdhui)}
+          {action === "page" && resumer(page.nom, nomEcran, demandes, aujourdhui)}
+          {action === "off" && resumerExtinction(nomEcran, demandes, aujourdhui)}
+          {action === "refresh" && resumerRafraichissement(nomEcran, demandes, aujourdhui)}
         </p>
       )}
     </form>,
     <LayerDialog.Action key="envoyer" type="submit" form="ajouter-creneau" loading={enCours}>
-      {existant ? t("Enregistrer", "Save") : action === "page" ? t("Ajouter le créneau", "Add the slot") : t("Ajouter le rafraîchissement", "Add the refresh")}
+      {existant ? t("Enregistrer", "Save") : action === "refresh" ? t("Ajouter le rafraîchissement", "Add the refresh") : t("Ajouter le créneau", "Add the slot")}
     </LayerDialog.Action>,
   );
 }
@@ -282,7 +292,7 @@ function ouSeGenent({ start, end }: Conflit, ecran: string): string {
 
 interface PropsConflits {
   conflit: Conflit;
-  nouveau: Horaires;
+  nouveau: Horaires & Pick<Creneau, "off">;
   /** Le nouveau, puis l’ancien. */
   noms: [string, string];
   pages: readonly PageEnregistree[];
@@ -339,13 +349,13 @@ function Comparaison({ conflit, nouveau, noms: [nomNouveau, nomAncien], pages }:
       </div>
       <ol className="relative m-0 flex list-none flex-col gap-1.5 p-0">
         <li className="h-14 max-sm:h-17" style={place(ancien.debut, ancien.fin)}>
-          <div style={retrait(ancien)} className={cn("creneau", estUnique(conflit.slot) && "unique", couleur(conflit.slot) && `page-${couleur(conflit.slot)}`)}>
+          <div style={retrait(ancien)} className={cn("creneau", conflit.slot.off && "eteint", estUnique(conflit.slot) && "unique", couleur(conflit.slot) && `page-${couleur(conflit.slot)}`)}>
             <b className="truncate">{nomAncien}</b>
             <span>{t("Déjà prévu", "Already planned")} <span className="whitespace-nowrap">{heures(conflit.slot)}</span></span>
           </div>
         </li>
         <li className="h-14 max-sm:h-17" style={place(ajoute.debut, ajoute.fin)}>
-          <div style={retrait(ajoute)} className={cn("creneau", estUnique(nouveau) && "unique", nouvelle && `page-${nouvelle}`)}>
+          <div style={retrait(ajoute)} className={cn("creneau", nouveau.off && "eteint", estUnique(nouveau) && "unique", nouvelle && `page-${nouvelle}`)}>
             <b className="truncate">{nomNouveau}</b>
             <span>{t("Nouveau", "New")} <span className="whitespace-nowrap">{heures(nouveau)}</span></span>
           </div>

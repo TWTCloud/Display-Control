@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
 import {
-  adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerRafraichissement, suite,
+  ETEINT, aLaMain, adresseDePage, ajouterJours, comparer, enMots, jourDuPassage, joursDeLaSemaine, libelleFuseau, libelleJour, libelleSemaine, lignesDe, lundiDe, morceaux, nomDePageVue, ouSAffiche, jusqua, plageLibre, portees, proposer, propositions, resumer, resumerExtinction, resumerRafraichissement, suite,
   type Conflit, type Creneau, type Passage, type Programme,
 } from "./calendrier.ts";
 
 const LUNDI = "2027-01-11";
 
-const creneau = (champs: Partial<Creneau> = {}): Creneau => ({ id: "midi", page: "p1", weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30", ...champs });
+const creneau = (champs: Partial<Creneau> = {}): Creneau => ({ id: "midi", page: "p1", off: false, weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30", ...champs });
 const programme = (champs: Partial<Programme> = {}): Programme => ({
   id: "salle",
+  switches_off: true,
   usual: { id: null, url: "https://resto.example.org/accueil" },
-  now: { page: { id: "p1", url: "https://resto.example.org/midi" }, source: "slot", slot: "midi", until: "2027-01-13T14:30", then: null },
+  now: { page: { id: "p1", url: "https://resto.example.org/midi" }, off: false, source: "slot", slot: "midi", until: "2027-01-13T14:30", then: null },
   slots: [creneau()],
   runs: [],
   refreshes: [],
@@ -93,8 +94,29 @@ test("une page se nomme, sinon son adresse la désigne", () => {
   expect(nomDePageVue({ id: "p1", url: "https://resto.example.org/midi" }, pages)).toBe("Menu du midi");
   expect(nomDePageVue({ id: null, url: "https://resto.example.org/" }, pages)).toBe("resto.example.org");
   expect(nomDePageVue({ id: null, url: "" }, pages)).toBe("Aucune page choisie");
-  expect(adresseDePage({ page: null }, programme(), pages)).toEqual({ id: null, url: "https://resto.example.org/accueil" });
-  expect(adresseDePage({ page: "p1" }, programme(), pages)).toEqual({ id: "p1", url: "https://resto.example.org/midi" });
+  expect(adresseDePage({ page: null, off: false }, programme(), pages)).toEqual({ id: null, url: "https://resto.example.org/accueil" });
+  expect(adresseDePage({ page: "p1", off: false }, programme(), pages)).toEqual({ id: "p1", url: "https://resto.example.org/midi" });
+});
+
+test("un écran éteint se nomme comme une page", () => {
+  const nuit = creneau({ id: "nuit", page: null, off: true, weekdays: [1, 2, 3, 4, 5, 6, 7], start: "23:00", end: "07:00" });
+  expect(adresseDePage(nuit, programme(), [])).toEqual(ETEINT);
+  expect(nomDePageVue(ETEINT, [])).toBe("Écran éteint");
+  expect(lignesDe({ slots: [nuit], refreshes: [] }, [])).toEqual([{ id: "nuit", titre: "Écran éteint", texte: "Tous les jours, de 23:00 à 7:00" }]);
+  const horaires = { weekdays: nuit.weekdays, first: nuit.first, last: "", start: nuit.start, end: nuit.end };
+  expect(resumerExtinction("Salle", horaires, "2027-01-13")).toBe("«\u00a0Salle\u00a0» s’éteindra tous les jours, de 23:00 à 7:00 le lendemain, puis se rallumera.");
+});
+
+test("un changement à la main dit ce qui a changé", () => {
+  const nuit = creneau({ id: "nuit", page: null, off: true });
+  const main = (off: boolean, slot: string | null) => aLaMain(programme({ slots: [creneau(), nuit], now: { ...programme().now, source: "manual", off, slot } }));
+  expect(main(false, "midi")).toBe("page");
+  expect(main(true, "midi")).toBe("eteint");
+  expect(main(true, null)).toBe("eteint");
+  expect(main(false, "nuit")).toBe("rallume");
+  // Une page envoyée la nuit ne rallume pas l’écran.
+  expect(main(true, "nuit")).toBe("page");
+  expect(aLaMain(programme())).toBeNull();
 });
 
 test("on voit où une page s’affiche avant de la changer", () => {

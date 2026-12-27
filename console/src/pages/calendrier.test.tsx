@@ -14,11 +14,12 @@ const pages: PageEnregistree[] = [
   { id: "accueil", name: "Accueil", url: "https://resto.example.org/accueil", color: "sage" },
   { id: "midi", name: "Menu du midi", url: "https://resto.example.org/midi", color: "ochre" },
 ];
-const midi: Creneau = { id: "c1", page: "midi", weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30" };
+const midi: Creneau = { id: "c1", page: "midi", off: false, weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30" };
 const programme = (champs: Partial<Programme> = {}): Programme => ({
   id: "salle",
+  switches_off: true,
   usual: { id: "accueil", url: "https://resto.example.org/accueil" },
-  now: { page: { id: "midi", url: "https://resto.example.org/midi" }, source: "slot", slot: "c1", until: "2027-01-13T14:30", then: { id: "accueil", url: "" } },
+  now: { page: { id: "midi", url: "https://resto.example.org/midi" }, off: false, source: "slot", slot: "c1", until: "2027-01-13T14:30", then: { id: "accueil", url: "" } },
   slots: [midi],
   runs: [
     { slot: "c1", start: "2027-01-12T11:30", end: "2027-01-12T14:30" },
@@ -56,6 +57,32 @@ test("une page changée à la main n’est pas annoncée comme le créneau prév
   expect(bandeau).toContain("resto.example.org/prive");
   expect(bandeau).toContain("changée à la main");
   expect(bandeau).toContain("jusqu’à 14:30");
+});
+
+const nuit: Creneau = { id: "nuit", page: null, off: true, weekdays: [1, 2, 3, 4, 5, 6, 7], first: "2027-01-04", last: null, start: "23:00", end: "07:00" };
+
+test("un écran éteint se reconnaît sans la couleur, et dit quand il se rallume", () => {
+  const eteint = programme({
+    slots: [midi, nuit],
+    runs: [{ slot: "nuit", start: "2027-01-12T23:00", end: "2027-01-13T07:00" }],
+    now: { ...programme().now, off: true, slot: "nuit", until: "2027-01-13T07:00" },
+  });
+  const rendu = renderToStaticMarkup(<Semaine programme={eteint} pages={pages} lundi={LUNDI} maintenant="2027-01-13T02:00" ouvrir={rien} />);
+  expect(compter(rendu, /class="creneau eteint/g)).toBe(2);
+  expect(rendu).toContain("<svg");
+  expect(rendu).toContain("Écran éteint");
+  const bandeau = renderToStaticMarkup(<EnCeMoment programme={eteint} pages={pages} maintenant="2027-01-13T02:00" />);
+  expect(bandeau).toContain("Écran éteint");
+  expect(bandeau).toContain("jusqu’à 7:00");
+  expect(bandeau).not.toContain("Menu du midi");
+});
+
+test("un écran éteint à la main ne promet pas de se rallumer", () => {
+  const main = programme({ now: { ...programme().now, off: true, source: "manual", slot: null, until: null, then: null } });
+  const bandeau = renderToStaticMarkup(<EnCeMoment programme={main} pages={pages} maintenant={MAINTENANT} />);
+  expect(bandeau).toContain("Écran éteint");
+  expect(bandeau).toContain("à la main");
+  expect(bandeau).not.toContain("jusqu’à");
 });
 
 test("la liste d’un jour remplit les trous et place les rafraîchissements à leur heure", () => {

@@ -79,7 +79,7 @@ function Piste({ ecran, programme, pages, jour, maintenant, minute, ouvrir }: Pr
       {suite(programme, jour).map((partie) => (
         <li key={partie.debut} style={placer(partie.debut, partie.fin)}>
           {partie.creneau ? (
-            <BoutonCreneau morceau={partie} programme={programme} pages={pages} enCours={estEnCours(partie, programme, jour, maintenant)} lignes={3} ouvrir={ouvrir} />
+            <BoutonCreneau morceau={partie} programme={programme} pages={pages} enCours={estEnCours(partie, programme, jour, maintenant)} lignes={partie.fin - partie.debut < 120 ? 1 : 3} ouvrir={ouvrir} />
           ) : (
             <span className="flex h-full items-center justify-center text-xs text-kumo-subtle" title={nomDePageVue(programme.usual, pages)}>
               <span className={cn("max-w-full truncate rounded bg-kumo-base px-1 py-0.5", partie.fin - partie.debut < 90 && "sr-only")}>
