@@ -2,9 +2,9 @@
 
 //! What a screen follows at a given instant, computed from its schedule alone.
 
-use jiff::Timestamp;
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::{AmbiguousOffset, TimeZone};
+use jiff::{SignedDuration, Span, Timestamp};
 
 /// Yesterday's slot may still run, and a weekly slot lost to the spring jump
 /// comes back a week later: two weeks after today are enough.
@@ -31,8 +31,21 @@ pub struct Slot {
     pub end: Time,
 }
 
+/// The first time two slots of the same level are both due.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Overlap {
+    pub start: DateTime,
+    pub end: DateTime,
+    /// The hours the first slot could take instead, on the same day.
+    pub move_to: Option<(Time, Time)>,
+    /// Whether the second slot is due before `start`, and after `end`.
+    pub before: bool,
+    pub after: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Refresh {
+    pub id: String,
     pub days: Days,
     pub time: Time,
 }
@@ -57,6 +70,11 @@ impl Schedule {
         self.run_at(instant).map(|run| run.slot)
     }
 
+    /// When the slot to follow started.
+    pub fn followed_since(&self, instant: Timestamp) -> Option<Timestamp> {
+        self.run_at(instant).map(|run| run.start)
+    }
+
     /// The first instant after `after` when another slot, or the usual page, is
     /// followed. A slot hidden by a single day is not a change.
     pub fn next_change(&self, after: Timestamp) -> Option<Timestamp> {
@@ -73,6 +91,25 @@ impl Schedule {
 
     pub fn manual_change_holds(&self, made_at: Timestamp, now: Timestamp) -> bool {
         self.next_change(made_at).is_none_or(|change| now < change)
+    }
+
+    /// The slots followed between two instants, with the hours they are visible.
+    pub fn followed(&self, from: Timestamp, to: Timestamp) -> Vec<(&Slot, Timestamp, Timestamp)> {
+        // A slot lasts a day at most: two days before `from`, none is cut.
+        let mut instant = from
+            .saturating_sub(SignedDuration::from_hours(48))
+            .unwrap_or(from);
+        let mut runs = Vec::new();
+        while instant < to {
+            let end = self.next_change(instant);
+            if let (Some(slot), Some(end)) = (self.slot_at(instant), end)
+                && end > from
+            {
+                runs.push((slot, instant, end));
+            }
+            instant = end.unwrap_or(to);
+        }
+        runs
     }
 
     pub fn next_refresh(&self, after: Timestamp) -> Option<Timestamp> {
@@ -165,26 +202,153 @@ impl Schedule {
 }
 
 impl Slot {
-    /// The first day this slot and another of the same level are due together.
-    pub fn overlap(&self, other: &Slot) -> Option<Date> {
+    /// The first time this slot and another of the same level are both due.
+    pub fn overlap(&self, other: &Slot) -> Option<Overlap> {
+        let (day, other_day) = self.meeting(other)?;
+        let (start, end) = self.on(day)?;
+        let (other_start, other_end) = other.on(other_day)?;
+        let move_to = if other_end < end && other_end.date() == day {
+            Some((other_end.time(), self.end))
+        } else {
+            (start < other_start).then(|| (self.start, other_start.time()))
+        };
+        let (from, to) = (start.max(other_start), end.min(other_end));
+        Some(Overlap {
+            start: from,
+            end: to,
+            move_to,
+            before: other_start < from,
+            after: to < other_end,
+        })
+    }
+
+    /// The first days on which the two slots start and meet.
+    fn meeting(&self, other: &Slot) -> Option<(Date, Date)> {
         if matches!(self.days, Days::Once(_)) != matches!(other.days, Days::Once(_)) {
             return None;
         }
         let both = self.days.first().max(other.days.first());
         self.days
             .from(both)
-            .filter_map(|day| self.on(day))
-            .flat_map(|(start, end)| {
+            .filter_map(|day| Some((day, self.on(day)?)))
+            .flat_map(|(day, (start, end))| {
                 other
                     .days
                     .from(both)
-                    .filter_map(|day| other.on(day))
-                    .filter(move |(other_start, other_end)| {
+                    .filter_map(|other_day| Some((other_day, other.on(other_day)?)))
+                    .filter(move |(_, (other_start, other_end))| {
                         start < *other_end && *other_start < end
                     })
-                    .map(move |(other_start, _)| start.max(other_start).date())
+                    .map(move |(other_day, (other_start, _))| {
+                        (start.max(other_start), (day, other_day))
+                    })
             })
             .min()
+            .map(|(_, days)| days)
+    }
+
+    /// What is left of this slot when it gives way to another of the same
+    /// level: other days and other hours are kept.
+    pub fn beside(&self, other: &Slot) -> Vec<Slot> {
+        let mut kept: Vec<Slot> = Vec::new();
+        let mut left = vec![self.clone()];
+        while let Some(slot) = left.pop() {
+            match slot.without(other) {
+                Some(parts) => left.extend(parts),
+                None => kept.push(slot),
+            }
+        }
+        // Days were set apart one by one: put back together those alike.
+        kept.sort_by_key(|slot| (slot.days.first(), slot.start));
+        let mut slots: Vec<Slot> = Vec::new();
+        for slot in kept {
+            let alike = slots.iter_mut().find(|other| {
+                (other.start, other.end) == (slot.start, slot.end)
+                    && other.days.period() == slot.days.period()
+            });
+            match (alike.map(|slot| &mut slot.days), &slot.days) {
+                (Some(Days::Weekly { weekdays, .. }), Days::Weekly { weekdays: more, .. }) => {
+                    weekdays.extend(more);
+                    weekdays.sort_by_key(|day| day.to_monday_zero_offset());
+                }
+                _ => slots.push(slot),
+            }
+        }
+        slots
+    }
+
+    /// Cuts out the first meeting, on every week it comes back.
+    fn without(&self, other: &Slot) -> Option<Vec<Slot>> {
+        let (day, other_day) = self.meeting(other)?;
+        let (start, end) = self.on(day)?;
+        let (other_start, other_end) = other.on(other_day)?;
+        let mut parts = Vec::new();
+        if start < other_start {
+            parts.push((0, self.start, other_start.time()));
+        }
+        if other_end < end {
+            parts.push((
+                days_between(day, other_end.date()),
+                other_end.time(),
+                self.end,
+            ));
+        }
+        let Days::Weekly {
+            weekdays,
+            first,
+            last,
+        } = &self.days
+        else {
+            let part = |(days, start, end)| {
+                let days = Days::Once(later(day, days));
+                Slot {
+                    days,
+                    start,
+                    end,
+                    ..self.clone()
+                }
+            };
+            return Some(parts.into_iter().map(part).collect());
+        };
+
+        let gap = days_between(other_day, day);
+        let (other_first, other_last) = other.days.period();
+        let from = later(other_first, gap).max(*first);
+        let to = match (other_last.map(|day| later(day, gap)), *last) {
+            (Some(one), Some(other)) => Some(one.min(other)),
+            (one, other) => one.or(other),
+        };
+        let weekday = day.weekday();
+        let on = |weekdays: Vec<Weekday>, first, last| Slot {
+            days: Days::Weekly {
+                weekdays,
+                first,
+                last,
+            },
+            ..self.clone()
+        };
+        let others = weekdays
+            .iter()
+            .copied()
+            .filter(|day| *day != weekday)
+            .collect();
+        let mut slots = vec![
+            on(others, *first, *last),
+            on(vec![weekday], *first, Some(later(from, -1))),
+        ];
+        if let Some(to) = to {
+            slots.push(on(vec![weekday], later(to, 1), *last));
+        }
+        for (days, start, end) in parts {
+            let moved = vec![later(day, days).weekday()];
+            slots.push(Slot {
+                start,
+                end,
+                ..on(moved, later(from, days), to.map(|day| later(day, days)))
+            });
+        }
+        slots.retain(|slot| slot.days.happen());
+        Some(slots)
     }
 
     /// The start and the end read on a clock, when the slot starts on `day`.
@@ -198,12 +362,30 @@ impl Slot {
     }
 }
 
+fn days_between(from: Date, to: Date) -> i32 {
+    (to - from).get_days()
+}
+
+fn later(day: Date, days: i32) -> Date {
+    day.saturating_add(Span::new().days(days))
+}
+
 impl Days {
     fn first(&self) -> Date {
+        self.period().0
+    }
+
+    /// The first day, and the last one if there is one.
+    pub fn period(&self) -> (Date, Option<Date>) {
         match self {
-            Self::Weekly { first, .. } => *first,
-            Self::Once(day) => *day,
+            Self::Weekly { first, last, .. } => (*first, *last),
+            Self::Once(day) => (*day, Some(*day)),
         }
+    }
+
+    /// Whether one of these days exists.
+    pub fn happen(&self) -> bool {
+        self.from(self.first()).next().is_some()
     }
 
     /// The days from the eve of `day` on, soonest first.
@@ -233,7 +415,7 @@ impl Days {
         days.take(DAYS_AROUND).filter(|day| self.includes(*day))
     }
 
-    fn includes(&self, day: Date) -> bool {
+    pub fn includes(&self, day: Date) -> bool {
         match self {
             Self::Weekly {
                 weekdays,

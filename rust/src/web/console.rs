@@ -16,6 +16,7 @@ use super::account;
 use super::account_sessions;
 use super::dashboard::{Arrival, Displays, Notice};
 use super::saved_pages;
+use super::schedules;
 use super::session::secure_response;
 use super::{App, WebError};
 
@@ -50,6 +51,7 @@ pub(super) fn router(console: &'static Console) -> Router<Arc<App>> {
         .route("/app/api/state", get(state))
         .merge(account_sessions::router())
         .merge(saved_pages::router())
+        .merge(schedules::router())
 }
 
 async fn page(
@@ -196,6 +198,7 @@ mod tests {
     mod account_sessions;
     mod api_tokens;
     mod saved_pages;
+    mod schedules;
 
     use std::net::SocketAddr;
 
@@ -1794,7 +1797,7 @@ mod tests {
         let schedules = &bench.app.schedules;
         assert_eq!(post("assign", "screen_id=hall").await.status, 200);
         schedules
-            .add_slot(&hall, &all_day, None, jiff::Timestamp::now())
+            .add_slot(&hall, &all_day, None, &[], jiff::Timestamp::now())
             .unwrap();
         let first = schedules.program(&hall).unwrap().unwrap().usual_url;
         assert_eq!(post("assign", "screen_id=hall").await.status, 200);

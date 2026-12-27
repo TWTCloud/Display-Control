@@ -12,6 +12,16 @@ const WEEKDAYS: [Weekday; 5] = [
     Weekday::Friday,
 ];
 
+const EVERY_DAY: [Weekday; 7] = [
+    Weekday::Monday,
+    Weekday::Tuesday,
+    Weekday::Wednesday,
+    Weekday::Thursday,
+    Weekday::Friday,
+    Weekday::Saturday,
+    Weekday::Sunday,
+];
+
 fn paris() -> TimeZone {
     TimeZone::get("Europe/Paris").unwrap()
 }
@@ -224,6 +234,7 @@ fn the_hour_repeated_in_autumn_counts_once() {
     let day = date(2027, 10, 31);
     let schedule = Schedule {
         refreshes: vec![Refresh {
+            id: String::new(),
             days: Days::Once(day),
             time: time("02:30"),
         }],
@@ -249,10 +260,12 @@ fn a_refresh_is_an_instant_that_never_ends_a_manual_change() {
     let schedule = Schedule {
         refreshes: vec![
             Refresh {
+                id: String::new(),
                 days: weekly("", &WEEKDAYS, "00:00", "00:00").days,
                 time: time("08:00"),
             },
             Refresh {
+                id: String::new(),
                 days: Days::Once(date(2027, 1, 5)),
                 time: time("07:00"),
             },
@@ -344,8 +357,17 @@ fn slots_of_the_same_level_overlap_from_a_given_day() {
         // A single day comes before the week: they never conflict.
         (&lunch, once("b", spring, "11:30", "14:30"), None),
     ] {
-        assert_eq!(first.overlap(&second), day, "{first:?} {second:?}");
-        assert_eq!(second.overlap(first), day, "{second:?} {first:?}");
+        let first_day = |overlap: Option<Overlap>| overlap.map(|overlap| overlap.start.date());
+        assert_eq!(
+            first_day(first.overlap(&second)),
+            day,
+            "{first:?} {second:?}"
+        );
+        assert_eq!(
+            first_day(second.overlap(first)),
+            day,
+            "{second:?} {first:?}"
+        );
     }
 }
 
@@ -353,6 +375,7 @@ fn slots_of_the_same_level_overlap_from_a_given_day() {
 fn a_refresh_at_a_time_skipped_in_spring_happens_once_after_the_jump() {
     let schedule = Schedule {
         refreshes: vec![Refresh {
+            id: String::new(),
             days: weekly("", &[Weekday::Sunday], "00:00", "00:00").days,
             time: time("02:30"),
         }],
@@ -374,6 +397,7 @@ fn a_refresh_at_a_time_skipped_in_spring_happens_once_after_the_jump() {
 fn a_refresh_keeps_to_its_first_and_last_days() {
     let schedule = Schedule {
         refreshes: vec![Refresh {
+            id: String::new(),
             days: Days::Weekly {
                 weekdays: vec![Weekday::Monday],
                 first: date(2027, 1, 11),
@@ -443,4 +467,279 @@ fn each_schedule_follows_its_own_clock() {
         ),
         Some("lunch")
     );
+}
+
+#[test]
+fn an_overlap_says_when_and_what_each_slot_could_keep() {
+    let hours = |start: &str, end: &str| Some((time(start), time(end)));
+    let monday = [Weekday::Monday];
+    let sunday = [Weekday::Sunday];
+    for (new, old, from, to, move_to, before, after) in [
+        // The new one runs over the end of the old one, then over its start.
+        (
+            weekly("new", &monday, "14:00", "17:30"),
+            weekly("old", &WEEKDAYS, "11:30", "14:30"),
+            "2027-01-04T14:00",
+            "2027-01-04T14:30",
+            hours("14:30", "17:30"),
+            true,
+            false,
+        ),
+        (
+            weekly("new", &monday, "10:00", "12:00"),
+            weekly("old", &WEEKDAYS, "11:30", "14:30"),
+            "2027-01-04T11:30",
+            "2027-01-04T12:00",
+            hours("10:00", "11:30"),
+            false,
+            true,
+        ),
+        // One inside the other.
+        (
+            weekly("new", &monday, "12:00", "13:00"),
+            weekly("old", &WEEKDAYS, "11:30", "14:30"),
+            "2027-01-04T12:00",
+            "2027-01-04T13:00",
+            None,
+            true,
+            true,
+        ),
+        (
+            weekly("new", &monday, "11:00", "15:00"),
+            weekly("old", &WEEKDAYS, "11:30", "14:30"),
+            "2027-01-04T11:30",
+            "2027-01-04T14:30",
+            hours("14:30", "15:00"),
+            false,
+            false,
+        ),
+        // Sunday night runs into Monday.
+        (
+            weekly("new", &monday, "01:00", "10:00"),
+            weekly("old", &sunday, "18:30", "02:00"),
+            "2027-01-04T01:00",
+            "2027-01-04T02:00",
+            hours("02:00", "10:00"),
+            true,
+            false,
+        ),
+        // Starting after the old one would move the new one to the next day.
+        (
+            weekly("new", &sunday, "18:00", "03:00"),
+            weekly("old", &sunday, "18:30", "02:00"),
+            "2027-01-03T18:30",
+            "2027-01-04T02:00",
+            hours("18:00", "18:30"),
+            false,
+            false,
+        ),
+    ] {
+        assert_eq!(
+            new.overlap(&old),
+            Some(Overlap {
+                start: from.parse().unwrap(),
+                end: to.parse().unwrap(),
+                move_to,
+                before,
+                after,
+            }),
+            "{new:?} {old:?}"
+        );
+    }
+}
+
+/// The days, the hours, then the first and last days.
+fn described(slots: &[Slot]) -> Vec<String> {
+    let describe = |slot: &Slot| {
+        let days = match &slot.days {
+            Days::Once(day) => day.to_string(),
+            Days::Weekly {
+                weekdays,
+                first,
+                last,
+            } => {
+                let days: Vec<_> = weekdays
+                    .iter()
+                    .map(|day| day.to_monday_one_offset().to_string())
+                    .collect();
+                let last = last.map_or(String::new(), |day| day.to_string());
+                format!("{} {first}..{last}", days.join(""))
+            }
+        };
+        let hours = |time: Time| format!("{:02}:{:02}", time.hour(), time.minute());
+        format!("{}-{} {days}", hours(slot.start), hours(slot.end))
+    };
+    let mut slots: Vec<_> = slots.iter().map(describe).collect();
+    slots.sort();
+    slots
+}
+
+#[test]
+fn a_slot_gives_way_only_on_the_days_and_hours_it_must() {
+    let spring = date(2027, 3, 1);
+    let lunch = weekly("lunch", &WEEKDAYS, "11:30", "14:30");
+    let wednesday = [Weekday::Wednesday];
+    let night = weekly("night", &[Weekday::Sunday], "18:30", "07:00");
+    let snack = weekly("snack", &wednesday, "14:00", "17:30");
+    let event = weekly("event", &wednesday, "11:00", "15:00");
+    let early = from(
+        weekly("early", &[Weekday::Monday], "01:00", "02:00"),
+        date(2027, 1, 11),
+    );
+    let always = weekly("always", &EVERY_DAY, "23:00", "22:00");
+
+    for (old, new, mut left) in [
+        (
+            &lunch,
+            snack.clone(),
+            vec![
+                "11:30-14:30 1245 2027-01-01..",
+                "11:30-14:00 3 2027-01-01..",
+            ],
+        ),
+        // From March to the end of April only.
+        (
+            &lunch,
+            until(from(snack.clone(), spring), date(2027, 4, 30)),
+            vec![
+                "11:30-14:30 1245 2027-01-01..",
+                "11:30-14:30 3 2027-01-01..2027-02-28",
+                "11:30-14:00 3 2027-03-01..2027-04-30",
+                "11:30-14:30 3 2027-05-01..",
+            ],
+        ),
+        // Nothing is left on that day, then a hole in the middle.
+        (&lunch, event, vec!["11:30-14:30 1245 2027-01-01.."]),
+        (
+            &lunch,
+            weekly("short", &WEEKDAYS, "12:00", "13:00"),
+            vec![
+                "11:30-12:00 12345 2027-01-01..",
+                "13:00-14:30 12345 2027-01-01..",
+            ],
+        ),
+        // Sunday night gives way on Monday: its second part starts on Monday.
+        (
+            &night,
+            early,
+            vec![
+                "18:30-07:00 7 2027-01-01..2027-01-09",
+                "18:30-01:00 7 2027-01-10..",
+                "02:00-07:00 1 2027-01-11..",
+            ],
+        ),
+        // It meets the slot of the day and the one of the day before.
+        (&night, always, vec!["22:00-23:00 7 2027-01-02.."]),
+        (
+            &once("party", spring, "19:00", "04:00"),
+            once("after", date(2027, 3, 2), "01:00", "02:00"),
+            vec!["19:00-01:00 2027-03-01", "02:00-04:00 2027-03-02"],
+        ),
+        // They do not meet.
+        (
+            &lunch,
+            once("closed", spring, "11:30", "14:30"),
+            vec!["11:30-14:30 12345 2027-01-01.."],
+        ),
+    ] {
+        let kept = old.beside(&new);
+        left.sort_unstable();
+        assert_eq!(described(&kept), left, "{new:?}");
+        for slot in &kept {
+            assert_eq!(slot.overlap(&new), None);
+        }
+    }
+}
+
+#[test]
+fn a_week_lists_what_is_followed_with_its_visible_hours() {
+    let weekend = [Weekday::Saturday, Weekday::Sunday];
+    let schedule = schedule(vec![
+        weekly(
+            "night",
+            &[Weekday::Friday, Weekday::Saturday],
+            "23:00",
+            "07:00",
+        ),
+        weekly("brunch", &weekend, "11:00", "15:00"),
+        once("jazz", date(2027, 1, 15), "18:30", "02:00"),
+    ]);
+    let runs: Vec<_> = schedule
+        .followed(local("2027-01-16T00:00"), local("2027-01-17T00:00"))
+        .into_iter()
+        .map(|(slot, start, end)| (slot.id.as_str(), start, end))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            ("jazz", local("2027-01-15T18:30"), local("2027-01-16T02:00")),
+            (
+                "night",
+                local("2027-01-16T02:00"),
+                local("2027-01-16T07:00")
+            ),
+            (
+                "brunch",
+                local("2027-01-16T11:00"),
+                local("2027-01-16T15:00")
+            ),
+            (
+                "night",
+                local("2027-01-16T23:00"),
+                local("2027-01-17T07:00")
+            ),
+        ]
+    );
+    assert_eq!(
+        schedule.followed(local("2027-01-19T00:00"), local("2027-01-20T00:00")),
+        []
+    );
+}
+
+/// Every hour of eight weeks: the new slot takes its hours, and
+/// nothing else changes.
+#[test]
+fn giving_way_changes_nothing_but_the_hours_of_the_new_slot() {
+    // A small generator: the cases are the same at every run.
+    let mut state = 20_270_104_u64;
+    let mut pick = |below: u64| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 33) % below
+    };
+    let first = date(2027, 1, 4);
+    for _ in 0..100 {
+        let mut any = |id: &str| {
+            let weekdays: Vec<_> = EVERY_DAY.into_iter().filter(|_| pick(2) == 0).collect();
+            let from = later(first, pick(21) as i32);
+            let clock = |hour: u64| Time::constant(hour as i8, 0, 0, 0);
+            Slot {
+                id: id.to_owned(),
+                days: Days::Weekly {
+                    weekdays,
+                    first: from,
+                    last: (pick(2) == 0).then(|| later(from, pick(28) as i32)),
+                },
+                start: clock(pick(24)),
+                end: clock(pick(24)),
+            }
+        };
+        let (old, new) = (any("old"), any("new"));
+        let before = schedule(vec![old.clone()]);
+        let added = schedule(vec![new.clone()]);
+        let kept = old.beside(&new);
+        let after = schedule(kept.clone());
+        let mut instant = local("2027-01-03T00:00");
+        while instant < local("2027-03-01T00:00") {
+            let expected =
+                followed(&before, instant).is_some() && followed(&added, instant).is_none();
+            assert_eq!(
+                followed(&after, instant).is_some(),
+                expected,
+                "{instant} {old:?} {new:?} {kept:?}"
+            );
+            instant += SignedDuration::from_mins(60);
+        }
+    }
 }

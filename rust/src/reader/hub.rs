@@ -754,11 +754,9 @@ impl ReaderHub {
         row.url = if action == "reset" {
             String::new()
         } else {
-            normalize_web_url(
-                input.value.unwrap_or_default(),
-                &[&self.reader_origin, &self.admin_origin],
-            )?
-            .to_owned()
+            let url = input.value.unwrap_or_default();
+            self.check_page(url)?;
+            url.to_owned()
         };
         row.revision = row
             .revision
@@ -780,6 +778,11 @@ impl ReaderHub {
             link.send(state);
         }
         Ok(json!({ "status":"pending", "revision":row.revision, "url":row.url }))
+    }
+
+    /// Whether a browser may show this page.
+    pub fn check_page(&self, url: &str) -> Result<(), SurfaceError> {
+        normalize_web_url(url, &[&self.reader_origin, &self.admin_origin]).map(|_| ())
     }
 }
 

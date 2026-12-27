@@ -327,6 +327,11 @@ impl Displays {
         })
     }
 
+    pub(super) fn paired(&self) -> impl Iterator<Item = &Display> {
+        let displays = self.rows.iter().map(|(display, ..)| display);
+        displays.filter(|display| display.state == "paired")
+    }
+
     fn limit_reached(&self) -> bool {
         self.quota
             .is_some_and(|quota| quota.limit.is_some_and(|limit| quota.used >= limit))

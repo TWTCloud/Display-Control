@@ -15,9 +15,10 @@ use rusqlite::{
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::schedule::{Days, Refresh, Schedule, Slot};
+use crate::schedule::{Days, Overlap, Refresh, Schedule, Slot};
 
 use super::connect;
+use super::displays::Display;
 use super::schema::guard_workspace_update;
 
 /// In the order they are given out. The console owns their shades.
@@ -51,12 +52,22 @@ pub enum ScheduleError {
     PageInUse(Vec<String>),
     #[error("unknown display")]
     UnknownDisplay,
+    #[error("unknown time zone")]
+    UnknownTimeZone,
     #[error("unknown slot")]
     UnknownSlot,
     #[error("the display has too many slots")]
     TooManySlots,
     #[error("the slot overlaps another one")]
-    Overlap { slot_id: String, day: Date },
+    Conflict(Box<Conflict>),
+}
+
+/// The slot already there, and when both would be due.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflict {
+    pub slot: Slot,
+    pub page: SlotPage,
+    pub overlap: Overlap,
 }
 
 impl From<rusqlite::Error> for ScheduleError {
@@ -77,6 +88,22 @@ pub struct SavedPage {
 pub enum SlotPage {
     Saved { id: String, url: String },
     Usual,
+}
+
+impl SlotPage {
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Self::Saved { id, .. } => Some(id),
+            Self::Usual => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum UsualPage<'a> {
+    Saved(&'a str),
+    /// Empty for the page the display opens once paired.
+    Url(&'a str),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,11 +128,35 @@ pub struct Program {
 }
 
 impl Program {
+    /// A display that has none: its page is its usual page.
+    pub fn without_schedule(display: &Display, time_zone: TimeZone) -> Self {
+        Self {
+            schedule: Schedule {
+                time_zone,
+                slots: Vec::new(),
+                refreshes: Vec::new(),
+            },
+            slot_pages: HashMap::new(),
+            usual_page_id: None,
+            usual_url: display.url.clone(),
+            manual: None,
+            refreshed_at: None,
+            transport: display.transport.clone(),
+            url: display.url.clone(),
+            power: display.power.clone(),
+        }
+    }
+
     /// Empty for the page a display opens once paired.
     pub fn page_at(&self, now: Timestamp) -> &str {
-        if let Some(manual) = self.manual_at(now) {
-            return &manual.url;
+        match self.manual_at(now) {
+            Some(manual) => &manual.url,
+            None => self.scheduled_page_at(now),
         }
+    }
+
+    /// As if nobody had changed the page.
+    pub fn scheduled_page_at(&self, now: Timestamp) -> &str {
         let slot = self.schedule.slot_at(now);
         match slot.and_then(|slot| self.slot_pages.get(&slot.id)) {
             Some(SlotPage::Saved { url, .. }) => url,
@@ -262,6 +313,13 @@ impl ScheduleStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn page(&self, workspace: &str, id: &str) -> Result<SavedPage, ScheduleError> {
+        self.pages(workspace)?
+            .into_iter()
+            .find(|page| page.id == id)
+            .ok_or(ScheduleError::UnknownPage)
+    }
+
     /// The new page takes the color its workspace uses the least.
     pub fn add_page(
         &self,
@@ -321,23 +379,20 @@ impl ScheduleStore {
         })
     }
 
+    /// Whether the page is planned on a display that is a browser.
+    pub fn page_on_a_browser(&self, workspace: &str, id: &str) -> Result<bool, ScheduleError> {
+        let db = connect(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let displays = displays_of_page(&db, workspace, id)?;
+        Ok(displays.iter().any(|(_, transport)| transport == "web"))
+    }
+
     /// Returns the name of the deleted page.
     pub fn delete_page(&self, workspace: &str, id: &str) -> Result<String, ScheduleError> {
         self.write(|db| {
-            let displays = {
-                let mut query = db.prepare(
-                    "SELECT label FROM displays WHERE workspace_id = ?1 AND id IN (
-                        SELECT display_id FROM display_programs WHERE usual_page_id = ?2
-                        UNION
-                        SELECT s.display_id FROM schedule_slots s
-                        JOIN schedule_slot_pages p ON p.slot_id = s.id WHERE p.page_id = ?2)
-                     ORDER BY label",
-                )?;
-                let rows = query.query_map([workspace, id], |row| row.get(0))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
+            let displays = displays_of_page(db, workspace, id)?;
             if !displays.is_empty() {
-                return Err(ScheduleError::PageInUse(displays));
+                let labels = displays.into_iter().map(|(label, _)| label);
+                return Err(ScheduleError::PageInUse(labels.collect()));
             }
             db.query_row(
                 "DELETE FROM saved_pages WHERE id = ? AND workspace_id = ? RETURNING name",
@@ -376,11 +431,12 @@ impl ScheduleStore {
         let slots = slots(db, screen)?;
         let refreshes = {
             let mut query = db.prepare(
-                "SELECT weekdays, first_day, last_day, minute FROM schedule_refreshes
-                 WHERE workspace_id = ? AND display_id = ?",
+                "SELECT weekdays, first_day, last_day, minute, id FROM schedule_refreshes
+                 WHERE workspace_id = ? AND display_id = ? ORDER BY minute",
             )?;
             let rows = query.query_map([&screen.workspace, &screen.id], |row| {
                 Ok(Refresh {
+                    id: row.get(4)?,
                     days: days(row, 0)?,
                     time: clock(row, 3)?,
                 })
@@ -407,9 +463,7 @@ impl ScheduleStore {
                 let manual_url: Option<String> = row.get("manual_url")?;
                 Ok(Program {
                     schedule: Schedule {
-                        time_zone: time_zone
-                            .and_then(|name| TimeZone::get(&name).ok())
-                            .unwrap_or_else(|| self.time_zone.clone()),
+                        time_zone: self.known_time_zone(time_zone),
                         slots,
                         refreshes,
                     },
@@ -430,57 +484,47 @@ impl ScheduleStore {
     }
 
     /// The identifier of `slot` is ignored: the stored one is returned.
+    /// The slots named by `giving_way` leave the hours of the new one.
     pub fn add_slot(
         &self,
         screen: &Screen,
         slot: &Slot,
         page_id: Option<&str>,
+        giving_way: &[&str],
         now: Timestamp,
     ) -> Result<String, ScheduleError> {
         self.edit_slots(screen, now, |db| {
             if let Some(page) = page_id {
-                saved_page(db, screen, page)?;
+                saved_page(db, &screen.workspace, page)?;
             }
+            for id in giving_way {
+                let (old, page) = slots(db, screen)?
+                    .into_iter()
+                    .find(|(old, _)| old.id == *id)
+                    .ok_or(ScheduleError::UnknownSlot)?;
+                db.execute("DELETE FROM schedule_slots WHERE id = ?", [id])?;
+                for part in old.beside(slot) {
+                    insert_slot(db, screen, &part, page.id())?;
+                }
+            }
+            for (other, page) in slots(db, screen)? {
+                if let Some(overlap) = slot.overlap(&other) {
+                    return Err(ScheduleError::Conflict(Box::new(Conflict {
+                        slot: other,
+                        page,
+                        overlap,
+                    })));
+                }
+            }
+            let id = insert_slot(db, screen, slot, page_id)?;
             let running: i64 = db.query_row(
                 "SELECT count(*) FROM schedule_slots WHERE display_id = ?
                  AND (weekdays > 0 AND last_day IS NULL OR COALESCE(last_day, first_day) >= ?)",
                 params![screen.id, oldest_running_day(now)],
                 |row| row.get(0),
             )?;
-            if running >= MAX_SLOTS {
+            if running > MAX_SLOTS {
                 return Err(ScheduleError::TooManySlots);
-            }
-            for (other, _) in slots(db, screen)? {
-                if let Some(day) = slot.overlap(&other) {
-                    return Err(ScheduleError::Overlap {
-                        slot_id: other.id,
-                        day,
-                    });
-                }
-            }
-            let id = Uuid::new_v4().to_string();
-            let (weekdays, first, last) = day_columns(&slot.days);
-            db.execute(
-                "INSERT INTO schedule_slots (id, workspace_id, display_id, weekdays, first_day,
-                    last_day, start_minute, end_minute, action)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                params![
-                    id,
-                    screen.workspace,
-                    screen.id,
-                    weekdays,
-                    first,
-                    last,
-                    minute(slot.start),
-                    minute(slot.end),
-                    if page_id.is_some() { "page" } else { "usual" },
-                ],
-            )?;
-            if let Some(page) = page_id {
-                db.execute(
-                    "INSERT INTO schedule_slot_pages (slot_id, position, page_id) VALUES (?, 0, ?)",
-                    [id.as_str(), page],
-                )?;
             }
             Ok(id)
         })
@@ -531,6 +575,90 @@ impl ScheduleStore {
             page_loaded(db, screen, now)?;
             Ok(id)
         })
+    }
+
+    pub fn delete_refresh(&self, screen: &Screen, id: &str) -> Result<(), ScheduleError> {
+        self.write(|db| {
+            let deleted = db.execute(
+                "DELETE FROM schedule_refreshes
+                 WHERE id = ? AND workspace_id = ? AND display_id = ?",
+                [id, &screen.workspace, &screen.id],
+            )?;
+            (deleted == 1)
+                .then_some(())
+                .ok_or(ScheduleError::UnknownSlot)
+        })
+    }
+
+    pub fn set_usual_page(
+        &self,
+        screen: &Screen,
+        page: UsualPage<'_>,
+        now: Timestamp,
+    ) -> Result<(), ScheduleError> {
+        self.write(|db| {
+            start_program(db, screen, now)?;
+            let (id, url) = match page {
+                UsualPage::Saved(id) => {
+                    saved_page(db, &screen.workspace, id)?;
+                    (Some(id), "")
+                }
+                UsualPage::Url(url) => (None, url),
+            };
+            db.execute(
+                "UPDATE display_programs SET usual_page_id = ?, usual_url = ? WHERE display_id = ?",
+                params![id, url, screen.id],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The name of the time zone a workspace follows.
+    pub fn time_zone(&self, workspace: &str) -> Result<TimeZone, ScheduleError> {
+        let db = connect(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let name = db
+            .query_row(
+                "SELECT timezone FROM workspaces WHERE id = ?",
+                [workspace],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(self.known_time_zone(name))
+    }
+
+    pub fn set_time_zone(
+        &self,
+        workspace: &str,
+        name: &str,
+        now: Timestamp,
+    ) -> Result<(), ScheduleError> {
+        TimeZone::get(name).map_err(|_| ScheduleError::UnknownTimeZone)?;
+        self.write(|db| {
+            let screens = {
+                let mut query =
+                    db.prepare("SELECT display_id FROM display_programs WHERE workspace_id = ?")?;
+                let rows = query.query_map([workspace], |row| {
+                    Ok(Screen {
+                        workspace: workspace.to_owned(),
+                        id: row.get(0)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            self.keeping_manual_changes(db, &screens, now, |db| {
+                db.execute(
+                    "UPDATE workspaces SET timezone = ? WHERE id = ?",
+                    [name, workspace],
+                )?;
+                Ok(())
+            })
+        })
+    }
+
+    fn known_time_zone(&self, name: Option<String>) -> TimeZone {
+        name.and_then(|name| TimeZone::get(&name).ok())
+            .unwrap_or_else(|| self.time_zone.clone())
     }
 
     /// Someone chose the page a display now has. It is a manual change while
@@ -593,9 +721,6 @@ impl ScheduleStore {
         self.write(|db| page_loaded(db, screen, now))
     }
 
-    /// The end of a manual change is computed from the slots. Changing them must
-    /// neither bring back one that was over, nor end one that holds because of
-    /// hours already past. It ends if another slot is now followed.
     fn edit_slots<T>(
         &self,
         screen: &Screen,
@@ -604,18 +729,39 @@ impl ScheduleStore {
     ) -> Result<T, ScheduleError> {
         self.write(|db| {
             start_program(db, screen, now)?;
-            let state = || -> rusqlite::Result<_> {
+            self.keeping_manual_changes(db, std::slice::from_ref(screen), now, work)
+        })
+    }
+
+    /// The end of a manual change is computed from the schedule. A new schedule
+    /// must neither bring back one that was over, nor end one that holds because
+    /// of hours already past. It ends if something else is now followed.
+    fn keeping_manual_changes<T>(
+        &self,
+        db: &Connection,
+        screens: &[Screen],
+        now: Timestamp,
+        work: impl FnOnce(&Connection) -> Result<T, ScheduleError>,
+    ) -> Result<T, ScheduleError> {
+        let states = || -> rusqlite::Result<Vec<_>> {
+            let state = |screen| {
                 let program = self.program_in(db, screen)?;
                 Ok(program.map(|program| {
-                    let followed = program.schedule.slot_at(now).map(|slot| slot.id.clone());
+                    let slot = program.schedule.slot_at(now);
+                    let page = slot.and_then(|slot| program.slot_pages.get(&slot.id).cloned());
+                    let followed = (program.schedule.followed_since(now), page);
                     (program.manual_at(now).is_some(), followed)
                 }))
             };
-            let before = state()?;
-            let result = work(db)?;
-            let after = state()?;
-            let holds = before.as_ref().is_some_and(|(manual, _)| *manual);
-            if holds && before.map(|(_, slot)| slot) == after.map(|(_, slot)| slot) {
+            screens.iter().map(state).collect()
+        };
+        let before = states()?;
+        let result = work(db)?;
+        for ((screen, before), after) in screens.iter().zip(before).zip(states()?) {
+            let (Some((held, before)), Some((_, after))) = (before, after) else {
+                continue;
+            };
+            if held && before == after {
                 db.execute(
                     "UPDATE display_programs SET manual_at = ? WHERE display_id = ?",
                     params![now.as_second(), screen.id],
@@ -624,8 +770,8 @@ impl ScheduleStore {
             } else {
                 forget_manual_change(db, screen)?;
             }
-            Ok(result)
-        })
+        }
+        Ok(result)
     }
 
     fn write<T>(
@@ -638,6 +784,24 @@ impl ScheduleStore {
         transaction.commit()?;
         Ok(result)
     }
+}
+
+/// The name of each display the page is planned on, and how it is reached.
+fn displays_of_page(
+    db: &Connection,
+    workspace: &str,
+    id: &str,
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut query = db.prepare(
+        "SELECT label, transport FROM displays WHERE workspace_id = ?1 AND id IN (
+            SELECT display_id FROM display_programs WHERE usual_page_id = ?2
+            UNION
+            SELECT s.display_id FROM schedule_slots s
+            JOIN schedule_slot_pages p ON p.slot_id = s.id WHERE p.page_id = ?2)
+         ORDER BY label",
+    )?;
+    let rows = query.query_map([workspace, id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    rows.collect()
 }
 
 /// The page a display shows becomes its usual page.
@@ -659,10 +823,44 @@ fn start_program(db: &Connection, screen: &Screen, now: Timestamp) -> Result<(),
     Ok(())
 }
 
-fn saved_page(db: &Connection, screen: &Screen, id: &str) -> Result<(), ScheduleError> {
+/// Returns the identifier of the stored slot.
+fn insert_slot(
+    db: &Connection,
+    screen: &Screen,
+    slot: &Slot,
+    page: Option<&str>,
+) -> rusqlite::Result<String> {
+    let id = Uuid::new_v4().to_string();
+    let (weekdays, first, last) = day_columns(&slot.days);
+    db.execute(
+        "INSERT INTO schedule_slots (id, workspace_id, display_id, weekdays, first_day,
+            last_day, start_minute, end_minute, action)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        params![
+            id,
+            screen.workspace,
+            screen.id,
+            weekdays,
+            first,
+            last,
+            minute(slot.start),
+            minute(slot.end),
+            if page.is_some() { "page" } else { "usual" },
+        ],
+    )?;
+    if let Some(page) = page {
+        db.execute(
+            "INSERT INTO schedule_slot_pages (slot_id, position, page_id) VALUES (?, 0, ?)",
+            [id.as_str(), page],
+        )?;
+    }
+    Ok(id)
+}
+
+fn saved_page(db: &Connection, workspace: &str, id: &str) -> Result<(), ScheduleError> {
     let known: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM saved_pages WHERE workspace_id = ? AND id = ?)",
-        [screen.workspace.as_str(), id],
+        [workspace, id],
         |row| row.get(0),
     )?;
     known.then_some(()).ok_or(ScheduleError::UnknownPage)
@@ -1080,7 +1278,7 @@ mod tests {
         ) -> String {
             let page = page.map(|page| page.id.as_str());
             self.store
-                .add_slot(&hall(), &slot(days, hours.0, hours.1), page, local(at))
+                .add_slot(&hall(), &slot(days, hours.0, hours.1), page, &[], local(at))
                 .unwrap()
         }
     }
@@ -1147,16 +1345,15 @@ mod tests {
             "2027-01-04T08:00",
         );
         let add = |screen: &Screen, slot: &Slot, page: &str| {
-            fixture.store.add_slot(screen, slot, Some(page), now)
+            fixture.store.add_slot(screen, slot, Some(page), &[], now)
         };
         let night = slot(weekly(&[Weekday::Monday]), "01:00", "03:00");
-        assert_eq!(
-            add(&hall(), &night, &lunch.id),
-            Err(ScheduleError::Overlap {
-                slot_id: first,
-                day: Date::constant(2027, 1, 4)
-            })
-        );
+        let Err(ScheduleError::Conflict(conflict)) = add(&hall(), &night, &lunch.id) else {
+            panic!("both slots are due on Monday at 1:00");
+        };
+        assert_eq!(conflict.slot.id, first);
+        assert_eq!(conflict.page.id(), Some(lunch.id.as_str()));
+        assert_eq!(conflict.overlap.start, "2027-01-04T01:00".parse().unwrap());
         let after = slot(weekly(&[Weekday::Monday]), "02:00", "03:00");
         add(&hall(), &after, &lunch.id).unwrap();
         let bar = Screen {
@@ -1215,7 +1412,7 @@ mod tests {
         assert_eq!(
             fixture
                 .store
-                .add_slot(&hall(), &more, None, local("2027-01-01T08:00")),
+                .add_slot(&hall(), &more, None, &[], local("2027-01-01T08:00")),
             Err(ScheduleError::TooManySlots)
         );
     }
@@ -1226,11 +1423,12 @@ mod tests {
         fixture.choose(LUNCH, "2027-01-04T08:00");
         assert_eq!(fixture.rows("display_programs"), 0);
 
-        let refresh = Refresh {
+        let mut refresh = Refresh {
+            id: String::new(),
             days: weekly(&EVERY_DAY),
             time: "07:00".parse().unwrap(),
         };
-        fixture
+        refresh.id = fixture
             .store
             .add_refresh(&hall(), &refresh, local("2027-01-04T08:00"))
             .unwrap();
@@ -1239,7 +1437,17 @@ mod tests {
         assert_eq!(program.manual, None);
         assert_eq!(program.usual_url, EVENING);
         assert_eq!(program.refreshed_at, Some(local("2027-01-04T09:00")));
-        assert_eq!(program.schedule.refreshes, [refresh]);
+        assert_eq!(program.schedule.refreshes, [refresh.clone()]);
+        let bar = Screen {
+            id: "bar".into(),
+            ..hall()
+        };
+        assert_eq!(
+            fixture.store.delete_refresh(&bar, &refresh.id),
+            Err(ScheduleError::UnknownSlot)
+        );
+        fixture.store.delete_refresh(&hall(), &refresh.id).unwrap();
+        assert_eq!(fixture.rows("schedule_refreshes"), 0);
 
         let lunch = fixture.page("Lunch");
         let slot = fixture.add(
@@ -1386,5 +1594,144 @@ mod tests {
         );
         assert_eq!(fixture.page_at("2027-01-04T11:00"), LUNCH);
         assert_eq!(fixture.page_at("2027-01-04T11:15"), "");
+    }
+
+    #[test]
+    fn a_slot_can_make_room_for_the_new_one() {
+        let fixture = Fixture::new();
+        let lunch = fixture.page("Lunch");
+        let snack = fixture.store.add_page("here", "Snack", EVENING).unwrap();
+        let now = "2027-01-04T08:00";
+        let old = fixture.add(weekly(&EVERY_DAY), ("11:30", "14:30"), Some(&lunch), now);
+        fixture.add(weekly(&EVERY_DAY), ("16:00", "18:00"), Some(&lunch), now);
+        let add = |hours: (&str, &str), giving_way: &str| {
+            let slot = slot(weekly(&[Weekday::Wednesday]), hours.0, hours.1);
+            let page = Some(snack.id.as_str());
+            let store = &fixture.store;
+            store.add_slot(&hall(), &slot, page, &[giving_way], local(now))
+        };
+
+        // It meets another slot too: nothing changes.
+        assert!(matches!(
+            add(("14:00", "17:30"), &old),
+            Err(ScheduleError::Conflict(conflict)) if conflict.slot.start == Time::constant(16, 0, 0, 0)
+        ));
+        assert_eq!(fixture.rows("schedule_slots"), 2);
+        assert_eq!(
+            add(("14:00", "15:30"), "unknown"),
+            Err(ScheduleError::UnknownSlot)
+        );
+
+        add(("14:00", "15:30"), &old).unwrap();
+        for (at, page) in [
+            ("2027-01-05T14:00", LUNCH),
+            ("2027-01-06T13:59", LUNCH),
+            ("2027-01-06T14:00", EVENING),
+            ("2027-01-06T15:30", ""),
+            ("2027-01-07T14:29", LUNCH),
+        ] {
+            assert_eq!(fixture.page_at(at), page, "{at}");
+        }
+        assert_eq!(fixture.rows("schedule_slots"), 4);
+        assert_eq!(fixture.rows("schedule_slot_pages"), 4);
+    }
+
+    #[test]
+    fn a_manual_change_holds_when_its_slot_is_only_shortened() {
+        let fixture = Fixture::new();
+        let lunch = fixture.page("Lunch");
+        let old = fixture.add(
+            weekly(&EVERY_DAY),
+            ("11:30", "14:30"),
+            Some(&lunch),
+            "2027-01-04T08:00",
+        );
+        fixture.choose(EVENING, "2027-01-04T12:00");
+        let snack = slot(weekly(&[Weekday::Monday]), "14:00", "15:00");
+        fixture
+            .store
+            .add_slot(&hall(), &snack, None, &[&old], local("2027-01-04T13:00"))
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-04T13:59"), EVENING);
+        assert_eq!(fixture.page_at("2027-01-04T14:00"), "");
+    }
+
+    #[test]
+    fn the_usual_page_is_a_saved_page_or_an_address() {
+        let fixture = Fixture::new();
+        let lunch = fixture.page("Lunch");
+        let store = &fixture.store;
+        let now = local("2027-01-04T08:00");
+        store
+            .set_usual_page(&hall(), UsualPage::Saved(&lunch.id), now)
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-04T08:00"), LUNCH);
+        assert!(matches!(
+            store.delete_page("here", &lunch.id),
+            Err(ScheduleError::PageInUse(_))
+        ));
+        store
+            .set_usual_page(&hall(), UsualPage::Url(EVENING), now)
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-04T08:00"), EVENING);
+
+        let elsewhere = store.add_page("elsewhere", "Other", LUNCH).unwrap();
+        assert_eq!(
+            store.set_usual_page(&hall(), UsualPage::Saved(&elsewhere.id), now),
+            Err(ScheduleError::UnknownPage)
+        );
+
+        // A manual change goes first while there are slots to end it.
+        let slot = fixture.add(
+            weekly(&EVERY_DAY),
+            ("11:30", "14:30"),
+            Some(&lunch),
+            "2027-01-04T08:00",
+        );
+        let other = "https://menu.example.test/other";
+        fixture.choose(other, "2027-01-04T09:00");
+        store
+            .set_usual_page(&hall(), UsualPage::Url(LUNCH), local("2027-01-04T10:00"))
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-04T10:00"), other);
+        store
+            .delete_slot(&hall(), &slot, local("2027-01-04T10:00"))
+            .unwrap();
+        store
+            .set_usual_page(&hall(), UsualPage::Url(EVENING), local("2027-01-04T10:00"))
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-04T10:00"), EVENING);
+    }
+
+    #[test]
+    fn a_workspace_chooses_its_time_zone_and_keeps_its_manual_changes() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let zone = |workspace: &str| {
+            let zone = store.time_zone(workspace).unwrap();
+            zone.iana_name().unwrap().to_owned()
+        };
+        assert_eq!(zone("here"), "Europe/Paris");
+        let lunch = fixture.page("Lunch");
+        fixture.add(
+            weekly(&EVERY_DAY),
+            ("11:30", "14:30"),
+            Some(&lunch),
+            "2027-01-04T08:00",
+        );
+        fixture.choose(EVENING, "2027-01-04T10:00");
+        // It is over in Paris, and must not hold in Martinique.
+        let now = local("2027-01-04T15:00");
+        assert_eq!(
+            store.set_time_zone("here", "Europe/Nowhere", now),
+            Err(ScheduleError::UnknownTimeZone)
+        );
+        store
+            .set_time_zone("here", "America/Martinique", now)
+            .unwrap();
+        assert_eq!(zone("here"), "America/Martinique");
+        assert_eq!(zone("elsewhere"), "Europe/Paris");
+        assert_eq!(fixture.page_at("2027-01-04T15:00"), "");
+        assert_eq!(fixture.page_at("2027-01-04T17:00"), LUNCH);
     }
 }
