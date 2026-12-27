@@ -139,6 +139,11 @@
     background: var(--repere, var(--color-kumo-interact));
   }
 
+  .pastille.plusieurs,
+  .creneau.alterne {
+    --repere: linear-gradient(light-dark(#6652b5, #9383d9) 33%, light-dark(#6a391e, #a77254) 33% 67%, light-dark(#9e3263, #dc7c9e) 67%);
+  }
+
   .creneau {
     position: relative;
     display: flex;

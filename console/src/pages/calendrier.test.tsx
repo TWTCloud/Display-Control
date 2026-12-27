@@ -14,7 +14,7 @@ const pages: PageEnregistree[] = [
   { id: "accueil", name: "Accueil", url: "https://resto.example.org/accueil", color: "sage" },
   { id: "midi", name: "Menu du midi", url: "https://resto.example.org/midi", color: "ochre" },
 ];
-const midi: Creneau = { id: "c1", page: "midi", off: false, weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30" };
+const midi: Creneau = { id: "c1", page: "midi", pages: [], off: false, weekdays: [1, 2, 3, 4, 5, 6], first: "2027-01-04", last: null, start: "11:30", end: "14:30" };
 const programme = (champs: Partial<Programme> = {}): Programme => ({
   id: "salle",
   switches_off: true,
@@ -59,7 +59,7 @@ test("une page changée à la main n’est pas annoncée comme le créneau prév
   expect(bandeau).toContain("jusqu’à 14:30");
 });
 
-const nuit: Creneau = { id: "nuit", page: null, off: true, weekdays: [1, 2, 3, 4, 5, 6, 7], first: "2027-01-04", last: null, start: "23:00", end: "07:00" };
+const nuit: Creneau = { id: "nuit", page: null, pages: [], off: true, weekdays: [1, 2, 3, 4, 5, 6, 7], first: "2027-01-04", last: null, start: "23:00", end: "07:00" };
 
 test("un écran éteint se reconnaît sans la couleur, et dit quand il se rallume", () => {
   const eteint = programme({
@@ -75,6 +75,15 @@ test("un écran éteint se reconnaît sans la couleur, et dit quand il se rallum
   expect(bandeau).toContain("Écran éteint");
   expect(bandeau).toContain("jusqu’à 7:00");
   expect(bandeau).not.toContain("Menu du midi");
+});
+
+test("des pages en alternance se reconnaissent sans la couleur", () => {
+  const tour: Creneau = { ...midi, page: null, pages: [{ page: "accueil", seconds: 30 }, { page: "midi", seconds: 15 }] };
+  const alterne = programme({ slots: [tour], now: { ...programme().now, page: { id: null, url: "", turns: 2 } } });
+  const semaine = renderToStaticMarkup(<Semaine programme={alterne} pages={pages} lundi={LUNDI} maintenant={MAINTENANT} ouvrir={rien} />);
+  expect(semaine).toContain("creneau alterne");
+  expect(semaine).toMatch(/<svg[^>]*>.*<\/svg>2 pages en alternance/);
+  expect(renderToStaticMarkup(<EnCeMoment programme={alterne} pages={pages} maintenant={MAINTENANT} />)).toContain("2 pages en alternance");
 });
 
 test("un écran éteint à la main ne promet pas de se rallumer", () => {
