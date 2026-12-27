@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Le programme des écrans : la semaine d’un seul, ou la journée de tous. */
 import { Button, LayerCard, LinkButton, Loader, Select, Tabs, cn } from "@cloudflare/kumo";
-import { ArrowClockwiseIcon, CaretLeftIcon, CaretRightIcon, CopyIcon, MonitorIcon, PlusIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CaretLeftIcon, CaretRightIcon, CopyIcon, MonitorIcon, PlusIcon, PowerIcon } from "@phosphor-icons/react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import type { Etat } from "../api/etat.ts";
 import { lireCopie, useProgrammes } from "../api/programmes.ts";
 import {
-  adresseDePage, ajouterJours, enMinutes, heure, jourDe, jourDuPassage, joursDeLaSemaine, jusqua, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, plageLibre, suite,
+  ETEINT, aLaMain, adresseDePage, ajouterJours, enMinutes, heure, jourDe, jourDuPassage, joursDeLaSemaine, jusqua, libelleJour, libelleSemaine, lundiDe, morceaux, nomDePageVue, plageLibre, suite,
   type PageEnregistree, type Programme, type Rafraichissement,
 } from "../calendrier.ts";
 import { EnTete, Etape, Message, Page } from "../composants.tsx";
@@ -147,7 +147,7 @@ export function Calendrier({ etat, segments }: { etat: Etat; segments: string[] 
           }
           bas={
             <>
-              <Legende />
+              <Legende eteint={programme.switches_off} />
               <HeureDuCalendrier fuseau={donnees.time_zone} ouvrir={ouvrir} />
             </>
           }
@@ -178,7 +178,7 @@ export function Calendrier({ etat, segments }: { etat: Etat; segments: string[] 
           <Journee ecrans={ecrans} programmes={programmes} pages={pages} jour={jour} maintenant={maintenant} ouvrir={ouvrir} />
         </Carte>
       )}
-      <FenetreCalendrier demande={demande} ecrans={ecrans} pages={pages} maintenant={maintenant} fermer={fermer} />
+      <FenetreCalendrier demande={demande} ecrans={ecrans} programmes={programmes} pages={pages} maintenant={maintenant} fermer={fermer} />
     </Page>
   );
 }
@@ -195,23 +195,30 @@ function Carte({ haut, bas, attend, children }: { haut: ReactNode; bas: ReactNod
 }
 
 export function EnCeMoment({ programme, pages, maintenant }: { programme: Programme; pages: readonly PageEnregistree[]; maintenant: string }) {
-  const { page, source, until } = programme.now;
+  const { page, off, until } = programme.now;
+  const change = aLaMain(programme);
+  const aChange = {
+    page: off ? null : t("changée à la main", "changed by hand"),
+    eteint: t("à la main", "by hand"),
+    rallume: t("écran rallumé à la main", "display turned back on by hand"),
+  };
+  const suite = [change && aChange[change], until && jusqua(until, maintenant)].filter(Boolean).join(", ");
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <i aria-hidden="true" className="size-[7px] rounded-full bg-kumo-brand" />
       {t("En ce moment :", "Right now:")}
-      <NomPage vue={page} pages={pages} className="font-medium text-kumo-default" />
-      {source === "manual" && t("changée à la main,", "changed by hand,")}
-      {until && jusqua(until, maintenant)}
+      <NomPage vue={off ? ETEINT : page} pages={pages} className="font-medium text-kumo-default" />
+      {suite}
     </span>
   );
 }
 
-function Legende() {
+function Legende({ eteint }: { eteint: boolean }) {
   return (
     <ul className="m-0 flex list-none flex-wrap gap-x-4.5 gap-y-1.5 p-0 @max-[860px]:hidden">
       <li className="flex items-center gap-2"><i aria-hidden="true" className="h-3.5 w-4.5 rounded bg-kumo-tint ring ring-kumo-line ring-inset" />{t("Chaque semaine", "Every week")}</li>
       <li className="flex items-center gap-2"><i aria-hidden="true" className="h-3.5 w-4.5 rounded bg-kumo-tint ring-[1.5px] ring-kumo-contrast ring-inset" />{t("Un seul jour", "One day only")}</li>
+      {eteint && <li className="flex items-center gap-2"><PowerIcon size={14} aria-hidden="true" />{t("Écran éteint", "Display off")}</li>}
       <li className="flex items-center gap-2"><ArrowClockwiseIcon size={14} aria-hidden="true" />{t("Page rafraîchie", "Page refreshed")}</li>
       <li className="flex items-center gap-2"><span aria-hidden="true" className="flex gap-0.5"><Pastille couleur="sage" /><Pastille couleur="ochre" /></span>{t("Une couleur par page", "One color per page")}</li>
     </ul>

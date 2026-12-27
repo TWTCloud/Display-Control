@@ -166,7 +166,7 @@ si la même page est encore affichée. Un écran éteint n’en a pas besoin : i
 
 ## Modèle de données
 
-Migration 13. Les noms sont indicatifs. Tout est rattaché à l’espace, comme les écrans.
+Migration 13, puis 14 pour l’extinction. Les noms sont indicatifs. Tout est rattaché à l’espace, comme les écrans.
 
 | Table | Contenu |
 | --- | --- |
@@ -255,7 +255,7 @@ faire.
 
 ### Étape 2 : alterner et éteindre
 
-1. **Éteindre**, pour les écrans qui le permettent. Le calendrier ne commande l’alimentation que d’un écran
+1. **Éteindre**, pour les écrans qui le permettent. **Écrit**, essai sur un vrai écran à faire. Le calendrier ne commande l’alimentation que d’un écran
    ayant au moins un créneau « Écran éteint » ; sinon, un écran éteint à la main le reste.
 2. **Alterner.** La page en cours se déduit de l’heure de début, sans compteur à garder. Le contrôleur envoie
    chaque changement ; à mesurer sur un petit appareil, car la page est rechargée à chaque tour. Si le résultat
@@ -293,6 +293,9 @@ faire.
   est un changement à la main.
 - **Écran local éteint ou débranché** : un ordre qui part au même moment peut attendre une dizaine de secondes,
   le temps que l’essai en cours échoue.
+- **Rallumage** : le calendrier rallume ce qu’il a éteint, même si le créneau est supprimé entre-temps. Un écran
+  éteint à la main reste éteint si son dernier créneau « Écran éteint » est supprimé ou terminé. La page est
+  envoyée avant l’allumage, pour ne pas revoir la précédente.
 - **Dernière nuit** : après minuit, un créneau commencé la veille ne se modifie plus « seulement ce jour-là ».
   Si une nuit est coupée en morceaux par un autre créneau, le morceau d’après minuit compte pour le lendemain :
   une copie qui commence ce jour-là le remplace. L’aperçu de la copie le montre.

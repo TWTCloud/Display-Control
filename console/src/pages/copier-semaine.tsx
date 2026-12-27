@@ -22,6 +22,8 @@ export interface DepartCopie {
 
 interface Props {
   ecrans: readonly Ecran[];
+  /** Ceux que TWT Cast peut éteindre et rallumer. */
+  eteignables: readonly string[];
   pages: readonly PageEnregistree[];
   depart: DepartCopie;
   ouvert: boolean;
@@ -30,7 +32,7 @@ interface Props {
 
 const nombre = ({ slots, refreshes }: Extrait) => slots.length + refreshes.length;
 
-export function CopierSemaine({ ecrans, pages, depart, ouvert, fermer }: Props) {
+export function CopierSemaine({ ecrans, eteignables, pages, depart, ouvert, fermer }: Props) {
   const { lundi, sources, cible } = depart;
   const [source, setSource] = useState(depart.source);
   const [copie, setCopie] = useState(depart.copie);
@@ -43,6 +45,7 @@ export function CopierSemaine({ ecrans, pages, depart, ouvert, fermer }: Props) 
   const nomSource = nomDe(source);
   const cibles = copie.displays.filter((e) => choisis.includes(e.id));
   const remplaces = cibles.filter((e) => nombre(e.replaced) > 0);
+  const toujoursAllumes = copie.program.slots.some((creneau) => creneau.off) ? cibles.filter((e) => !eteignables.includes(e.id)) : [];
   const aCopier = vers === "ecrans" ? copie.program : copie.next_week;
   const possible = nombre(aCopier) > 0 && (vers === "suivante" || (cibles.length > 0 && cibles.every((e) => e.showable)));
 
@@ -119,6 +122,16 @@ export function CopierSemaine({ ecrans, pages, depart, ouvert, fermer }: Props) 
                       )}
                     </Note>
                   )
+                )}
+                {toujoursAllumes.length > 0 && (
+                  <Message
+                    ton="alert"
+                    titre={t("« Écran éteint » ne sera pas copié", "“Display off” will not be copied")}
+                    texte={t(
+                      `${noms(toujoursAllumes.map((e) => nomDe(e.id)))} ne ${toujoursAllumes.length > 1 ? "peuvent" : "peut"} pas s’éteindre depuis TWT Cast. À ces heures-là, la page habituelle s’affichera.`,
+                      `${noms(toujoursAllumes.map((e) => nomDe(e.id)))} cannot be turned off from TWT Cast. At those times, the usual page will be shown.`,
+                    )}
+                  />
                 )}
                 {remplaces.map(({ id, replaced }) => (
                   <Lignes key={id} titre={seraRemplace(nombre(replaced), nomDe(id))} extrait={replaced} pages={pages} />

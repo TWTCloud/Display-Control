@@ -17,7 +17,8 @@ use crate::relay::dashboard_ui::present_url;
 use crate::schedule::{Days, Refresh, Slot};
 use crate::storage::displays::Display;
 use crate::storage::schedules::{
-    Conflict, Excerpt, Program, Reach, SavedPage, ScheduleError, Screen, SlotPage, UsualPage,
+    Conflict, Excerpt, Program, Reach, SavedPage, ScheduleError, Screen, SlotContent, SlotPage,
+    UsualPage,
 };
 
 use super::access::{View, blocking, form_or_default};
@@ -147,23 +148,33 @@ impl Week {
 
         let manual = program.manual_at(self.now);
         let current = schedule.slot_at(self.now);
+        let power = program.power_at(self.now);
+        // Someone switched it off, and no slot will switch it on again.
+        let left_off = power.is_none() && program.power == "off";
         let until = match manual {
+            _ if left_off => None,
             Some(manual) => schedule.next_change(manual.at),
             None => schedule.next_change(self.now),
         };
         json!({
             "id": display.id,
+            "switches_off": display.switches_off(),
             "usual": page(&program.usual_url),
             "now": {
                 "page": page(program.page_at(self.now)),
+                "off": left_off || power == Some("off"),
                 "source": match (manual, current) {
+                    _ if left_off => "manual",
                     (Some(_), _) => "manual",
                     (None, Some(_)) => "slot",
                     (None, None) => "usual",
                 },
                 "slot": current.map(|slot| &slot.id),
                 "until": until.map(clock),
-                "then": until.map(|instant| page(program.scheduled_page_at(instant))),
+                "then": until.map(|instant| match program.scheduled_page_at(instant) {
+                    Some(url) => page(url),
+                    None => json!({ "id": null, "url": "", "off": true }),
+                }),
             },
             "slots": schedule.slots.iter().map(slot).collect::<Vec<_>>(),
             "runs": schedule
@@ -204,6 +215,7 @@ fn describe_slot(slot: &Slot, page: &SlotPage) -> Value {
     let mut body = describe_days(&slot.days);
     body["id"] = json!(slot.id);
     body["page"] = json!(page.id());
+    body["off"] = json!(*page == SlotPage::Off);
     body["start"] = json!(hour(slot.start));
     body["end"] = json!(hour(slot.end));
     body
@@ -239,6 +251,8 @@ fn minutes(time: DateTime) -> String {
 #[serde(default)]
 struct ScheduleForm {
     csrf: String,
+    /// `off` to switch the display off. Empty to show `page`.
+    action: String,
     /// A saved page. Empty for the usual page.
     page: String,
     url: String,
@@ -322,6 +336,15 @@ impl ScheduleForm {
             return Err(Refusal::Past);
         }
         Ok(days)
+    }
+
+    fn content(&self, display: &Display) -> Result<SlotContent<'_>, Refusal> {
+        match (self.action.as_str(), self.page()) {
+            ("off", _) if display.switches_off() => Ok(SlotContent::Off),
+            ("off", _) => Err(Refusal::Power),
+            (_, Some(page)) => Ok(SlotContent::Page(page)),
+            (_, None) => Ok(SlotContent::Usual),
+        }
     }
 
     fn page(&self) -> Option<&str> {
@@ -441,7 +464,7 @@ async fn change_slot(
             &slot,
             form.reach(today)?,
             &form.slot(today)?,
-            form.page(),
+            form.content(&display)?,
             &listed(&form.giving_way),
             now,
         )?;
@@ -532,7 +555,7 @@ fn add_slot(app: &App, display: &Display, form: &ScheduleForm) -> Result<Message
     app.schedules.add_slot(
         &screen(display),
         &slot,
-        form.page(),
+        form.content(display)?,
         &listed(&form.giving_way),
         now,
     )?;
@@ -670,7 +693,7 @@ fn copy_program(app: &App, source: &Display, form: &ScheduleForm) -> Result<Mess
     for id in targets {
         let display = app.displays.store().get(&source.workspace_id, id)?;
         program_showable(app, &display, &program)?;
-        screens.push(screen(&display));
+        screens.push((screen(&display), display.switches_off()));
         labels.push(display.label);
     }
     let replaced: Vec<_> = listed(&form.replaced)
@@ -694,7 +717,7 @@ fn copy_program(app: &App, source: &Display, form: &ScheduleForm) -> Result<Mess
 fn program_showable(app: &App, display: &Display, program: &Excerpt) -> Result<(), Refusal> {
     program.slots.iter().try_for_each(|(_, page)| match page {
         SlotPage::Saved { url, .. } => showable(app, display, url),
-        SlotPage::Usual => Ok(()),
+        SlotPage::Usual | SlotPage::Off => Ok(()),
     })
 }
 

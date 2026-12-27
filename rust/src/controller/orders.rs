@@ -74,13 +74,14 @@ impl ScreenOrders {
         // A slot may start while the screen is busy: this order came before it.
         let now = Timestamp::now();
         let _turn = self.turns.take(&screen.id).await;
-        let action = order.action.clone();
+        let (action, value) = (order.action.clone(), order.value.clone());
         let queued = self.deliver(order, &display.transport).await?;
         let schedules = self.schedules.clone();
         blocking(move || {
             match action.as_str() {
                 "url" | "reset" => schedules.page_chosen(&screen, now)?,
                 "refresh" => schedules.page_loaded(&screen, now)?,
+                "power" => schedules.power_chosen(&screen, &value, now)?,
                 _ => {}
             }
             Ok(())

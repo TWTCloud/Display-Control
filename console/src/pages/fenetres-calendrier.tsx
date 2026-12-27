@@ -41,6 +41,7 @@ export function useFenetreCalendrier() {
 
 interface Contexte {
   ecrans: readonly Ecran[];
+  programmes: readonly Programme[];
   pages: readonly PageEnregistree[];
   maintenant: string;
   fermer: () => void;
@@ -50,9 +51,10 @@ export function FenetreCalendrier({ demande, ...contexte }: Contexte & { demande
   return demande && <Fenetre key={demande.numero} {...contexte} sujet={demande.sujet} ouvert={demande.ouvert} />;
 }
 
-function Fenetre({ sujet, ecrans, pages, maintenant, ouvert, fermer }: Contexte & { sujet: Sujet; ouvert: boolean }) {
+function Fenetre({ sujet, ecrans, programmes, pages, maintenant, ouvert, fermer }: Contexte & { sujet: Sujet; ouvert: boolean }) {
   const cadre = { ouvert, fermer };
-  const commun = { ...cadre, ecrans, pages, maintenant };
+  const eteignables = programmes.filter((p) => p.switches_off).map((p) => p.id);
+  const commun = { ...cadre, ecrans, eteignables, pages, maintenant };
   if (sujet.nom === "ajout") return <FenetreCreneau {...commun} depart={sujet.depart} />;
   if (sujet.nom === "creneau") return <FenetreCreneau {...commun} depart={{ ecran: sujet.programme.id, jour: sujet.jour }} existant={sujet} />;
   if (sujet.nom === "copie") return <CopierSemaine {...commun} depart={sujet.depart} />;

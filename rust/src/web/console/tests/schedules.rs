@@ -87,9 +87,11 @@ async fn a_display_without_a_schedule_shows_its_usual_page() {
         body["displays"][0],
         json!({
             "id": "hall",
+            "switches_off": true,
             "usual": usual,
             "now": {
-                "page": usual, "source": "usual", "slot": null, "until": null, "then": null,
+                "page": usual, "off": false, "source": "usual", "slot": null, "until": null,
+                "then": null,
             },
             "slots": [],
             "runs": [],
@@ -130,11 +132,11 @@ async fn a_week_is_filled_from_the_console() {
         json!([
             {
                 "id": null, "page": lunch, "weekdays": [1, 3], "first": MONDAY, "last": null,
-                "start": "11:30", "end": "14:30",
+                "start": "11:30", "end": "14:30", "off": false,
             },
             {
                 "id": null, "page": null, "weekdays": [], "first": "2045-01-04",
-                "last": "2045-01-04", "start": "12:00", "end": "13:00",
+                "last": "2045-01-04", "start": "12:00", "end": "13:00", "off": false,
             },
         ])
     );
@@ -461,6 +463,74 @@ async fn a_week_is_copied_after_showing_what_it_replaces() {
 }
 
 #[tokio::test]
+async fn a_display_someone_switched_off_does_not_tell_when_it_comes_back() {
+    let restaurant = Restaurant::new().await;
+    let lunch = &restaurant.lunch;
+    let later = format!("page={lunch}&weekdays=1&first={MONDAY}&start=11:30&end=14:30");
+    restaurant.accepted(&format!("{HALL}/slots"), &later).await;
+    let database = restaurant.bench.database();
+    database
+        .execute("UPDATE displays SET power='off' WHERE id='hall'", [])
+        .unwrap();
+    assert_eq!(
+        restaurant.hall("").await["now"],
+        json!({
+            "page": { "id": null, "url": USUAL },
+            "off": true,
+            "source": "manual",
+            "slot": null,
+            "until": null,
+            "then": null,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_display_is_switched_off_by_its_schedule_if_it_can_be() {
+    let restaurant = Restaurant::new().await;
+    let night = format!("action=off&weekdays=1&first={MONDAY}&start=23:00&end=07:00");
+    let slots = format!("{HALL}/slots");
+    restaurant.accepted(&slots, &night).await;
+    // Every day from now on: it is off as this test runs.
+    let always = "action=off&weekdays=1,2,3,4,5,6,7&first=2020-01-01&start=00:00&end=00:00";
+    let refused = restaurant.post(&slots, always).await.json();
+    assert_eq!(refused["conflict"]["slot"]["off"], true);
+    let slot = refused["conflict"]["slot"]["id"].as_str().unwrap();
+    let change = format!("{slots}/{slot}");
+    restaurant.accepted(&change, always).await;
+    let hall = restaurant.hall("").await;
+    assert_eq!(hall["slots"][0]["off"], true);
+    assert_eq!(hall["slots"][0]["page"], Value::Null);
+    let now = &hall["now"];
+    assert_eq!(
+        (&now["off"], &now["source"]),
+        (&json!(true), &json!("slot"))
+    );
+    assert_eq!(now["page"], json!({ "id": null, "url": USUAL }));
+    let off = json!({ "id": null, "url": "", "off": true });
+    assert_eq!(now["then"], off);
+
+    let window = restaurant.post(&format!("{WINDOW}/slots"), &night).await;
+    assert_eq!(
+        (window.status, window.json()["error"].clone()),
+        (422, json!("power_unavailable"))
+    );
+    let window = restaurant.read("display=window").await["displays"][0].take();
+    assert_eq!(window["switches_off"], false);
+
+    // The rest of the schedule is copied without the nights.
+    let lunch = &restaurant.lunch;
+    let single = format!("page={lunch}&weekdays=&first={MONDAY}&start=11:30&end=14:30");
+    restaurant.accepted(&slots, &single).await;
+    let fields = format!("first={MONDAY}&displays=window");
+    restaurant.accepted(&format!("{HALL}/copy"), &fields).await;
+    let window = restaurant.read("display=window").await["displays"][0].take();
+    let copied = window["slots"].as_array().unwrap();
+    assert_eq!(copied.len(), 1);
+    assert_eq!(copied[0]["page"], *lunch);
+}
+
+#[tokio::test]
 async fn a_copy_is_refused_where_its_pages_cannot_be_shown() {
     let restaurant = Restaurant::new().await;
     let workspace = restaurant.bench.app.accounts.origin_workspace().unwrap();
@@ -526,6 +596,7 @@ async fn a_page_someone_chose_is_shown_with_its_end_until_the_schedule_resumes()
         restaurant.window().await,
         json!({
             "page": { "id": null, "url": OTHER },
+            "off": false,
             "source": "manual",
             "slot": null,
             "until": "2045-01-02T11:30",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Désigner une page enregistrée, ou en enregistrer une nouvelle au passage. */
 import { Button, Input, Select, cn } from "@cloudflare/kumo";
+import { PowerIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { relire, soumettre } from "../api/etat.ts";
 import { nomDePageVue, pageDe, type Couleur, type PageEnregistree, type PageVue } from "../calendrier.ts";
@@ -11,11 +12,11 @@ export function Pastille({ couleur }: { couleur: Couleur | undefined }) {
   return <i aria-hidden="true" className={cn("pastille", couleur && `page-${couleur}`)} />;
 }
 
-/** Le nom d’une page, avec sa couleur. */
+/** Le nom d’une page, avec sa couleur, ou celui d’un écran éteint. */
 export function NomPage({ vue, pages, suite, className }: { vue: PageVue; pages: readonly PageEnregistree[]; suite?: string; className?: string }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
-      <Pastille couleur={pageDe(vue, pages)?.color} />
+      {vue.off ? <PowerIcon size={14} aria-hidden="true" className="shrink-0" /> : <Pastille couleur={pageDe(vue, pages)?.color} />}
       <span className="min-w-0 truncate">{nomDePageVue(vue, pages)}</span>
       {suite && <span className="shrink-0 text-kumo-subtle">{suite}</span>}
     </span>

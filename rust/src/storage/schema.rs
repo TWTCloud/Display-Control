@@ -14,7 +14,7 @@ use super::{
     restore_schema, schedules, version,
 };
 
-pub const LATEST: i64 = 13;
+pub const LATEST: i64 = 14;
 
 type Step = fn(&Connection, i64) -> rusqlite::Result<()>;
 
@@ -32,6 +32,7 @@ const STEPS: [Step; LATEST as usize] = [
     api_tokens::migrate,
     account_sessions::migrate,
     schedules::migrate,
+    schedules::migrate_power,
 ];
 
 #[derive(Debug, Error)]

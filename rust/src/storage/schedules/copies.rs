@@ -15,6 +15,7 @@ use super::{
 use crate::schedule::{Days, Refresh, Slot};
 
 /// Part of what is planned on a display.
+#[derive(Clone)]
 pub struct Excerpt {
     pub slots: Vec<(Slot, SlotPage)>,
     pub refreshes: Vec<Refresh>,
@@ -37,26 +38,28 @@ impl ScheduleStore {
 
     /// From `day` on, the other displays follow what is planned on `from`. The
     /// days before stay as they were. `replaced` is what someone agreed to lose:
-    /// nothing changes if it is no longer what would be.
+    /// nothing changes if it is no longer what would be. A display that cannot
+    /// be switched off, which `to` says, is left without the slots that do it.
     pub fn copy_program(
         &self,
         from: &Screen,
-        to: &[Screen],
+        to: &[(Screen, bool)],
         day: Date,
         replaced: &[String],
         now: Timestamp,
     ) -> Result<(), ScheduleError> {
-        if to.contains(from) {
+        let screens: Vec<_> = to.iter().map(|(screen, _)| screen.clone()).collect();
+        if screens.contains(from) {
             return Err(ScheduleError::UnknownDisplay);
         }
         self.write(|db| {
             let copied = planned_from(db, from, day)?;
-            for screen in to {
+            for screen in &screens {
                 start_program(db, screen, now)?;
             }
-            self.keeping_manual_changes(db, to, now, |db| {
+            self.keeping_manual_changes(db, &screens, now, |db| {
                 let mut left: BTreeSet<_> = replaced.iter().map(String::as_str).collect();
-                for screen in to {
+                for screen in &screens {
                     let lost = planned_from(db, screen, day)?;
                     if !lost.ids().all(|id| left.remove(id)) {
                         return Err(ScheduleError::Changed);
@@ -66,7 +69,11 @@ impl ScheduleStore {
                 if !left.is_empty() {
                     return Err(ScheduleError::Changed);
                 }
-                to.iter().try_for_each(|screen| {
+                to.iter().try_for_each(|(screen, switches_off)| {
+                    let mut copied = copied.clone();
+                    if !switches_off {
+                        stay_on(&mut copied);
+                    }
                     let mut kept = slots(db, screen)?;
                     // The last night may still run: a single day must not hide
                     // its end, even if it repeats.
@@ -75,7 +82,8 @@ impl ScheduleStore {
                     add(db, screen, &copied, &kept, now)
                 })
             })?;
-            to.iter()
+            screens
+                .iter()
                 .try_for_each(|screen| few_enough_slots(db, screen, now))
         })
     }
@@ -104,6 +112,21 @@ impl ScheduleStore {
             let copied = a_week_later(db, screen, week, today)?;
             add(db, screen, &copied, &slots(db, screen)?, now)
         })
+    }
+}
+
+/// The usual page is shown instead of switching the display off. On a single
+/// day, it still goes before what repeats.
+fn stay_on(copied: &mut Excerpt) {
+    let single_or_shown =
+        |slot: &Slot, page: &SlotPage| *page != SlotPage::Off || matches!(slot.days, Days::Once(_));
+    copied
+        .slots
+        .retain(|(slot, page)| single_or_shown(slot, page));
+    for (_, page) in &mut copied.slots {
+        if *page == SlotPage::Off {
+            *page = SlotPage::Usual;
+        }
     }
 }
 
@@ -154,7 +177,7 @@ fn add(
     now: Timestamp,
 ) -> Result<(), ScheduleError> {
     for (slot, page) in &copied.slots {
-        insert_apart(db, screen, slot, page.id(), kept)?;
+        insert_apart(db, screen, slot, page.content(), kept)?;
     }
     for refresh in &copied.refreshes {
         insert_refresh(db, screen, refresh, now)?;
