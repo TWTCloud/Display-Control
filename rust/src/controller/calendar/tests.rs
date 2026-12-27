@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::net::TcpListener;
+
+use axum::extract::Path;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use axum_server::tls_rustls::RustlsConfig;
+use data_encoding::HEXLOWER;
+use jiff::civil::{Date, DateTime, Weekday};
+use jiff::tz::TimeZone;
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+use tempfile::{TempDir, tempdir};
+
+use crate::auth::secrets::Secrets;
+use crate::controller::displays::DisplayService;
+use crate::entitlements::{Mode, Settings};
+use crate::remote::{hub::RemoteHub, store::RemoteStore};
+use crate::schedule::{Days, Refresh, Slot};
+use crate::storage::schedules::ScheduleStore;
+use crate::storage::{DATABASE_NAME, connect, schema};
+
+use super::*;
+
+const USUAL: &str = "https://menu.example.test/usual";
+const LUNCH: &str = "https://menu.example.test/lunch";
+const OTHER: &str = "https://menu.example.test/other";
+const ORIGIN: &str = "https://controller.example.test";
+
+/// Nothing listens there: a local display that is switched off at the wall.
+const AWAY: &str = "https://127.0.0.1:9";
+
+type Asked = Arc<std::sync::Mutex<Vec<String>>>;
+
+/// The agent of a local display that answers. Returns its address, its
+/// fingerprint and what it was asked.
+async fn agent(directory: &std::path::Path) -> (String, String, Asked) {
+    let certificate = directory.join("agent.pem");
+    let key = directory.join("agent.key");
+    let output = std::process::Command::new("openssl")
+        .args([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        ])
+        .args(["-subj", "/CN=fixture.example", "-out"])
+        .arg(&certificate)
+        .arg("-keyout")
+        .arg(&key)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let pem = std::fs::read(certificate).unwrap();
+    let der = rustls_pemfile::certs(&mut pem.as_slice()).next().unwrap();
+    let fingerprint = HEXLOWER.encode(&Sha256::digest(der.unwrap()));
+    let config = RustlsConfig::from_pem(pem, std::fs::read(key).unwrap())
+        .await
+        .unwrap();
+
+    let asked = Asked::default();
+    let orders = Arc::clone(&asked);
+    let state = || async { Json(json!({"revision": 0, "url": USUAL, "power": "on"})) };
+    let order = move |Path((_, action)): Path<(String, String)>, Json(body): Json<Value>| async move {
+        let url = body["url"].as_str().unwrap_or(&action).to_owned();
+        orders.lock().unwrap().push(url);
+        Json(json!({"revision": body["desired_revision"]}))
+    };
+    let router = Router::new()
+        .route("/v1/displays/{id}", get(state))
+        .route("/v1/displays/{id}/{action}", post(order.clone()).put(order));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = format!("https://{}", listener.local_addr().unwrap());
+    let server = axum_server::from_tcp_rustls(listener, config).unwrap();
+    tokio::spawn(server.serve(router.into_make_service()));
+    (address, fingerprint, asked)
+}
+
+struct Bench {
+    orders: Arc<ScreenOrders>,
+    db: Connection,
+    directory: TempDir,
+}
+
+fn screen(id: &str) -> Screen {
+    Screen {
+        workspace: "here".into(),
+        id: id.into(),
+    }
+}
+
+/// A time read on a clock in Paris.
+fn local(value: &str) -> Timestamp {
+    let time: DateTime = value.parse().unwrap();
+    time.in_tz("Europe/Paris").unwrap().timestamp()
+}
+
+fn every_day() -> Days {
+    Days::Weekly {
+        weekdays: vec![
+            Weekday::Monday,
+            Weekday::Tuesday,
+            Weekday::Wednesday,
+            Weekday::Thursday,
+            Weekday::Friday,
+            Weekday::Saturday,
+            Weekday::Sunday,
+        ],
+        first: Date::constant(2026, 1, 1),
+        last: None,
+    }
+}
+
+impl Bench {
+    /// `hall` is reached over the Internet, `bar` on the local network. Both
+    /// are away.
+    fn new() -> Self {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join(DATABASE_NAME);
+        schema::migrate(&path, 100).unwrap();
+        let secrets = Secrets::load(directory.path()).unwrap();
+        let db = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        db.execute_batch(&format!(
+            "INSERT INTO workspaces (id, created_at) VALUES ('here', 1);
+             INSERT INTO displays (id, agent_url, agent_fingerprint, display_id, label, ticket,
+                state, url, power, workspace_id, transport)
+             VALUES ('hall', '', '', 'HDMI-1', 'Hall', 't-hall', 'paired', '{USUAL}', 'on',
+                'here', 'remote'),
+                ('bar', '{AWAY}', '{}', 'HDMI-1', 'Bar', 't-bar', 'paired', '{USUAL}', 'on',
+                'here', 'lan');",
+            "ab".repeat(32)
+        ))
+        .unwrap();
+        db.execute(
+            "UPDATE displays SET token = ? WHERE id = 'bar'",
+            [secrets.seal(b"agent-token")],
+        )
+        .unwrap();
+        let mut entitlements = Settings::from_environment().unwrap();
+        entitlements.mode = Mode::AllowAll;
+        let remote = RemoteStore::new(path.clone(), ORIGIN.into(), entitlements);
+        Self {
+            orders: Arc::new(ScreenOrders {
+                displays: Arc::new(DisplayService::new(
+                    path.clone(),
+                    ORIGIN.into(),
+                    "FINGERPRINT".into(),
+                )),
+                remote: Arc::new(RemoteHub::new(remote, ORIGIN.into(), None)),
+                reader: None,
+                secrets: Arc::new(secrets),
+                schedules: ScheduleStore::new(path, TimeZone::get("Europe/Paris").unwrap()),
+                turns: Default::default(),
+            }),
+            db,
+            directory,
+        }
+    }
+
+    fn lunch(&self, id: &str, start: &str, end: &str) {
+        let schedules = &self.orders.schedules;
+        let page = schedules
+            .pages("here")
+            .unwrap()
+            .pop()
+            .unwrap_or_else(|| schedules.add_page("here", "Lunch", LUNCH).unwrap());
+        let slot = Slot {
+            id: String::new(),
+            days: every_day(),
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+        };
+        schedules
+            .add_slot(
+                &screen(id),
+                &slot,
+                Some(&page.id),
+                local("2027-01-04T08:00"),
+            )
+            .unwrap();
+    }
+
+    fn refresh(&self, id: &str, time: &str) {
+        let refresh = Refresh {
+            days: every_day(),
+            time: time.parse().unwrap(),
+        };
+        self.orders
+            .schedules
+            .add_refresh(&screen(id), &refresh, local("2027-01-04T08:00"))
+            .unwrap();
+    }
+
+    /// Where the agent of a local display is reached.
+    fn moves(&self, id: &str, address: &str, fingerprint: &str) {
+        self.db
+            .execute(
+                "UPDATE displays SET agent_url = ?, agent_fingerprint = ? WHERE id = ?",
+                [address, fingerprint, id],
+            )
+            .unwrap();
+    }
+
+    /// The calendar has its own handle on the same services.
+    fn calendar(&self, changed: &Arc<Notify>) -> Calendar {
+        let orders = ScreenOrders {
+            displays: Arc::clone(&self.orders.displays),
+            remote: Arc::clone(&self.orders.remote),
+            reader: None,
+            secrets: Arc::clone(&self.orders.secrets),
+            schedules: self.orders.schedules.clone(),
+            turns: Arc::clone(&self.orders.turns),
+        };
+        Calendar::start(orders, Arc::clone(changed))
+    }
+
+    /// When the program changes next, and what went wrong.
+    async fn follow(&self, at: &str) -> (Option<Timestamp>, Result<(), String>) {
+        self.follow_on("hall", at).await
+    }
+
+    async fn follow_on(&self, id: &str, at: &str) -> (Option<Timestamp>, Result<(), String>) {
+        follow(&self.orders, &screen(id), local(at)).await
+    }
+
+    async fn order(&self, action: &str, value: &str) {
+        self.orders
+            .send(Order {
+                workspace: "here".into(),
+                display_id: "hall".into(),
+                action: action.into(),
+                value: value.into(),
+            })
+            .await
+            .unwrap();
+    }
+
+    /// The page and the number of orders the screen was given.
+    fn asked(&self, id: &str) -> (String, i64) {
+        self.db
+            .query_row(
+                "SELECT url, revision FROM displays WHERE id = ?",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    fn refreshed_at(&self) -> Option<Timestamp> {
+        let program = self.orders.schedules.program(&screen("hall")).unwrap();
+        program.unwrap().refreshed_at
+    }
+
+    async fn until(&self, id: &str, url: &str) {
+        for _ in 0..200 {
+            if self.asked(id).0 == url {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{id} still shows {}", self.asked(id).0);
+    }
+}
+
+#[tokio::test]
+async fn a_screen_is_only_sent_what_changes() {
+    let bench = Bench::new();
+    let (_, before) = bench.asked("hall");
+    assert_eq!(bench.follow("2027-01-04T12:00").await, (None, Ok(())));
+    assert_eq!(bench.asked("hall"), (USUAL.into(), before));
+
+    bench.lunch("hall", "11:30", "14:30");
+    let noon = (Some(local("2027-01-04T11:30")), Ok(()));
+    assert_eq!(bench.follow("2027-01-04T09:00").await, noon);
+    assert_eq!(bench.asked("hall"), (USUAL.into(), before));
+
+    let end = (Some(local("2027-01-04T14:30")), Ok(()));
+    for at in ["2027-01-04T11:30", "2027-01-04T12:00"] {
+        assert_eq!(bench.follow(at).await, end);
+        assert_eq!(bench.asked("hall"), (LUNCH.into(), before + 1));
+    }
+    // The controller was off during a whole day: only the current page is sent.
+    bench.follow("2027-01-05T18:00").await.1.unwrap();
+    assert_eq!(bench.asked("hall"), (USUAL.into(), before + 2));
+}
+
+#[tokio::test]
+async fn a_screen_without_a_chosen_page_returns_to_the_one_it_opened() {
+    let bench = Bench::new();
+    bench
+        .db
+        .execute("UPDATE displays SET url = '' WHERE id = 'hall'", [])
+        .unwrap();
+    bench.lunch("hall", "11:30", "14:30");
+    bench.follow("2027-01-04T12:00").await.1.unwrap();
+    assert_eq!(bench.asked("hall").0, LUNCH);
+    bench.follow("2027-01-04T15:00").await.1.unwrap();
+    assert_eq!(bench.asked("hall").0, "");
+}
+
+#[tokio::test]
+async fn a_page_someone_chose_stays_until_the_next_change() {
+    let bench = Bench::new();
+    // Slots around the current time, since an order is recorded now.
+    let now = Timestamp::now();
+    let clock = |minutes: i64| {
+        let time = now + jiff::SignedDuration::from_mins(minutes);
+        let time = time.in_tz("Europe/Paris").unwrap().time();
+        format!("{:02}:{:02}", time.hour(), time.minute())
+    };
+    bench.lunch("hall", &clock(-60), &clock(60));
+    let at = |minutes: i64| now + jiff::SignedDuration::from_mins(minutes);
+    let hall = screen("hall");
+    follow(&bench.orders, &hall, now).await.1.unwrap();
+    assert_eq!(bench.asked("hall").0, LUNCH);
+
+    bench.order("url", &format!("  {OTHER} ")).await;
+    follow(&bench.orders, &hall, at(30)).await.1.unwrap();
+    assert_eq!(bench.asked("hall").0, OTHER);
+
+    follow(&bench.orders, &hall, at(61)).await.1.unwrap();
+    assert_eq!(bench.asked("hall").0, USUAL);
+    let program = bench.orders.schedules.program(&hall).unwrap().unwrap();
+    assert_eq!(program.manual, None);
+}
+
+#[tokio::test]
+async fn a_missed_refresh_is_caught_up_once_and_only_for_the_same_page() {
+    let bench = Bench::new();
+    bench.refresh("hall", "07:00");
+    let seven = |day: &str| Some(local(&format!("{day}T07:00")));
+    let planned = bench.follow("2027-01-04T09:00").await;
+    assert_eq!(planned, (seven("2027-01-05"), Ok(())));
+
+    // The screen is away: it stays due.
+    let away = (seven("2027-01-06"), Err("display_offline".to_owned()));
+    assert_eq!(bench.follow("2027-01-05T07:00").await, away);
+    assert_eq!(bench.follow("2027-01-05T09:00").await, away);
+
+    // It got another page since: nothing is left to refresh.
+    bench.lunch("hall", "11:30", "14:30");
+    bench.follow("2027-01-05T12:00").await.1.unwrap();
+    assert_eq!(bench.refreshed_at(), Some(local("2027-01-05T12:00")));
+    bench.follow("2027-01-05T13:00").await.1.unwrap();
+
+    // A screen that is off loads its page when it is switched on.
+    bench.follow("2027-01-05T15:00").await.1.unwrap();
+    bench
+        .db
+        .execute("UPDATE displays SET power = 'off' WHERE id = 'hall'", [])
+        .unwrap();
+    bench.follow("2027-01-06T07:00").await.1.unwrap();
+    assert_eq!(bench.refreshed_at(), Some(local("2027-01-06T07:00")));
+}
+
+#[tokio::test]
+async fn a_screen_is_refreshed_once_and_one_that_cannot_be_is_left_alone() {
+    let bench = Bench::new();
+    let (address, fingerprint, asked) = agent(bench.directory.path()).await;
+    bench.moves("bar", &address, &fingerprint);
+    bench.refresh("bar", "07:00");
+    for at in ["2027-01-05T07:00", "2027-01-05T07:01", "2027-01-05T09:00"] {
+        bench.follow_on("bar", at).await.1.unwrap();
+    }
+    assert_eq!(*asked.lock().unwrap(), ["refresh"]);
+
+    bench
+        .db
+        .execute(
+            "UPDATE displays SET protocol_major = 2, capabilities = '[\"content.navigate\"]'
+             WHERE id = 'hall'",
+            [],
+        )
+        .unwrap();
+    bench.refresh("hall", "07:00");
+    bench.follow("2027-01-05T07:00").await.1.unwrap();
+    assert_eq!(bench.refreshed_at(), Some(local("2027-01-05T07:00")));
+}
+
+#[tokio::test]
+async fn an_order_waits_for_the_calendar_and_counts_from_when_it_was_given() {
+    let bench = Bench::new();
+    bench.lunch("hall", "00:00", "00:00");
+    let before = bench.asked("hall");
+    let turn = bench.orders.turns.take("hall").await;
+    let orders = Arc::clone(&bench.orders);
+    let given = tokio::spawn(async move {
+        let order = Order {
+            workspace: "here".into(),
+            display_id: "hall".into(),
+            action: "url".into(),
+            value: OTHER.into(),
+        };
+        orders
+            .send(order)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.code)
+    });
+    let orders = Arc::clone(&bench.orders);
+    let followed =
+        tokio::spawn(async move { follow(&orders, &screen("hall"), Timestamp::now()).await });
+    // Times are kept in seconds.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(bench.asked("hall"), before);
+    let released = Timestamp::now().as_second();
+    drop(turn);
+    given.await.unwrap().unwrap();
+    followed.await.unwrap().1.unwrap();
+    let program = bench.orders.schedules.program(&screen("hall")).unwrap();
+    let manual = program.unwrap().manual.unwrap();
+    assert_eq!(manual.url, OTHER);
+    assert!(manual.at.as_second() < released);
+}
+
+#[tokio::test]
+async fn the_starting_page_someone_asked_for_is_a_manual_change() {
+    let bench = Bench::new();
+    bench.lunch("hall", "00:00", "00:00");
+    bench.order("reset", "").await;
+    let program = bench.orders.schedules.program(&screen("hall")).unwrap();
+    assert_eq!(program.unwrap().manual.unwrap().url, "");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_silent_local_screen_does_not_hold_the_others() {
+    let bench = Bench::new();
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("https://{}", silent.local_addr().unwrap());
+    bench.moves("bar", &address, &"ab".repeat(32));
+    bench
+        .db
+        .execute(
+            "INSERT INTO displays (id, agent_url, agent_fingerprint, display_id, label, ticket,
+                state, url, power, workspace_id, transport, token)
+             SELECT 'shop', '', '', 'HDMI-1', 'Shop', 't-shop', state, url, power, workspace_id,
+                transport, token FROM displays WHERE id = 'bar'",
+            [],
+        )
+        .unwrap();
+    let (address, fingerprint, asked) = agent(bench.directory.path()).await;
+    bench.moves("shop", &address, &fingerprint);
+    bench.lunch("bar", "00:00", "00:00");
+    let changed = Arc::new(Notify::new());
+    let calendar = bench.calendar(&changed);
+    // The silent screen is being asked.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let started = Instant::now();
+    bench.lunch("shop", "00:00", "00:00");
+    changed.notify_one();
+    bench.until("shop", LUNCH).await;
+    let order = Order {
+        workspace: "here".into(),
+        display_id: "shop".into(),
+        action: "url".into(),
+        value: OTHER.into(),
+    };
+    assert!(bench.orders.send(order).await.is_ok());
+    assert_eq!(*asked.lock().unwrap(), [LUNCH, OTHER]);
+    assert!(started.elapsed() < Duration::from_secs(3));
+    calendar.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_new_schedule_applies_at_once() {
+    let bench = Bench::new();
+    let changed = Arc::new(Notify::new());
+    let calendar = bench.calendar(&changed);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    bench.lunch("bar", "00:00", "00:00");
+    bench.lunch("hall", "00:00", "00:00");
+    changed.notify_one();
+    bench.until("hall", LUNCH).await;
+    assert_eq!(bench.asked("bar").0, USUAL);
+
+    let page = bench.orders.schedules.pages("here").unwrap().remove(0);
+    let moved = crate::storage::schedules::SavedPage {
+        url: OTHER.into(),
+        ..page
+    };
+    bench.orders.schedules.change_page("here", &moved).unwrap();
+    changed.notify_one();
+    bench.until("hall", OTHER).await;
+
+    calendar.shutdown().await;
+}
+
+#[test]
+fn a_screen_that_does_not_answer_is_tried_less_and_less_often() {
+    let mut look = Look {
+        at: Instant::now(),
+        retry: Duration::ZERO,
+        running: None,
+        again: false,
+    };
+    let hall = screen("hall");
+    let mut waits = Vec::new();
+    let away = || Err("agent_unreachable".to_owned());
+    for _ in 0..6 {
+        let before = Instant::now();
+        look.finish(&hall, (None, away()));
+        waits.push((look.at - before).as_secs());
+    }
+    assert_eq!(waits, [5, 10, 20, 40, 60, 60]);
+
+    let before = Instant::now();
+    look.finish(&hall, (None, Ok(())));
+    assert_eq!((look.at - before).as_secs(), 60);
+    look.finish(&hall, (None, away()));
+    assert_eq!(look.retry, FIRST_RETRY);
+
+    // It is looked at again when its program changes, even while it is away.
+    for outcome in [Ok(()), away()] {
+        look.retry = LONGEST_WAIT;
+        let before = Instant::now();
+        let next = Timestamp::now() + Duration::from_secs(20);
+        look.finish(&hall, (Some(next), outcome));
+        assert!((19..=20).contains(&(look.at - before).as_secs()));
+    }
+
+    // The schedule changed while the screen was being asked.
+    look.again = true;
+    look.finish(&hall, (None, Ok(())));
+    assert!(look.at <= Instant::now());
+}

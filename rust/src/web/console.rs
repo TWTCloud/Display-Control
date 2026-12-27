@@ -222,6 +222,8 @@ mod tests {
     use crate::remote::hub::{Link, Outbox, RemoteHub};
     use crate::remote::protocol::Hello;
     use crate::remote::store::RemoteStore;
+    use crate::schedule::{Days, Slot};
+    use crate::storage::schedules::Screen;
     use crate::storage::sessions::SHARED_PASSWORD_ACCOUNT;
     use crate::storage::{DATABASE_NAME, connect};
 
@@ -1772,7 +1774,37 @@ mod tests {
             enabled.json()["message"],
             "La ressource « Suivi » est activée."
         );
+        let hall = Screen {
+            workspace: workspace.clone(),
+            id: "hall".into(),
+        };
+        let all_day = Slot {
+            id: String::new(),
+            days: Days::Weekly {
+                weekdays: jiff::civil::Weekday::Monday
+                    .cycle_forward()
+                    .take(7)
+                    .collect(),
+                first: jiff::civil::Date::constant(2026, 1, 1),
+                last: None,
+            },
+            start: jiff::civil::Time::midnight(),
+            end: jiff::civil::Time::midnight(),
+        };
+        let schedules = &bench.app.schedules;
         assert_eq!(post("assign", "screen_id=hall").await.status, 200);
+        schedules
+            .add_slot(&hall, &all_day, None, jiff::Timestamp::now())
+            .unwrap();
+        let first = schedules.program(&hall).unwrap().unwrap().usual_url;
+        assert_eq!(post("assign", "screen_id=hall").await.status, 200);
+        // The schedule must not take the shared resource away.
+        let program = schedules.program(&hall).unwrap().unwrap();
+        let manual = program.manual.unwrap();
+        assert!(manual.url.contains(".relay.example.test/_relay/enter#"));
+        // Sharing it again ended the previous link.
+        assert_ne!(first, manual.url);
+        assert_eq!(program.usual_url, manual.url);
         let resource = read().await["owners"][0]["resources"][0].clone();
         assert_eq!(resource["status"]["code"], "enabled");
         assert_eq!(

@@ -12,7 +12,7 @@ use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq as _;
 use thiserror::Error;
-use tokio::sync::Mutex;
+use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::auth::secrets::Secrets;
@@ -92,7 +92,9 @@ pub struct DisplayService {
     store: DisplayStore,
     local_url: String,
     fingerprint: String,
-    lan_mutations: Mutex<()>,
+    /// Orders to several displays run together: one that is away must not hold
+    /// the others. Pairing and unpairing wait for them.
+    lan_mutations: RwLock<()>,
 }
 
 impl DisplayService {
@@ -101,7 +103,7 @@ impl DisplayService {
             store: DisplayStore::new(database),
             local_url,
             fingerprint,
-            lan_mutations: Mutex::new(()),
+            lan_mutations: RwLock::new(()),
         }
     }
 
@@ -156,7 +158,7 @@ impl DisplayService {
                 .collect(),
             ticket: new_ticket()?,
         };
-        let _operation = self.lan_mutations.lock().await;
+        let _operation = self.lan_mutations.write().await;
         let mut reservation = storage(&self.store, move |store| {
             store.reserve_lan(&pending)?;
             Ok(Reservation {
@@ -296,7 +298,7 @@ impl DisplayService {
         action: &str,
         value: &str,
     ) -> Result<Value, DisplayError> {
-        let _operation = self.lan_mutations.lock().await;
+        let _operation = self.lan_mutations.read().await;
         let control = self.control(workspace_id, id).await?;
         require_lan(&control.display.transport)?;
         let sealed_token = control
@@ -408,7 +410,7 @@ impl DisplayService {
         workspace_id: &str,
         id: &str,
     ) -> Result<(), DisplayError> {
-        let _operation = self.lan_mutations.lock().await;
+        let _operation = self.lan_mutations.write().await;
         let control = self.control(workspace_id, id).await?;
         require_lan(&control.display.transport)?;
         let sealed_token = control
