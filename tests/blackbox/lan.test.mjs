@@ -121,7 +121,15 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
   assert.ok(!unpairedOther.includes('action="/pair"'), "Le formulaire LAN est réservé à l’espace d’origine.");
   await submit(otherWorkspace, "/pair", csrfToken(unpairedOther, "/logout"), pairing, 403);
   assert.equal((await agent.events()).length, 0, "Le refus laisse l’agent disponible pour le compte d’origine.");
-  await submit(admin, "/pair", csrfToken(await dashboard(admin), "/pair"), pairing);
+
+  const label = "Écran du hall";
+  const wrongCode = pairing.code === "000000" ? "000001" : "000000";
+  const refused = await admin.request("/pair", { method: "POST", form: {
+    ...pairing, code: wrongCode, label, csrf: csrfToken(await dashboard(admin), "/pair"),
+  } });
+  assert.equal(refused.status, 403, "Un mauvais code est refusé.");
+  assert.ok(refused.body.includes(`name="label" value="${label}"`), "Le refus garde le nom saisi.");
+  await submit(admin, "/pair", csrfToken(await dashboard(admin), "/pair"), { ...pairing, label });
   assert.equal((await agent.client.request(preview)).status, 404, "L’agent a quitté l’appairage.");
 
   const events = await agent.events();
@@ -138,6 +146,7 @@ test("Agent LAN, appairage, commandes et isolation des espaces", { timeout: 45_0
   assert.ok(confirmation.body.includes('data-state="paired"'), "Le ticket confirme l’appairage de l’écran.");
 
   const pairedPage = await dashboard(admin);
+  assert.ok(pairedPage.includes(label), "L’écran porte le nom choisi à l’ajout.");
   const displays = [...pairedPage.matchAll(/action="(\/displays\/[0-9a-f-]{36})\/url"/g)];
   assert.equal(displays.length, 1, "Le tableau de bord pilote la sortie appairée.");
   const display = displays[0][1];

@@ -81,6 +81,9 @@
 <div><label for="pair-code">{{ locale.text("Code d’appairage", "Pairing code") }}</label>
 <input id="pair-code" name="code" value="{{ pairing.code }}" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
 <small class="field-help">{{ locale.text("Les six chiffres affichés sur l’écran.", "The six digits shown on the display.") }}</small></div>
+<div><label for="pair-label">{{ locale.text("Nom (facultatif)", "Name (optional)") }}</label>
+<input id="pair-label" name="label" value="{{ pairing.label }}" maxlength="100" autocomplete="off" placeholder="{{ locale.text("Écran du hall", "Lobby display") }}">
+<small class="field-help">{{ locale.text("Sans nom, l’adresse de l’écran figure dans la liste.", "Without a name, the display address is shown in the list.") }}</small></div>
 <button class="button button-primary" type="submit">{{ locale.text("Appairer l’écran", "Pair the display") }} <span aria-hidden="true">→</span></button>
 </form></div>
 </section>

@@ -17,6 +17,8 @@ use mdns_sd::{
 };
 use thiserror::Error;
 
+use crate::relay::dashboard_ui::clean_display_text;
+
 pub(crate) const SERVICE_TYPE: &str = "_display-control._tcp.local.";
 const DAEMON_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -273,13 +275,16 @@ fn read_service(service: &ResolvedService, network: IpNet, port: u16) -> Option<
     }
     let display_id = property(service, "display_id")?;
     let fingerprint = property(service, "fingerprint")?;
-    let host_name = property(service, "host_name")?;
+    // Anyone on the LAN can announce a name: it is only shown, never used to identify a display.
+    let host_name = clean_display_text(property(service, "host_name")?);
+    let host_name = host_name.trim();
     let paired = match property(service, "paired")? {
         "true" => true,
         "false" => false,
         _ => return None,
     };
     if !(1..=100).contains(&display_id.chars().count())
+        || clean_display_text(display_id) != display_id
         || !(1..=100).contains(&host_name.chars().count())
         || fingerprint.len() != 64
         || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -319,6 +324,17 @@ mod tests {
     const FINGERPRINT: &str = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789";
 
     fn service(addresses: &str, port: u16, fingerprint: &str, paired: &str) -> ResolvedService {
+        announcement(addresses, port, fingerprint, paired, "HDMI-1", "écran")
+    }
+
+    fn announcement(
+        addresses: &str,
+        port: u16,
+        fingerprint: &str,
+        paired: &str,
+        display_id: &str,
+        host_name: &str,
+    ) -> ResolvedService {
         ServiceInfo::new(
             SERVICE_TYPE,
             "fixture",
@@ -326,9 +342,9 @@ mod tests {
             addresses,
             port,
             &[
-                ("display_id", "HDMI-1"),
+                ("display_id", display_id),
                 ("fingerprint", fingerprint),
-                ("host_name", "écran"),
+                ("host_name", host_name),
                 ("paired", paired),
             ][..],
         )
@@ -368,5 +384,26 @@ mod tests {
         ] {
             assert!(read_service(&info, network, 8781).is_none());
         }
+    }
+    #[test]
+    fn an_announced_name_loses_its_invisible_characters_but_an_identifier_is_never_changed() {
+        let network = parse_network("192.0.2.0/24").unwrap();
+        let read = |display_id: &str, host_name: &str| {
+            let info = announcement(
+                "192.0.2.11",
+                8781,
+                FINGERPRINT,
+                "false",
+                display_id,
+                host_name,
+            );
+            read_service(&info, network, 8781)
+        };
+        let display = read("HDMI-1", " Écran\u{202e} du\u{200b} hall\u{7} ").unwrap();
+        assert_eq!(display.host_name, "Écran du hall");
+        assert_eq!(display.label(), "Écran du hall · HDMI-1");
+        assert!(read("HDMI-1", "\u{202e}\u{200b}").is_none());
+        assert!(read("HDMI\u{202e}-1", "hall").is_none());
+        assert!(read("HDMI\u{200b}-1", "hall").is_none());
     }
 }
