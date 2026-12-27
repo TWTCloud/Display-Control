@@ -528,6 +528,18 @@ fn a_page_chosen_before_the_controller_is_seen_again_is_shown() {
 }
 
 #[test]
+fn a_refresh_received_before_the_controller_is_seen_again_is_not_lost() {
+    let mut display = PairedDisplay::new();
+    display.command(LanAction::Url, "url", PAGE);
+    display.probes(false, 3);
+
+    assert_eq!(
+        display.command(LanAction::Refresh, "unused", ""),
+        [DisplayEffect::Refresh]
+    );
+}
+
+#[test]
 fn an_agent_restarted_during_an_outage_finds_its_page_again() {
     let mut display = PairedDisplay::new();
     let startup = |state: &AgentState| state.startup_effect(DISPLAY).unwrap();

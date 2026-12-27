@@ -741,6 +741,82 @@ test("restored hint travels in hello and first HTTPS sync before any snapshot re
   }
 });
 
+test("a page survives an outage without reloading, and the notice leaves with it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sockets = [];
+  class Socket {
+    static OPEN = 1;
+    static CLOSED = 3;
+    constructor() { this.readyState = Socket.OPEN; this.events = {}; sockets.push(this); }
+    addEventListener(name, listener) { this.events[name] = listener; }
+    send() {}
+    close() { this.readyState = Socket.CLOSED; }
+    receive(frame) { this.events.message({ data: JSON.stringify({ protocol_version: 2, ...frame }) }); }
+  }
+  const replaced = {
+    window: new EventTarget(), document: Object.assign(new EventTarget(), { visibilityState: "visible" }),
+    navigator: { onLine: true }, location: { origin: "https://reader.test" }, WebSocket: Socket,
+  };
+  let connection = null;
+  t.after(() => connection?.stop());
+  for (const [name, value] of Object.entries(replaced)) {
+    const before = globalThis[name];
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => Object.defineProperty(globalThis, name, { value: before, configurable: true, writable: true }));
+  }
+  const { player, screens, frames } = fakePage();
+  screens.lastContact = () => {};
+  let now = 0;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const wait = async (ms) => { now += ms; t.mock.timers.tick(1000); await settle(); t.mock.timers.tick(1000); await settle(); };
+  connection = createConnection({
+    player, screens, instance: "3f2b8c1e-5d4a-4e7b-9a10-6c2d8e4f1a01", applicationVersion: "1", buildId: "build",
+    clock: { now: () => now },
+    api: {
+      ticket: async () => ({ ticket: "ticket" }),
+      sync: async () => { throw Object.assign(new Error("down"), { code: "network_error" }); },
+    },
+  });
+  const nextSocket = async () => {
+    for (const known = sockets.length; sockets.length === known;) await wait(5000);
+  };
+  const welcome = async (state) => {
+    const socket = sockets.at(-1);
+    socket.events.open();
+    socket.receive({ type: "welcome", server_time: 1791600000, heartbeat_seconds: 20,
+      admin_origin: "https://admin.test", surfaces: [{ output: "web", generation: 4 }] });
+    socket.receive({ type: "snapshot", surfaces: [state] });
+    await settle();
+    return socket;
+  };
+
+  connection.start();
+  await settle();
+  const first = await welcome(targetState(1));
+  frames[0].fire("load");
+  await settle();
+  assert.equal(screens.current, "ready");
+
+  first.events.close();
+  assert.equal(screens.current, "reconnecting");
+  await wait(121000);
+  assert.equal(screens.current, "offline");
+  assert.equal(player.currentUrl, "https://target.test/page");
+
+  await nextSocket();
+  const second = await welcome(targetState(1));
+  assert.equal(screens.current, "ready");
+  assert.equal(frames.length, 1, "the page is not loaded again");
+
+  second.events.close();
+  await nextSocket();
+  await welcome({ ...targetState(2), content: { kind: "web_url", url: "https://target.test/evening" } });
+  frames[1].fire("load");
+  await settle();
+  assert.equal(player.currentUrl, "https://target.test/evening");
+  assert.equal(screens.current, "ready", "the notice does not outlive the outage");
+});
+
 test("an outage keeps the page and adds one quiet line", async () => {
   const page = await readFile(new URL("../twt_cast/reader/index.html", import.meta.url), "utf8");
   const banners = [...page.matchAll(/<section class="connection-banner"[^]*?<\/section>/g)].map(([banner]) => banner);

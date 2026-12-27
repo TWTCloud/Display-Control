@@ -469,9 +469,7 @@ impl AgentState {
                 }
             }
             LanAction::Url if on => self.apply_effect(output, next.visible_effect())?,
-            LanAction::Refresh if on && next.status.server_online => {
-                self.apply_effect(output, DisplayEffect::Refresh)?;
-            }
+            LanAction::Refresh if on => self.apply_effect(output, DisplayEffect::Refresh)?,
             LanAction::Url | LanAction::Refresh => {}
         }
         Ok(())

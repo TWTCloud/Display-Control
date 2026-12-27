@@ -136,14 +136,16 @@ struct PageState {
     document_request: Option<String>,
     navigation: u64,
     loading: bool,
+    /// The page asked for is not the one shown. Chromium loads its own error
+    /// pages again, so only a new document settles this.
     failed: bool,
+    server_error: bool,
 }
 
 impl PageState {
     fn begin_navigation(&mut self) -> u64 {
         self.navigation = self.navigation.wrapping_add(1);
         self.loading = true;
-        self.failed = false;
         self.navigation
     }
 
@@ -223,10 +225,17 @@ impl PageState {
                     && !policy.permits_commit(url, self.navigation == 0)
                 {
                     pipe.close();
+                } else {
+                    self.failed = false;
                 }
             }
             Some("Network.requestWillBeSent") if frame_matches && params["type"] == "Document" => {
                 self.document_request = params["requestId"].as_str().map(str::to_owned);
+            }
+            Some("Network.responseReceived") if frame_matches && params["type"] == "Document" => {
+                self.server_error = params["response"]["status"]
+                    .as_u64()
+                    .is_some_and(|status| status >= 500);
             }
             Some("Network.loadingFailed")
                 if self
@@ -537,10 +546,10 @@ impl Chromium {
         self.pipe.is_closed() || !self.process.is_running()
     }
 
-    pub fn take_load_failure(&self) -> bool {
+    pub fn has_failed(&self) -> bool {
         self.state
             .lock()
-            .is_ok_and(|mut state| std::mem::take(&mut state.failed))
+            .is_ok_and(|state| state.failed || (state.server_error && !self.interactive))
     }
 
     pub fn show(&self, bounds: Bounds) -> Result<(), String> {
@@ -931,6 +940,60 @@ mod tests {
         assert!(!policy.permits_commit("", false));
         assert!(Navigation::Local.permits_document("about:blank"));
         assert!(!Navigation::Local.permits_document("https://example.test/"));
+    }
+
+    #[test]
+    fn a_failure_lasts_until_another_document_is_shown() {
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pipe = Pipe::open(
+            child.stdin.take().unwrap(),
+            child.stdout.take().unwrap(),
+            |_, _| {},
+        )
+        .unwrap();
+        let mut page = PageState {
+            session: "session".to_owned(),
+            frame: "frame".to_owned(),
+            ..PageState::default()
+        };
+        let receive = |page: &mut PageState, method: &str, params: Value| {
+            let message = json!({"sessionId": "session", "method": method, "params": params});
+            page.handle(&Navigation::Ordinary, &pipe, &message);
+        };
+        let shown = |url: &str| json!({"frame": {"id": "frame", "url": url}});
+        let answered = |status: u16| json!({"frameId": "frame", "type": "Document", "response": {"status": status}});
+
+        page.begin_navigation();
+        receive(
+            &mut page,
+            "Page.frameNavigated",
+            json!({"frame": {"id": "frame", "url": "chrome-error://chromewebdata/",
+                "unreachableUrl": "https://menu.example.test/"}}),
+        );
+        assert!(page.failed);
+        page.begin_navigation();
+        assert!(page.failed);
+
+        receive(&mut page, "Network.responseReceived", answered(200));
+        receive(
+            &mut page,
+            "Page.frameNavigated",
+            shown("https://menu.example.test/"),
+        );
+        assert!(!page.failed && !page.server_error);
+
+        receive(&mut page, "Network.responseReceived", answered(502));
+        assert!(page.server_error);
+        receive(&mut page, "Network.responseReceived", answered(200));
+        assert!(!page.server_error);
+
+        pipe.close();
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     #[test]

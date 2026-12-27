@@ -207,7 +207,6 @@ pub(super) struct KioskWindow {
     visible: bool,
     pending: bool,
     was_loading: bool,
-    load_failed: bool,
     disconnected: bool,
     covered: bool,
     browser_opened: bool,
@@ -241,7 +240,6 @@ impl KioskWindow {
             visible: false,
             pending: false,
             was_loading: false,
-            load_failed: false,
             disconnected: false,
             covered: false,
             browser_opened: false,
@@ -300,17 +298,17 @@ impl KioskWindow {
             return Ok(());
         }
 
+        let mut failed = false;
         if let Some(browser) = &self.browser {
             let loading = browser.view.is_loading();
-            self.load_failed |= browser.view.take_load_failure();
-            if self.load_failed && (self.interactive || self.disconnected) {
+            failed = browser.view.has_failed();
+            if failed && !loading && (self.interactive || self.disconnected) {
                 self.retry_at.get_or_insert(now + BROWSER_RETRY);
             }
             // Without the controller, nothing else will replace the browser's
             // error page: hide it until an attempt succeeds.
-            let covered = (self.load_failed && self.disconnected) || (self.covered && loading);
+            let covered = failed && self.disconnected;
             if covered != self.covered {
-                self.covered = covered;
                 if covered {
                     self.show_backdrop();
                     browser.view.hide()?;
@@ -318,6 +316,7 @@ impl KioskWindow {
                     browser.view.show(self.output.chromium_bounds())?;
                     self.backdrop.hide();
                 }
+                self.covered = covered;
                 self.update_notice();
             }
             if loading && !self.was_loading && !covered {
@@ -330,7 +329,9 @@ impl KioskWindow {
 
         if self.retry_at.is_some_and(|when| now >= when) {
             self.retry_at = None;
-            if let Err(error) = self.render_page() {
+            if (self.pending || failed)
+                && let Err(error) = self.render_page()
+            {
                 self.retry_at = Some(now + BROWSER_RETRY);
                 return Err(error);
             }
@@ -379,8 +380,12 @@ impl KioskWindow {
         runtime: Option<&Handle>,
     ) -> Result<(), String> {
         self.disconnected = !online;
-        let shown = self.page.as_ref().is_some_and(|page| page.is_at(url));
-        if shown && !(online && self.load_failed) {
+        let shown = !self.pending && self.page.as_ref().is_some_and(|page| page.is_at(url));
+        let failed = self
+            .browser
+            .as_ref()
+            .is_some_and(|browser| browser.view.has_failed());
+        if shown && !(online && failed) {
             self.update_notice();
             return Ok(());
         }
@@ -407,8 +412,7 @@ impl KioskWindow {
         })
     }
 
-    pub fn refresh(&mut self) -> Result<(), String> {
-        self.load_failed = false;
+    pub fn refresh(&self) -> Result<(), String> {
         if let Some(browser) = &self.browser {
             match &self.page {
                 Some(Page::Html(html)) => browser.view.load_html(html)?,
@@ -502,6 +506,7 @@ impl KioskWindow {
         let Some(page) = &self.page else {
             return Ok(());
         };
+        self.pending = true;
         let mode = page.mode();
         if self
             .browser
@@ -511,7 +516,6 @@ impl KioskWindow {
             let runtime = page.runtime();
             self.open_browser(mode, runtime.as_ref())?;
         }
-        self.load_failed = false;
         let browser = self.browser.as_ref().ok_or_else(|| VIEW_ERROR.to_owned())?;
         match self.page.as_ref().ok_or_else(|| VIEW_ERROR.to_owned())? {
             Page::Html(html) => browser.view.load_html(html)?,
@@ -554,6 +558,7 @@ impl KioskWindow {
         self.browser_opened = true;
         self.covered = false;
         self.backdrop.hide();
+        self.update_notice();
         Ok(())
     }
 

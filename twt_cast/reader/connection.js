@@ -156,6 +156,8 @@ export function createConnection({ api, screens, player, instance, applicationVe
     if (generation !== null && state.generation !== generation) return;
     const result = await player.applyState(state);
     if (!result || !running || state.generation !== generation) return;
+    // The player leaves the notice in place while it loads: only the connection knows that it is back.
+    if (result.status === "applied" && lostAt === null) screens.show(player.currentUrl ? "ready" : "waiting");
     if (result.status === "applied" && acknowledgedGeneration === state.generation && acknowledgedRevision === state.revision) return;
     const accepted = send({
       protocol_version: 2,
