@@ -160,8 +160,8 @@ impl<'a> ManageAuth<'a> {
             if changed == 0 {
                 return Ok(PasswordChange::IncorrectPassword);
             }
-            SessionStore::end_other_sessions_in(tx, account_id, sid)?;
-            SessionStore::end_account_challenges_in(tx, account_id)?;
+            end_other_logins(tx, account_id, sid)?;
+            end_recovery_links(tx, account_id)?;
             Ok(PasswordChange::Changed)
         })
     }
@@ -188,8 +188,8 @@ impl<'a> ManageAuth<'a> {
             {
                 return Ok(PasswordChange::Unavailable);
             }
-            SessionStore::end_other_sessions_in(tx, account_id, sid)?;
-            SessionStore::end_account_challenges_in(tx, account_id)?;
+            end_other_logins(tx, account_id, sid)?;
+            end_recovery_links(tx, account_id)?;
             Ok(PasswordChange::Changed)
         })
     }
@@ -654,6 +654,14 @@ fn current_factor(
 fn end_other_logins(tx: &Transaction<'_>, account_id: &str, sid: &str) -> Result<(), ManageError> {
     SessionStore::end_other_sessions_in(tx, account_id, sid)?;
     SessionStore::end_account_challenges_in(tx, account_id)?;
+    Ok(())
+}
+
+fn end_recovery_links(tx: &Transaction<'_>, account_id: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'recovery'",
+        [account_id],
+    )?;
     Ok(())
 }
 

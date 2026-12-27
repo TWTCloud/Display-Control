@@ -495,6 +495,8 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::auth::manage::{ManageAuth, PasswordChange, RecoveryDisclosures};
+    use crate::auth::secrets::Secrets;
     use crate::storage::DATABASE_NAME;
     use crate::storage::accounts::Accounts;
     use crate::storage::sessions::SessionStore;
@@ -663,6 +665,56 @@ mod tests {
         assert!(verify_password(&user.password_hash, NEW_PASSWORD));
         assert_eq!(user.totp_secret.as_deref(), Some(b"fixture".as_slice()));
         assert_eq!(user.totp_last_step, 55);
+    }
+
+    #[test]
+    fn a_new_password_leaves_only_the_links_of_other_accounts() {
+        for external in [false, true] {
+            let fixture = Fixture::new();
+            let service = &fixture.service;
+            let accounts = Accounts::new(service.path.clone());
+            let sessions = SessionStore::new(service.path.clone());
+            let secrets = Secrets::load(fixture._directory.path()).unwrap();
+            let disclosures = RecoveryDisclosures::default();
+            let manage = ManageAuth::new(&accounts, &sessions, &secrets, &disclosures);
+            let account = accounts
+                .create_account(EMAIL, PASSWORD, NOW as i64)
+                .unwrap()
+                .unwrap();
+            let now = jiff::Timestamp::now().as_second();
+            let sid = sessions.create_session(&account, 600, now).unwrap();
+            service
+                .request_signup("other@example.test", PASSWORD, IP, Locale::French)
+                .unwrap();
+            let signup = fixture.token();
+            service.request_recovery(EMAIL, IP, Locale::French).unwrap();
+            let recovery = fixture.token();
+
+            let changed = if external {
+                let db = Connection::open(&service.path).unwrap();
+                db.execute(
+                    "INSERT INTO user_identities VALUES (?,'https://issuer.example.test','one',1)",
+                    [&account],
+                )
+                .unwrap();
+                db.execute(
+                    "INSERT INTO auth_external_sessions
+                     VALUES (?,'company-idp','https://issuer.example.test','one',?)",
+                    params![token_hash(&sid), now],
+                )
+                .unwrap();
+                manage.change_password_confirmed(&account, &sid, NEW_PASSWORD, NEW_PASSWORD)
+            } else {
+                manage.change_password(&account, &sid, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
+            };
+            assert_eq!(changed.unwrap(), PasswordChange::Changed);
+            assert_eq!(
+                service.confirm_recovery(&recovery, PASSWORD),
+                Err(EmailError::InvalidToken),
+                "external: {external}"
+            );
+            service.confirm_signup(&signup, PASSWORD).unwrap();
+        }
     }
 
     #[test]
