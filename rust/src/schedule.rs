@@ -383,6 +383,25 @@ impl Days {
         }
     }
 
+    /// Those before `day`, if there are any.
+    pub fn before(&self, day: Date) -> Option<Self> {
+        let eve = day.yesterday().ok()?;
+        let days = match self {
+            Self::Weekly {
+                weekdays,
+                first,
+                last,
+            } => Self::Weekly {
+                weekdays: weekdays.clone(),
+                first: *first,
+                last: Some(last.map_or(eve, |last| last.min(eve))),
+            },
+            Self::Once(once) if *once < day => self.clone(),
+            Self::Once(_) => return None,
+        };
+        days.happen().then_some(days)
+    }
+
     /// Whether one of these days exists.
     pub fn happen(&self) -> bool {
         self.from(self.first()).next().is_some()

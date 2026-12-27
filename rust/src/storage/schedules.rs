@@ -99,6 +99,14 @@ impl SlotPage {
     }
 }
 
+/// Which days a change of a repeated slot is for.
+#[derive(Clone, Copy, Debug)]
+pub enum Reach {
+    Day(Date),
+    From(Date),
+    Always,
+}
+
 #[derive(Clone, Copy)]
 pub enum UsualPage<'a> {
     Saved(&'a str),
@@ -494,56 +502,45 @@ impl ScheduleStore {
         now: Timestamp,
     ) -> Result<String, ScheduleError> {
         self.edit_slots(screen, now, |db| {
-            if let Some(page) = page_id {
-                saved_page(db, &screen.workspace, page)?;
-            }
-            for id in giving_way {
-                let (old, page) = slots(db, screen)?
-                    .into_iter()
-                    .find(|(old, _)| old.id == *id)
-                    .ok_or(ScheduleError::UnknownSlot)?;
-                db.execute("DELETE FROM schedule_slots WHERE id = ?", [id])?;
-                for part in old.beside(slot) {
-                    insert_slot(db, screen, &part, page.id())?;
-                }
-            }
-            for (other, page) in slots(db, screen)? {
-                if let Some(overlap) = slot.overlap(&other) {
-                    return Err(ScheduleError::Conflict(Box::new(Conflict {
-                        slot: other,
-                        page,
-                        overlap,
-                    })));
-                }
-            }
-            let id = insert_slot(db, screen, slot, page_id)?;
-            let running: i64 = db.query_row(
-                "SELECT count(*) FROM schedule_slots WHERE display_id = ?
-                 AND (weekdays > 0 AND last_day IS NULL OR COALESCE(last_day, first_day) >= ?)",
-                params![screen.id, oldest_running_day(now)],
-                |row| row.get(0),
-            )?;
-            if running > MAX_SLOTS {
-                return Err(ScheduleError::TooManySlots);
+            place_slot(db, screen, slot, page_id, giving_way)
+        })
+    }
+
+    /// `slot` takes the place of the one named by `id`, on the days it reaches.
+    #[expect(clippy::too_many_arguments)]
+    pub fn change_slot(
+        &self,
+        screen: &Screen,
+        id: &str,
+        reach: Reach,
+        slot: &Slot,
+        page_id: Option<&str>,
+        giving_way: &[&str],
+        now: Timestamp,
+    ) -> Result<String, ScheduleError> {
+        self.edit_slots(screen, now, |db| {
+            let hidden = withdraw_slot(db, screen, id, reach)?;
+            let id = place_slot(db, screen, slot, page_id, giving_way)?;
+            if let Some(hidden) = hidden {
+                show_usual_page(db, screen, hidden)?;
             }
             Ok(id)
         })
     }
 
+    /// The usual page is shown instead.
     pub fn delete_slot(
         &self,
         screen: &Screen,
         id: &str,
+        reach: Reach,
         now: Timestamp,
     ) -> Result<(), ScheduleError> {
         self.edit_slots(screen, now, |db| {
-            let deleted = db.execute(
-                "DELETE FROM schedule_slots WHERE id = ? AND workspace_id = ? AND display_id = ?",
-                [id, &screen.workspace, &screen.id],
-            )?;
-            (deleted == 1)
-                .then_some(())
-                .ok_or(ScheduleError::UnknownSlot)
+            match withdraw_slot(db, screen, id, reach)? {
+                Some(hidden) => show_usual_page(db, screen, hidden),
+                None => Ok(()),
+            }
         })
     }
 
@@ -729,7 +726,10 @@ impl ScheduleStore {
     ) -> Result<T, ScheduleError> {
         self.write(|db| {
             start_program(db, screen, now)?;
-            self.keeping_manual_changes(db, std::slice::from_ref(screen), now, work)
+            let result =
+                self.keeping_manual_changes(db, std::slice::from_ref(screen), now, work)?;
+            few_enough_slots(db, screen, now)?;
+            Ok(result)
         })
     }
 
@@ -821,6 +821,98 @@ fn start_program(db: &Connection, screen: &Screen, now: Timestamp) -> Result<(),
         params![now.as_second(), screen.id],
     )?;
     Ok(())
+}
+
+fn few_enough_slots(db: &Connection, screen: &Screen, now: Timestamp) -> Result<(), ScheduleError> {
+    let running: i64 = db.query_row(
+        "SELECT count(*) FROM schedule_slots WHERE display_id = ?
+         AND (weekdays > 0 AND last_day IS NULL OR COALESCE(last_day, first_day) >= ?)",
+        params![screen.id, oldest_running_day(now)],
+        |row| row.get(0),
+    )?;
+    (running <= MAX_SLOTS)
+        .then_some(())
+        .ok_or(ScheduleError::TooManySlots)
+}
+
+/// Returns the identifier of the stored slot.
+fn place_slot(
+    db: &Connection,
+    screen: &Screen,
+    slot: &Slot,
+    page_id: Option<&str>,
+    giving_way: &[&str],
+) -> Result<String, ScheduleError> {
+    if let Some(page) = page_id {
+        saved_page(db, &screen.workspace, page)?;
+    }
+    for id in giving_way {
+        let (old, page) = slot_named(db, screen, id)?;
+        db.execute("DELETE FROM schedule_slots WHERE id = ?", [id])?;
+        for part in old.beside(slot) {
+            insert_slot(db, screen, &part, page.id())?;
+        }
+    }
+    for (other, page) in slots(db, screen)? {
+        if let Some(overlap) = slot.overlap(&other) {
+            return Err(ScheduleError::Conflict(Box::new(Conflict {
+                slot: other,
+                page,
+                overlap,
+            })));
+        }
+    }
+    Ok(insert_slot(db, screen, slot, page_id)?)
+}
+
+/// Returns what is still to be hidden when the slot is kept: its single day.
+fn withdraw_slot(
+    db: &Connection,
+    screen: &Screen,
+    id: &str,
+    reach: Reach,
+) -> Result<Option<Slot>, ScheduleError> {
+    let (slot, _) = slot_named(db, screen, id)?;
+    let kept = match (reach, &slot.days) {
+        (_, Days::Once(_)) | (Reach::Always, _) => None,
+        (Reach::From(day), days) => days.before(day),
+        (Reach::Day(day), days) if days.includes(day) => {
+            let days = Days::Once(day);
+            return Ok(Some(Slot { days, ..slot }));
+        }
+        (Reach::Day(_), _) => return Err(ScheduleError::UnknownSlot),
+    };
+    match kept {
+        Some(days) => db.execute(
+            "UPDATE schedule_slots SET last_day = ? WHERE id = ?",
+            params![day_columns(&days).2, id],
+        )?,
+        None => db.execute("DELETE FROM schedule_slots WHERE id = ?", [id])?,
+    };
+    Ok(None)
+}
+
+/// Where nothing else is planned for that single day.
+fn show_usual_page(db: &Connection, screen: &Screen, hidden: Slot) -> Result<(), ScheduleError> {
+    let mut parts = vec![hidden];
+    for (other, _) in slots(db, screen)? {
+        parts = parts.iter().flat_map(|part| part.beside(&other)).collect();
+    }
+    for part in parts {
+        insert_slot(db, screen, &part, None)?;
+    }
+    Ok(())
+}
+
+fn slot_named(
+    db: &Connection,
+    screen: &Screen,
+    id: &str,
+) -> Result<(Slot, SlotPage), ScheduleError> {
+    slots(db, screen)?
+        .into_iter()
+        .find(|(slot, _)| slot.id == id)
+        .ok_or(ScheduleError::UnknownSlot)
 }
 
 /// Returns the identifier of the stored slot.
@@ -1378,7 +1470,9 @@ mod tests {
                 Err(ScheduleError::UnknownDisplay)
             );
             assert_eq!(
-                fixture.store.delete_slot(&stranger, "any", now),
+                fixture
+                    .store
+                    .delete_slot(&stranger, "any", Reach::Always, now),
                 Err(ScheduleError::UnknownDisplay)
             );
         }
@@ -1465,7 +1559,7 @@ mod tests {
         fixture.choose(other, "2027-01-04T15:00");
         fixture
             .store
-            .delete_slot(&hall(), &slot, local("2027-01-04T16:00"))
+            .delete_slot(&hall(), &slot, Reach::Always, local("2027-01-04T16:00"))
             .unwrap();
         assert_eq!(fixture.page_at("2027-01-05T12:00"), other);
         fixture.choose(LUNCH, "2027-01-05T13:00");
@@ -1506,7 +1600,7 @@ mod tests {
         assert_eq!(fixture.page_at("2027-06-10T23:00"), EVENING);
         fixture
             .store
-            .delete_slot(&hall(), &june, local("2027-06-02T09:00"))
+            .delete_slot(&hall(), &june, Reach::Always, local("2027-06-02T09:00"))
             .unwrap();
         fixture.add(
             once("2027-07-10"),
@@ -1569,7 +1663,7 @@ mod tests {
         let (fixture, _, noon) = with_a_manual_change();
         fixture
             .store
-            .delete_slot(&hall(), &noon, local("2027-01-04T12:00"))
+            .delete_slot(&hall(), &noon, Reach::Always, local("2027-01-04T12:00"))
             .unwrap();
         assert_eq!(fixture.page_at("2027-01-04T12:00"), "");
 
@@ -1636,6 +1730,147 @@ mod tests {
         assert_eq!(fixture.rows("schedule_slot_pages"), 4);
     }
 
+    /// Lunch from 11:30 to 14:30 every day, from 1 January 2027.
+    fn with_lunch_every_day() -> (Fixture, SavedPage, SavedPage, String) {
+        let fixture = Fixture::new();
+        let lunch = fixture.page("Lunch");
+        let brunch = fixture.store.add_page("here", "Brunch", EVENING).unwrap();
+        let days = weekly(&EVERY_DAY);
+        let old = fixture.add(days, ("11:30", "14:30"), Some(&lunch), "2027-01-04T08:00");
+        (fixture, lunch, brunch, old)
+    }
+
+    #[test]
+    fn a_repeated_slot_changes_for_a_single_day() {
+        let (fixture, _, brunch, old) = with_lunch_every_day();
+        let now = local("2027-01-04T08:00");
+        let wednesday = Date::constant(2027, 1, 6);
+        fixture.add(
+            Days::Once(wednesday),
+            ("14:00", "14:15"),
+            Some(&brunch),
+            "2027-01-04T08:00",
+        );
+        let change = |day: Date, hours: (&str, &str)| {
+            let slot = slot(Days::Once(day), hours.0, hours.1);
+            let page = Some(brunch.id.as_str());
+            fixture
+                .store
+                .change_slot(&hall(), &old, Reach::Day(day), &slot, page, &[], now)
+        };
+        change(wednesday, ("12:00", "13:00")).unwrap();
+        for (at, page) in [
+            ("2027-01-05T11:30", LUNCH),
+            // Its other hours are not left to the weekly slot.
+            ("2027-01-06T11:30", ""),
+            ("2027-01-06T12:00", EVENING),
+            ("2027-01-06T13:00", ""),
+            ("2027-01-06T14:00", EVENING),
+            ("2027-01-06T14:15", ""),
+            ("2027-01-07T11:30", LUNCH),
+            ("2027-01-13T11:30", LUNCH),
+        ] {
+            assert_eq!(fixture.page_at(at), page, "{at}");
+        }
+
+        // It does not run on 31 December, before its first day.
+        assert_eq!(
+            change(Date::constant(2026, 12, 31), ("12:00", "13:00")),
+            Err(ScheduleError::UnknownSlot)
+        );
+        // Another single day is met: nothing changes.
+        let rows = fixture.rows("schedule_slots");
+        assert!(matches!(
+            change(wednesday, ("12:30", "13:30")),
+            Err(ScheduleError::Conflict(_))
+        ));
+        assert_eq!(fixture.rows("schedule_slots"), rows);
+    }
+
+    #[test]
+    fn a_repeated_slot_changes_from_a_day_on_or_every_week() {
+        let change = |reach: Reach, first: &str| {
+            let (fixture, _, brunch, old) = with_lunch_every_day();
+            let days = Days::Weekly {
+                weekdays: EVERY_DAY.to_vec(),
+                first: first.parse().unwrap(),
+                last: None,
+            };
+            let slot = slot(days, "12:00", "15:00");
+            let now = local("2027-01-04T08:00");
+            let page = Some(brunch.id.as_str());
+            fixture
+                .store
+                .change_slot(&hall(), &old, reach, &slot, page, &[], now)
+                .unwrap();
+            fixture
+        };
+        let wednesday = Date::constant(2027, 1, 6);
+        let fixture = change(Reach::From(wednesday), "2027-01-06");
+        for (at, page) in [
+            ("2027-01-05T11:30", LUNCH),
+            ("2027-01-05T14:30", ""),
+            ("2027-01-06T11:30", ""),
+            ("2027-01-06T14:30", EVENING),
+            ("2027-02-01T14:30", EVENING),
+        ] {
+            assert_eq!(fixture.page_at(at), page, "{at}");
+        }
+        assert_eq!(fixture.rows("schedule_slots"), 2);
+
+        // Nothing is left of it before its first day.
+        let fixture = change(Reach::From(Date::constant(2027, 1, 1)), "2027-01-01");
+        assert_eq!(fixture.rows("schedule_slots"), 1);
+
+        let fixture = change(Reach::Always, "2027-01-01");
+        assert_eq!(fixture.page_at("2027-01-04T11:30"), "");
+        assert_eq!(fixture.page_at("2027-01-04T14:30"), EVENING);
+        assert_eq!(fixture.rows("schedule_slots"), 1);
+    }
+
+    #[test]
+    fn a_repeated_slot_is_removed_for_a_day_from_a_day_on_or_for_good() {
+        let (fixture, _, _, old) = with_lunch_every_day();
+        let now = local("2027-01-04T08:00");
+        let delete = |id: &str, reach| fixture.store.delete_slot(&hall(), id, reach, now);
+        delete(&old, Reach::Day(Date::constant(2027, 1, 6))).unwrap();
+        assert_eq!(fixture.page_at("2027-01-05T12:00"), LUNCH);
+        assert_eq!(fixture.page_at("2027-01-06T12:00"), "");
+        assert_eq!(fixture.page_at("2027-01-07T12:00"), LUNCH);
+
+        delete(&old, Reach::From(Date::constant(2027, 1, 8))).unwrap();
+        assert_eq!(fixture.page_at("2027-01-07T12:00"), LUNCH);
+        assert_eq!(fixture.page_at("2027-01-08T12:00"), "");
+        assert_eq!(fixture.rows("schedule_slots"), 2);
+
+        delete(&old, Reach::Always).unwrap();
+        assert_eq!(fixture.page_at("2027-01-07T12:00"), "");
+        assert_eq!(fixture.rows("schedule_slots"), 1);
+        assert_eq!(delete(&old, Reach::Always), Err(ScheduleError::UnknownSlot));
+    }
+
+    #[test]
+    fn a_single_day_is_changed_and_removed_whatever_the_reach() {
+        let (fixture, _, brunch, _) = with_lunch_every_day();
+        let day = Date::constant(2027, 1, 6);
+        let at = "2027-01-04T08:00";
+        let old = fixture.add(Days::Once(day), ("12:00", "13:00"), Some(&brunch), at);
+        let moved = slot(Days::Once(Date::constant(2027, 1, 7)), "12:30", "13:00");
+        let page = Some(brunch.id.as_str());
+        let old = fixture
+            .store
+            .change_slot(&hall(), &old, Reach::Day(day), &moved, page, &[], local(at))
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-06T12:00"), LUNCH);
+        assert_eq!(fixture.page_at("2027-01-07T12:30"), EVENING);
+        fixture
+            .store
+            .delete_slot(&hall(), &old, Reach::From(day), local(at))
+            .unwrap();
+        assert_eq!(fixture.page_at("2027-01-07T12:30"), LUNCH);
+        assert_eq!(fixture.rows("schedule_slots"), 1);
+    }
+
     #[test]
     fn a_manual_change_holds_when_its_slot_is_only_shortened() {
         let fixture = Fixture::new();
@@ -1695,7 +1930,7 @@ mod tests {
             .unwrap();
         assert_eq!(fixture.page_at("2027-01-04T10:00"), other);
         store
-            .delete_slot(&hall(), &slot, local("2027-01-04T10:00"))
+            .delete_slot(&hall(), &slot, Reach::Always, local("2027-01-04T10:00"))
             .unwrap();
         store
             .set_usual_page(&hall(), UsualPage::Url(EVENING), local("2027-01-04T10:00"))
