@@ -16,7 +16,8 @@ demandée : elle sert au retour arrière.
 ## Nouveautés
 
 - **Calendrier d’affichage.** Choisissez à l’avance la page de chaque écran, par créneau,
-  une fois ou chaque semaine. Un créneau peut alterner plusieurs pages ou éteindre l’écran.
+  une fois ou chaque semaine, et l’heure à laquelle la recharger. Alterner plusieurs pages
+  ou éteindre un écran par le calendrier viendra plus tard.
 - **Nouvelle console web**, facultative, sous `/app/`. Le calendrier, les pages
   enregistrées, les sessions ouvertes et les jetons d’API ne se trouvent que là. Elle est
   désactivée par défaut : ajoutez `TWT_CAST_CONSOLE_APP=1` aux réglages du contrôleur.
