@@ -177,6 +177,10 @@ impl Accounts {
                         params![encoded, id],
                     )?;
                     db.execute("DELETE FROM auth_sessions WHERE account = ?", [id.as_str()])?;
+                    db.execute(
+                        "DELETE FROM auth_challenges WHERE account = ?",
+                        [id.as_str()],
+                    )?;
                     api_tokens::revoke_all(db, &id)?;
                 }
                 id
@@ -585,6 +589,11 @@ mod tests {
             [id.as_str()],
         )
         .unwrap();
+        db.execute(
+            "INSERT INTO auth_challenges VALUES ('configured-challenge', ?, 999, 0)",
+            [id.as_str()],
+        )
+        .unwrap();
         db.execute_batch("INSERT INTO auth_sessions VALUES ('other-session','other',1,999);")
             .unwrap();
         api_tokens::create(&db, &id, "fixture", None, NOW).unwrap();
@@ -623,6 +632,10 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(survivors, ["other-session"]);
+        let challenges: i64 = db
+            .query_row("SELECT COUNT(*) FROM auth_challenges", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(challenges, 0);
         assert!(api_tokens::list(&db, &id).unwrap().is_empty());
     }
 
