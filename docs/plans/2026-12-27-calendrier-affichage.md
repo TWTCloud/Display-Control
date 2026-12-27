@@ -257,10 +257,10 @@ faire.
 
 1. **Éteindre**, pour les écrans qui le permettent. **Écrit**, essai sur un vrai écran à faire. Le calendrier ne commande l’alimentation que d’un écran
    ayant au moins un créneau « Écran éteint » ; sinon, un écran éteint à la main le reste.
-2. **Alterner.** La page en cours se déduit de l’heure de début, sans compteur à garder. Le contrôleur envoie
+2. **Alterner.** **Écrit**, essai sur un vrai écran à faire. La page en cours se déduit de l’heure de début, sans compteur à garder. Le contrôleur envoie
    chaque changement ; à mesurer sur un petit appareil, car la page est rechargée à chaque tour. Si le résultat
    n’est pas assez fluide, l’agent et le lecteur web devront recevoir la suite de pages en une fois. Durée
-   minimale proposée : 10 secondes.
+   minimale : 10 secondes.
 
 ## Décisions prises le 27/12/2026
 
@@ -296,6 +296,9 @@ faire.
 - **Rallumage** : le calendrier rallume ce qu’il a éteint, même si le créneau est supprimé entre-temps. Un écran
   éteint à la main reste éteint si son dernier créneau « Écran éteint » est supprimé ou terminé. La page est
   envoyée avant l’allumage, pour ne pas revoir la précédente.
+- **Alternance** : la console dit « 3 pages en alternance », sans nommer celle du moment, qui change plus vite
+  que la console ne se relit. Un écran injoignable n’est pas réessayé à chaque tour. Une page changée à la main
+  arrête l’alternance jusqu’au prochain début ou à la prochaine fin de créneau.
 - **Dernière nuit** : après minuit, un créneau commencé la veille ne se modifie plus « seulement ce jour-là ».
   Si une nuit est coupée en morceaux par un autre créneau, le morceau d’après minuit compte pour le lendemain :
   une copie qui commence ce jour-là le remplace. L’aperçu de la copie le montre.
