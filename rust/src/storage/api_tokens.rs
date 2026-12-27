@@ -81,6 +81,12 @@ pub fn revoke(db: &Connection, user_id: &str, id: &str) -> rusqlite::Result<bool
     Ok(removed == 1)
 }
 
+/// Taking an account back also takes it back from the programs that hold its tokens.
+pub fn revoke_all(db: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM api_tokens WHERE user_id = ?", [user_id])?;
+    Ok(())
+}
+
 /// The owner of a live token. The identifier finds the row, so that the secret is only ever
 /// compared in constant time.
 pub fn authenticate(db: &Connection, token: &str, now: i64) -> rusqlite::Result<Option<String>> {

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::auth::password::{hash_password, verify_password};
 
-use super::{connect, schema, version};
+use super::{api_tokens, connect, schema, version};
 
 pub const MIN_EMAIL_MODE_PASSWORD: usize = 12;
 
@@ -177,6 +177,7 @@ impl Accounts {
                         params![encoded, id],
                     )?;
                     db.execute("DELETE FROM auth_sessions WHERE account = ?", [id.as_str()])?;
+                    api_tokens::revoke_all(db, &id)?;
                 }
                 id
             } else {
@@ -438,7 +439,7 @@ mod tests {
     use tempfile::{TempDir, tempdir};
 
     use super::*;
-    use crate::storage::{DATABASE_NAME, api_tokens};
+    use crate::storage::DATABASE_NAME;
 
     const NOW: i64 = 10;
     const PASSWORD: &str = "synthetic-password";

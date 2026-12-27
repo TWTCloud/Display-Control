@@ -121,9 +121,11 @@ réponses sont en JSON :
 
 Partout ailleurs, le jeton est refusé : il ne donne accès ni au compte, ni aux jetons
 d’API, ni aux jetons d’enrôlement. Il cesse de fonctionner à sa date de fin, à sa
-révocation, à la suppression du compte ou après `restore-invalidate`. Un changement de
-mot de passe ne le révoque pas. Les jetons ne sont pas disponibles avec un mot de
-passe partagé.
+révocation, à la suppression du compte ou après `restore-invalidate`. Reprendre le
+compte révoque tous ses jetons : récupération par e-mail, `reset-password`, ou nouveau
+`DISPLAY_ADMIN_PASSWORD` dans la configuration. Changer soi-même de mot de passe dans la
+console ne les révoque pas. Les jetons ne sont pas disponibles avec un mot de passe
+partagé.
 
 ## Migration et retour à la version Python
 

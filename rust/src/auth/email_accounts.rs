@@ -20,7 +20,7 @@ use super::ui::Locale;
 use crate::mail::{MailDispatcher, valid_mailbox};
 use crate::storage::accounts::{MIN_EMAIL_MODE_PASSWORD, insert_account, normalize_email};
 use crate::storage::sessions::token_hash;
-use crate::storage::{connect, schema, version};
+use crate::storage::{api_tokens, connect, schema, version};
 
 const SIGNUP_SECONDS: i64 = 24 * 3600;
 const RECOVERY_SECONDS: i64 = 3600;
@@ -190,6 +190,7 @@ impl EmailAccounts {
             )?;
             db.execute("DELETE FROM auth_sessions WHERE account = ?", [&account])?;
             db.execute("DELETE FROM auth_challenges WHERE account = ?", [&account])?;
+            api_tokens::revoke_all(db, &account)?;
             db.execute(
                 "UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND purpose = 'recovery'
                  AND used_at IS NULL",
@@ -493,9 +494,9 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::storage::DATABASE_NAME;
     use crate::storage::accounts::Accounts;
     use crate::storage::sessions::SessionStore;
-    use crate::storage::{DATABASE_NAME, api_tokens};
 
     const NOW: u64 = 10_000;
     const URL: &str = "https://controller.example.test";
