@@ -131,8 +131,9 @@ controller on 8780. Also open 8781 to the administration network, to scan the QR
 
 A display that is on keeps its page. “Connexion au contrôleur…” (“Connecting to the
 controller…”) appears at the bottom left, then disappears when the controller is back,
-without reloading the page. The messages that agents and web players show are in French for now. The console
-always tells you that the display cannot be reached.
+without reloading the page. The messages that agents and web players show are in French
+in 0.9.0-beta1; the next version can [show them in English](installation.en.md#display-language).
+The console always tells you that the display cannot be reached.
 
 | Display | The message appears | It disappears |
 |---|---|---|
@@ -186,7 +187,7 @@ There are two ways to add the display:
 
 - **With a token**: in the console, “Add a display”, “Elsewhere, connected over the
   internet”, then “Nobody can read the display: use a token”. The token is valid for
-  15 minutes and shown only once. Copy the two lines into the agent’s `.env`, then start
+  15 minutes and shown only once. Copy the lines shown into the agent’s `.env`, then start
   the agent.
 - **With a code**: start the agent with `DISPLAY_REMOTE_URL` only. The display shows an
   eight-character code, valid for 10 minutes, to enter in the same place.

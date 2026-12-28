@@ -18,7 +18,7 @@ import { aller, lien, remplacer } from "../route.ts";
 import { useChoixPage } from "./actions.tsx";
 import { Avis, cheminDetecte, cheminReassociation } from "./ecrans.tsx";
 
-const GUIDE = "https://github.com/TWTCloud/twt-cast/blob/main/docs/installation.fr.md";
+const GUIDE = "https://github.com/TWTCloud/twt-cast/blob/main/docs/installation";
 
 type Voie = Ecran["transport"] | "reassocier";
 
@@ -223,7 +223,7 @@ function Emplacement({ etat }: { etat: Etat }) {
 
 /* -------------------------------------------------------------------- Réseau local */
 
-const LienGuide = () => <a className="cible-etendue inline-block text-kumo-link" href={GUIDE} target="_blank" rel="noopener noreferrer">{t("Suivre le guide d’installation", "Follow the installation guide (in French)")}</a>;
+const LienGuide = () => <a className="cible-etendue inline-block text-kumo-link" href={`${GUIDE}.${t("fr", "en")}.md`} target="_blank" rel="noopener noreferrer">{t("Suivre le guide d’installation", "Follow the installation guide")}</a>;
 
 function SansCode() {
   return (
@@ -430,9 +430,9 @@ function Distant({ etat, etape }: { etat: Etat; etape: string | undefined }) {
               <ol className="m-0 flex list-none flex-col gap-4 p-0">
                 <Etape numero={1} titre={t("Installez l’agent sur l’ordinateur de l’écran", "Install the agent on the display’s computer")}><LienGuide /></Etape>
                 <Etape numero={2} titre={t("Indiquez-lui l’adresse de ce contrôleur", "Give it the address of this controller")}>
-                  {t("Ajoutez cette ligne à sa configuration, puis démarrez-le.", "Add this line to its configuration, then start it.")}
+                  {t("Ajoutez ces réglages à sa configuration, puis démarrez-le.", "Add these settings to its configuration, then start it.")}
                   <div className="mt-2.5 flex flex-col gap-3">
-                    <Commande texte={`DISPLAY_REMOTE_URL=${etat.controller.remote_url}`} action={t("Copier la ligne", "Copy the line")} />
+                    <Commande texte={`DISPLAY_REMOTE_URL=${etat.controller.remote_url}\nDISPLAY_LANGUAGE=${t("fr", "en")}`} action={t("Copier les réglages", "Copy the settings")} />
                     <SansAdressePublique etat={etat} />
                   </div>
                 </Etape>
@@ -499,9 +499,9 @@ function Jeton({ etat }: { etat: Etat }) {
       </Cadrage>
     );
   return (
-    <Cadrage key="jeton" etat={etat} voie="remote" rang={1} retour="/ajouter/distant" titre={t("Copiez ces deux lignes maintenant", "Copy these two lines now")} texte={t("Le jeton ne sera plus affiché. Il expire dans quinze minutes.", "The token will not be shown again. It expires in fifteen minutes.")}>
+    <Cadrage key="jeton" etat={etat} voie="remote" rang={1} retour="/ajouter/distant" titre={t("Copiez ces réglages maintenant", "Copy these settings now")} texte={t("Le jeton ne sera plus affiché. Il expire dans quinze minutes.", "The token will not be shown again. It expires in fifteen minutes.")}>
       <div className="flex flex-col gap-5">
-        <Commande texte={`DISPLAY_REMOTE_URL=${etat.controller.remote_url}\nDISPLAY_ENROLMENT_TOKEN=${jeton}`} action={t("Copier les deux lignes", "Copy both lines")} />
+        <Commande texte={`DISPLAY_REMOTE_URL=${etat.controller.remote_url}\nDISPLAY_ENROLMENT_TOKEN=${jeton}\nDISPLAY_LANGUAGE=${t("fr", "en")}`} action={t("Copier les réglages", "Copy the settings")} />
         <SansAdressePublique etat={etat} />
         <ol className="m-0 flex list-none flex-col gap-4 p-0">
           <Etape numero={1} titre={t("Collez-les dans la configuration de l’agent", "Paste them into the agent’s configuration")} />

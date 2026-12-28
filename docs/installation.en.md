@@ -88,6 +88,15 @@ twt-cast-client
 
 These are files to download, not an APT repository: `apt upgrade` will not update them.
 
+## Display language
+
+0.9.0-beta1 shows its messages in French only. From the next version, `DISPLAY_LANGUAGE` sets the language of the agent’s messages, including the pairing code screen: `fr`, the default, or `en`.
+
+- **Docker**: add `DISPLAY_LANGUAGE=en` to the `.env` file, then run the `up -d` command again.
+- **Debian package**: run `DISPLAY_LANGUAGE=en twt-cast-client`, or set the variable in the environment of the graphical session.
+
+The web player follows the language of the browser: French or English, and French for any other language.
+
 ## Next steps
 
 The [operations guide](operations.en.md) covers pairing, displays outside the local network, accounts, access from the internet, MQTT, restoring a backup and the commands.

@@ -35,8 +35,8 @@ async function startBrowser(t, controller) {
     await browser.close();
     await rm(home, { recursive: true, force: true });
   });
-  return async (viewport = { width: 1280, height: 800 }) => {
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "fr-FR", viewport });
+  return async (viewport = { width: 1280, height: 800 }, locale = "fr-FR") => {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, locale, viewport });
     context.setDefaultTimeout(15_000);
     return context.newPage();
   };
@@ -172,6 +172,11 @@ test("Console dans Chromium, QR codes d’un écran distant et d’un lecteur we
   await button(page, "Ajouter cet écran").click();
   await visible(heading(page, /Télévision du hall.*est ajouté/));
   await visible(reader.getByRole("heading", { name: "En attente d’un contenu." }));
+
+  const englishReader = await openPage(undefined, "en-GB");
+  await englishReader.goto(readerOrigin);
+  await visible(heading(englishReader, "Connect this display."));
+  assert.equal(await englishReader.locator("html").getAttribute("lang"), "en");
 });
 
 test("Console dans Chromium, réseaux élargis d’une ressource partagée", { timeout }, async (t) => {
@@ -187,6 +192,7 @@ test("Console dans Chromium, réseaux élargis d’une ressource partagée", { t
   const lines = await page.locator("pre").innerText();
   const enrolment = lines.match(/^DISPLAY_ENROLMENT_TOKEN=([\w-]+)$/m);
   assert.ok(enrolment, "La console montre le jeton d’enrôlement.");
+  assert.match(lines, /^DISPLAY_LANGUAGE=fr$/m, "L’agent parle la langue de la console.");
 
   const hello = JSON.parse(await readFile(new URL("../fixtures/reader/valid/hello_docker_enrolment_token.json", import.meta.url), "utf8"));
   const wire = await connectWire(t, {

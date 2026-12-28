@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Lecteur · TWT Cast</title>
+  <title data-en="Web player · TWT Cast">Lecteur · TWT Cast</title>
   <link rel="stylesheet" href="/reader/reader.css">
   <script type="module" src="/reader/main.js"></script>
 </head>
@@ -15,97 +15,97 @@
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="19" rx="5"></rect><path d="M11 28h10"></path></svg>
         <span>TWT Cast</span>
       </div>
-      <span class="reader-label">Lecteur web</span>
+      <span class="reader-label" data-en="Web player">Lecteur web</span>
     </header>
 
     <main id="reader-main">
-      <div id="frame-stage" class="frame-stage" aria-label="Contenu de l’écran"></div>
+      <div id="frame-stage" class="frame-stage" aria-label="Contenu de l’écran" data-en-aria-label="Display content"></div>
 
       <section class="state-panel" data-state="loading" aria-labelledby="loading-title">
         <span class="state-icon state-icon-loading" aria-hidden="true">↗</span>
-        <p class="eyebrow">Connexion au contrôleur</p>
-        <h1 id="loading-title">Connexion au service…</h1>
-        <p class="description">Cet écran prépare son lecteur.</p>
-        <p class="loading-help">Si cet écran reste affiché, rechargez la page.</p>
+        <p class="eyebrow" data-en="Connecting to the controller">Connexion au contrôleur</p>
+        <h1 id="loading-title" data-en="Connecting to the service…">Connexion au service…</h1>
+        <p class="description" data-en="The player is getting ready.">Cet écran prépare son lecteur.</p>
+        <p class="loading-help" data-en="If this screen stays open, reload the page.">Si cet écran reste affiché, rechargez la page.</p>
       </section>
 
       <section class="pair-layout" data-state="pairing" aria-labelledby="pairing-title" hidden>
         <div class="instructions">
-          <p class="eyebrow">Appairage de l’écran</p>
-          <h1 id="pairing-title">Connectez cet écran.</h1>
-          <p class="description">Depuis le tableau de bord TWT Cast, scannez le QR code ou saisissez le code affiché. Confirmez ensuite cet écran.</p>
+          <p class="eyebrow" data-en="Display pairing">Appairage de l’écran</p>
+          <h1 id="pairing-title" data-en="Connect this display.">Connectez cet écran.</h1>
+          <p class="description" data-en="From the TWT Cast dashboard, scan the QR code or enter the code shown here. Then confirm this display.">Depuis le tableau de bord TWT Cast, scannez le QR code ou saisissez le code affiché. Confirmez ensuite cet écran.</p>
           <ol class="steps">
-            <li><strong>Ouvrez le tableau de bord</strong><span>Utilisez votre téléphone ou votre ordinateur d’administration.</span></li>
-            <li><strong>Indiquez le code</strong><span>Le QR code ouvre l’étape d’appairage.</span></li>
-            <li><strong>Nommez l’écran</strong><span>Le lecteur recevra automatiquement sa configuration.</span></li>
+            <li><strong data-en="Open the dashboard">Ouvrez le tableau de bord</strong><span data-en="Use your phone or the computer you use to manage displays.">Utilisez votre téléphone ou votre ordinateur d’administration.</span></li>
+            <li><strong data-en="Enter the code">Indiquez le code</strong><span data-en="The QR code opens the pairing page.">Le QR code ouvre l’étape d’appairage.</span></li>
+            <li><strong data-en="Name the display">Nommez l’écran</strong><span data-en="The player gets its settings automatically.">Le lecteur recevra automatiquement sa configuration.</span></li>
           </ol>
           <p id="pairing-message" class="inline-message" role="status" aria-live="polite"></p>
         </div>
         <div class="pair-card">
-          <p class="card-label">Code de cet écran</p>
+          <p class="card-label" data-en="Display code">Code de cet écran</p>
           <p id="pairing-code" class="pair-code">···· ····</p>
-          <p class="expiry">Nouveau code dans <strong id="pairing-remaining">--:--</strong></p>
-          <img id="pairing-qr" class="pair-qr" alt="QR code pour appairer cet écran" hidden>
-          <p class="qr-label">Vous pouvez aussi saisir le code manuellement dans le tableau de bord.</p>
-          <button id="pairing-retry" class="button button-dark" type="button" hidden>Réessayer</button>
+          <p class="expiry"><span data-en="New code in">Nouveau code dans</span> <strong id="pairing-remaining">--:--</strong></p>
+          <img id="pairing-qr" class="pair-qr" alt="QR code pour appairer cet écran" data-en-alt="QR code to pair this display" hidden>
+          <p class="qr-label" data-en="You can also enter the code in the dashboard.">Vous pouvez aussi saisir le code manuellement dans le tableau de bord.</p>
+          <button id="pairing-retry" class="button button-dark" type="button" data-en="Try again" hidden>Réessayer</button>
         </div>
       </section>
 
       <section class="state-panel" data-state="waiting" aria-labelledby="waiting-title" hidden>
         <span class="state-icon state-icon-success" aria-hidden="true">✓</span>
-        <p class="eyebrow">Écran connecté</p>
-        <h1 id="waiting-title">En attente d’un contenu.</h1>
-        <p class="description">Choisissez une URL pour <strong class="surface-name">cet écran</strong> depuis le tableau de bord. Elle apparaîtra ici automatiquement.</p>
+        <p class="eyebrow" data-en="Display connected">Écran connecté</p>
+        <h1 id="waiting-title" data-en="Waiting for content.">En attente d’un contenu.</h1>
+        <p class="description"><span data-en="Choose a URL for">Choisissez une URL pour</span> <strong class="surface-name" data-en="this display">cet écran</strong> <span data-en="in the dashboard. It will appear here automatically.">depuis le tableau de bord. Elle apparaîtra ici automatiquement.</span></p>
       </section>
 
-      <section class="player-controls" data-state="ready" aria-label="Commandes du lecteur" hidden>
-        <button id="fullscreen-button" class="button button-overlay" type="button">Plein écran</button>
-        <button id="wake-button" class="button button-overlay" type="button">Garder l’écran actif</button>
+      <section class="player-controls" data-state="ready" aria-label="Commandes du lecteur" data-en-aria-label="Player controls" hidden>
+        <button id="fullscreen-button" class="button button-overlay" type="button" data-en="Full screen">Plein écran</button>
+        <button id="wake-button" class="button button-overlay" type="button" data-en="Keep the display awake">Garder l’écran actif</button>
         <p id="player-action-message" class="action-message" role="status" aria-live="polite"></p>
       </section>
 
       <section class="connection-banner" data-state="reconnecting" role="status" aria-live="polite" hidden>
-        <span class="status-dot" aria-hidden="true"></span><p>Connexion au contrôleur…</p>
+        <span class="status-dot" aria-hidden="true"></span><p data-en="Connecting to the controller…">Connexion au contrôleur…</p>
       </section>
 
       <section class="connection-banner" data-state="offline" role="status" aria-live="polite" hidden>
-        <span class="status-dot" aria-hidden="true"></span><p>Connexion au contrôleur… <span class="last-contact"></span></p>
+        <span class="status-dot" aria-hidden="true"></span><p><span data-en="Connecting to the controller…">Connexion au contrôleur…</span> <span class="last-contact"></span></p>
       </section>
 
       <section class="state-panel" data-state="already_open" aria-labelledby="already-open-title" hidden>
         <span class="state-icon" aria-hidden="true">↗</span>
-        <p class="eyebrow">Lecteur déjà actif</p>
-        <h1 id="already-open-title">Ce lecteur est déjà ouvert dans un autre onglet.</h1>
-        <p class="description">Fermez l’autre onglet. Cet écran reprendra automatiquement dès que la connexion sera libérée.</p>
+        <p class="eyebrow" data-en="Player already active">Lecteur déjà actif</p>
+        <h1 id="already-open-title" data-en="This player is already open in another tab.">Ce lecteur est déjà ouvert dans un autre onglet.</h1>
+        <p class="description" data-en="Close the other tab. This display will reconnect automatically.">Fermez l’autre onglet. Cet écran reprendra automatiquement dès que la connexion sera libérée.</p>
       </section>
 
       <section class="state-panel" data-state="expired" aria-labelledby="expired-title" hidden>
         <span class="state-icon state-icon-warning" aria-hidden="true">!</span>
-        <p class="eyebrow">Appairage nécessaire</p>
-        <h1 id="expired-title">Session expirée.</h1>
-        <p class="description">Cet écran doit être de nouveau associé au contrôleur.</p>
-        <button class="button restart-pairing" type="button">Afficher un nouveau code</button>
+        <p class="eyebrow" data-en="Pairing needed">Appairage nécessaire</p>
+        <h1 id="expired-title" data-en="Session expired.">Session expirée.</h1>
+        <p class="description" data-en="Pair this display with the controller again.">Cet écran doit être de nouveau associé au contrôleur.</p>
+        <button class="button restart-pairing" type="button" data-en="Show a new code">Afficher un nouveau code</button>
       </section>
 
       <section class="state-panel" data-state="revoked" aria-labelledby="revoked-title" hidden>
         <span class="state-icon state-icon-warning" aria-hidden="true">!</span>
-        <p class="eyebrow">Écran retiré</p>
-        <h1 id="revoked-title">Ce lecteur a été retiré du contrôleur.</h1>
-        <p class="description">Pour le réutiliser, lancez un nouvel appairage puis confirmez-le depuis le tableau de bord.</p>
-        <button class="button restart-pairing" type="button">Afficher un nouveau code</button>
+        <p class="eyebrow" data-en="Display removed">Écran retiré</p>
+        <h1 id="revoked-title" data-en="This player was removed from the controller.">Ce lecteur a été retiré du contrôleur.</h1>
+        <p class="description" data-en="To use it again, start pairing and confirm it from the dashboard.">Pour le réutiliser, lancez un nouvel appairage puis confirmez-le depuis le tableau de bord.</p>
+        <button class="button restart-pairing" type="button" data-en="Show a new code">Afficher un nouveau code</button>
       </section>
 
       <section class="state-panel" data-state="error" aria-labelledby="error-title" hidden>
         <span class="state-icon state-icon-warning" aria-hidden="true">!</span>
-        <p class="eyebrow">Lecteur interrompu</p>
-        <h1 id="error-title">Une vérification est nécessaire.</h1>
-        <p id="error-description" class="description">Rechargez la page pour réessayer.</p>
+        <p class="eyebrow" data-en="Player stopped">Lecteur interrompu</p>
+        <h1 id="error-title" data-en="Something needs attention.">Une vérification est nécessaire.</h1>
+        <p id="error-description" class="description" data-en="Reload the page to try again.">Rechargez la page pour réessayer.</p>
         <p id="error-code" class="error-code"></p>
-        <button id="reload-button" class="button" type="button">Recharger la page</button>
+        <button id="reload-button" class="button" type="button" data-en="Reload the page">Recharger la page</button>
       </section>
     </main>
 
-    <footer class="reader-footer"><span class="footer-status"><i aria-hidden="true"></i><span id="footer-status-text">Connexion au contrôleur</span></span><span id="footer-identity" class="footer-identity"></span></footer>
+    <footer class="reader-footer"><span class="footer-status"><i aria-hidden="true"></i><span id="footer-status-text" data-en="Connecting to the controller">Connexion au contrôleur</span></span><span id="footer-identity" class="footer-identity"></span></footer>
   </div>
   <p id="screen-announcement" class="sr-only" role="status" aria-live="polite"></p>
   <noscript><div class="noscript-panel"><h1>JavaScript est nécessaire.</h1><p>Activez JavaScript dans le navigateur, puis rechargez cette page pour utiliser le lecteur.</p></div></noscript>

@@ -765,7 +765,9 @@ test("a page survives an outage without reloading, and the notice leaves with it
     t.after(() => Object.defineProperty(globalThis, name, { value: before, configurable: true, writable: true }));
   }
   const { player, screens, frames } = fakePage();
-  screens.lastContact = () => {};
+  screens.language = "en";
+  let lastContact;
+  screens.lastContact = (time) => { lastContact = time; };
   let now = 0;
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const wait = async (ms) => { now += ms; t.mock.timers.tick(1000); await settle(); t.mock.timers.tick(1000); await settle(); };
@@ -802,6 +804,9 @@ test("a page survives an outage without reloading, and the notice leaves with it
   await wait(121000);
   assert.equal(screens.current, "offline");
   assert.equal(player.currentUrl, "https://target.test/page");
+  const lastExchange = new Date(1791600000 * 1000);
+  assert.equal(lastContact, [lastExchange.getHours(), lastExchange.getMinutes()]
+    .map((part) => String(part).padStart(2, "0")).join(":"));
 
   await nextSocket();
   const second = await welcome(targetState(1));
@@ -817,24 +822,59 @@ test("a page survives an outage without reloading, and the notice leaves with it
   assert.equal(screens.current, "ready", "the notice does not outlive the outage");
 });
 
-test("an outage keeps the page and adds one quiet line", async () => {
+test("reader copy follows supported browser languages and falls back to readable French", async () => {
   const page = await readFile(new URL("../twt_cast/reader/index.html", import.meta.url), "utf8");
   const banners = [...page.matchAll(/<section class="connection-banner"[^]*?<\/section>/g)].map(([banner]) => banner);
   assert.equal(banners.length, 2);
   for (const banner of banners) {
     assert.match(banner, /Connexion au contrôleur…/);
+    assert.match(banner, /data-en="Connecting to the controller…"/);
     assert.doesNotMatch(banner, /La page reste affichée|Vérifiez/);
   }
 
-  const contact = {};
-  const screens = createScreens({
-    body: { dataset: {} }, getElementById: () => ({}),
-    querySelectorAll: (selector) => (selector === ".last-contact" ? [contact] : []),
-  });
-  screens.lastContact("14:32");
-  assert.equal(contact.textContent, "Dernier échange à 14:32");
-  screens.lastContact(null);
-  assert.equal(contact.textContent, "");
+  const heading = page.match(/id="pairing-title" data-en="([^"]+)">([^<]+)</);
+  const qr = page.match(/id="pairing-qr"[^>]+ alt="([^"]+)" data-en-alt="([^"]+)"/);
+  for (const [preferences, language] of [
+    [["de-DE", "en-US", "fr"], "en"], [["fr-CA", "en"], "fr"], [["de-DE"], "fr"], [[], "fr"],
+  ]) {
+    const english = language === "en";
+    const contact = {};
+    const pairingTitle = { dataset: { en: heading[1] }, textContent: heading[2] };
+    const image = new FakeFrame();
+    image.attrs = { alt: qr[1], "data-en-alt": qr[2] };
+    image.getAttribute = (name) => image.attrs[name];
+    const nodes = {
+      "pairing-message": {}, "pairing-retry": {}, "error-description": {}, "error-code": {},
+      "footer-status-text": {}, "screen-announcement": {},
+    };
+    const doc = {
+      documentElement: { lang: "fr" }, body: { dataset: { screen: "loading" } },
+      getElementById: (id) => nodes[id],
+      querySelectorAll: (selector) => ({
+        "[data-en]": [pairingTitle], "[data-en-alt]": [image], ".last-contact": [contact],
+      })[selector] ?? [],
+    };
+    const screens = createScreens(doc, preferences);
+    assert.equal(doc.documentElement.lang, language);
+    assert.equal(pairingTitle.textContent, english ? "Connect this display." : "Connectez cet écran.");
+    assert.equal(image.attrs.alt, english ? "QR code to pair this display" : "QR code pour appairer cet écran");
+    screens.show("pairing");
+    const status = english ? "Pairing in progress" : "Appairage en cours";
+    assert.equal(nodes["screen-announcement"].textContent, status);
+    assert.equal(doc.title, `${status} · TWT Cast`);
+    screens.pairingMessage("too_many_pairings");
+    assert.equal(nodes["pairing-message"].textContent, english ? "Too many displays are pairing. Try again in a moment." : "Trop d’écrans sont en cours d’appairage. Réessayez dans un instant.");
+    screens.pairingMessage("network_error", true);
+    assert.equal(nodes["pairing-message"].textContent, english ? "Connection to the controller lost. Retrying automatically…" : "Connexion au contrôleur interrompue. Nouvel essai automatique…");
+    assert.equal(nodes["pairing-retry"].hidden, false);
+    screens.show("offline");
+    screens.lastContact("14:32");
+    assert.equal(contact.textContent, english ? "Last contact at 14:32" : "Dernier échange à 14:32");
+    screens.lastContact(null);
+    assert.equal(contact.textContent, "");
+    screens.error("constructor");
+    assert.equal(nodes["error-description"].textContent, english ? "An unexpected error occurred. Reload the page to try again." : "Une erreur inattendue s’est produite. Rechargez la page pour réessayer.");
+  }
 });
 
 const WAITING_CODE = { screen: "waiting", code: "K7M2QX9R",
@@ -897,7 +937,7 @@ test("rate-limited pairing keeps its screen and honors Retry-After", async (t) =
   pairing.start();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(seen.screens.at(-1), "pairing");
-  assert.equal(seen.messages.at(-1)[1], false);
+  assert.deepEqual(seen.messages.at(-1), ["too_many_pairings", false]);
   assert.equal(scheduled.at(-1).ms, 45000);
   assert.equal(seen.claims, 0);
 });

@@ -37,7 +37,8 @@ export function createConnection({ api, screens, player, instance, applicationVe
   let serverTimeMono = null;
   let processQueue = Promise.resolve();
   const outbox = [];
-  const contactTimeFormat = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const contactTimeFormat = new Intl.DateTimeFormat(screens.language === "en" ? "en-GB" : "fr-FR",
+    { hour: "2-digit", minute: "2-digit" });
   const cooperativeReporting = player.cooperativeReporting === true &&
     typeof player.setRenderReporter === "function" && typeof player.requestCooperativeProof === "function";
   const capabilities = cooperativeReporting ? [...BASE_WEB_CAPABILITIES, "render.cooperative-report"] : BASE_WEB_CAPABILITIES;
