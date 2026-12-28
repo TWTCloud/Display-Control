@@ -15,6 +15,8 @@ export interface Etat {
   csrf: string;
   language: Langue;
   version: string;
+  /** Le code source de cette version précise. */
+  source_url: string;
   /** Faux quand le contrôleur n’a qu’un mot de passe partagé. */
   accounts: boolean;
   email: string | null;

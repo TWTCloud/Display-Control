@@ -169,6 +169,7 @@ async fn state(
         "csrf": view.session.csrf()?,
         "language": view.text("fr", "en"),
         "version": crate::APPLICATION_VERSION,
+        "source_url": crate::APPLICATION_SOURCE_URL,
         "accounts": app.shared_password.is_none(),
         "email": email.filter(|email| !email.is_empty()),
         "account": account,
@@ -762,6 +763,7 @@ mod tests {
                 "csrf": CSRF,
                 "language": "en",
                 "version": crate::APPLICATION_VERSION,
+                "source_url": crate::APPLICATION_SOURCE_URL,
                 "accounts": false,
                 "email": null,
                 "controller": {
@@ -1727,11 +1729,15 @@ mod tests {
     async fn only_an_open_session_is_told_the_version() {
         let publisher = |version: &str| {
             format!(
-                "TWT Cast{version} · Édité par <a href=\"https://www.twtcloud.com\" \
+                "TWT Cast{version} · Propulsé par <a href=\"https://www.twtcloud.com\" \
                  target=\"_blank\" rel=\"noopener noreferrer\">TWT Cloud</a>"
             )
         };
-        let versioned = publisher(&format!(" {APPLICATION_VERSION}"));
+        let versioned = format!(
+            "{} · <a href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer\">Code source</a>",
+            publisher(&format!(" {APPLICATION_VERSION}")),
+            crate::APPLICATION_SOURCE_URL
+        );
         for enabled in [false, true] {
             let bench = Bench::with(enabled, with_account);
             for path in ["/", "/account"] {
@@ -1758,6 +1764,7 @@ mod tests {
                 assert!(page.body.contains(&publisher("")), "{path}");
                 assert!(page.body.contains(">BETA<"), "{path}");
                 assert!(!page.body.contains(APPLICATION_VERSION), "{path}");
+                assert!(!page.body.contains("Code source"), "{path}");
             }
             let shown_by_the_display = bench.get("/pairing/success/unknown", &[]).await;
             assert!(shown_by_the_display.body.contains("class=\"device\""));

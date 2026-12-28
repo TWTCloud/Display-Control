@@ -75,4 +75,6 @@ test("Console web embarquée, page et fichiers servis sous /app", { timeout: 35_
   const state = await browser.request("/app/api/state");
   assert.equal(state.status, 200);
   assert.match(state.headers["content-type"], /^application\/json\b/);
+  const { TWT_CAST_EXPECTED_COMMIT: commit } = process.env;
+  assert.equal(JSON.parse(state.body).source_url, "https://github.com/TWTCloud/twt-cast" + (commit ? `/tree/${commit}` : ""));
 });
