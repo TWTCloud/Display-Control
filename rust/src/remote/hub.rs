@@ -13,7 +13,10 @@ use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use crate::auth::rate_limit::source_text;
-use crate::reader::{protocol as v2, service::ReaderService};
+use crate::reader::{
+    protocol as v2,
+    service::{Place, ReaderService, place_to_give_back},
+};
 use crate::relay::{
     broker::RelayLink,
     protocol::{BROKER_CAPABILITY, PROVIDE_CAPABILITY},
@@ -503,18 +506,25 @@ impl RemoteHub {
         now: i64,
         quiet: bool,
     ) -> Result<(), StoreError> {
-        let source = source_text(&live.ip);
-        let current = registry
+        let places: Vec<_> = registry
             .pending
-            .values()
-            .filter(|pending| pending.expires_at > now);
-        if current.clone().count() >= protocol::MAX_PENDING
-            || current
-                .filter(|pending| source_text(&pending.ip) == source)
-                .count()
-                >= protocol::MAX_PENDING_PER_IP
-        {
-            if live.version() == Version::Two && !live.bindings.is_empty() {
+            .iter()
+            .filter(|(_, pending)| pending.expires_at > now)
+            .map(|(code, pending)| Place {
+                ip: pending.ip.clone(),
+                waiting: Some(code.clone()),
+                created_at: pending.created_at,
+            })
+            .collect();
+        let source = source_text(&live.ip);
+        let held = places
+            .iter()
+            .filter(|place| source_text(&place.ip) == source)
+            .count();
+        let full = places.len() >= protocol::MAX_PENDING;
+        let leaving = place_to_give_back(&places, &live.ip).filter(|_| full);
+        if held >= protocol::MAX_PENDING_PER_IP || (full && leaving.is_none()) {
+            if quiet || (live.version() == Version::Two && !live.bindings.is_empty()) {
                 if !live.blocked_codes.contains(&output) {
                     live.blocked_codes.push(output);
                 }
@@ -547,7 +557,39 @@ impl RemoteHub {
         }
         live.blocked_codes.retain(|blocked| blocked != &output);
         registry.pending.insert(code, pending);
+        if let Some(leaving) = leaving {
+            self.withdraw(registry, leaving);
+        }
         Ok(())
+    }
+
+    /// Take back a code: its screen stops showing it, then asks for another one.
+    fn withdraw(&self, registry: &mut Registry, code: &str) {
+        let Some(pending) = registry.pending.remove(code) else {
+            return;
+        };
+        self.release_code(code);
+        let Some(live) = registry.links.get_mut(&pending.link) else {
+            return;
+        };
+        // Published agents have no message for this. They hide a code whose date is past,
+        // and compare it with their own clock when `server_time` is absent.
+        let _ = live.emit(
+            "code",
+            json!({"output":pending.output,"code":code,"expires_at":1}),
+        );
+        let still_used = !live.bindings.is_empty()
+            || registry
+                .pending
+                .values()
+                .any(|other| other.link == pending.link);
+        if still_used {
+            live.blocked_codes.push(pending.output);
+        } else {
+            // Waiting connections stay bounded by the queue: the agent comes back by itself.
+            live.link.send_error(live.version(), "too_many_pending");
+            self.retire(registry, pending.link, "protocol_error");
+        }
     }
 
     fn reserve_code(&self, now: i64, expires_at: i64) -> Result<String, StoreError> {
@@ -1192,35 +1234,262 @@ mod tests {
     use crate::storage::{DATABASE_NAME, connect, schema};
     use crate::updates::UPDATE_PREFERENCE_CAPABILITY;
 
+    const OUTPUT: &str = "HDMI-1";
+    const OTHER_OUTPUT: &str = "HDMI-2";
+
+    struct Queue {
+        directory: tempfile::TempDir,
+        hub: RemoteHub,
+        now: i64,
+    }
+
+    struct Agent {
+        link: Arc<Link>,
+        outbox: Outbox,
+    }
+
+    impl Queue {
+        fn new() -> Self {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join(DATABASE_NAME);
+            let now = epoch_seconds();
+            schema::migrate(&path, now).unwrap();
+            let origin = "https://controller.example.test";
+            let mut settings = Settings::from_environment().unwrap();
+            settings.mode = Mode::AllowAll;
+            let store = RemoteStore::new(path, origin.to_owned(), settings);
+            let hub = RemoteHub::new(store, origin.to_owned(), None);
+            Self {
+                directory,
+                hub,
+                now,
+            }
+        }
+
+        fn hello(&self, ip: &str, hello: protocol::Hello, now: i64) -> Result<Agent, &'static str> {
+            let (link, outbox) = Link::new();
+            self.hub
+                .accept_v1(Arc::clone(&link), ip.to_owned(), hello, now)
+                .map_err(|error| error.code)?;
+            Ok(Agent { link, outbox })
+        }
+
+        /// One more second than the previous request, so that their order is known.
+        fn ask(&mut self, ip: &str) -> Result<Agent, &'static str> {
+            self.now += 1;
+            self.hello(ip, waiting(&[OUTPUT]), self.now)
+        }
+
+        fn ask_times(&mut self, ip: &str, count: usize) -> Vec<Agent> {
+            (0..count).map(|_| self.ask(ip).unwrap()).collect()
+        }
+
+        fn valid(&self, code: &str) -> bool {
+            self.hub.find_request(code, self.now).is_some()
+        }
+
+        fn waiting(&self) -> usize {
+            self.hub.lock().unwrap().pending.len()
+        }
+
+        fn enrolment_token(&self) -> String {
+            let path = self.directory.path().join(DATABASE_NAME);
+            let workspace: String = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap()
+                .query_row("SELECT id FROM workspaces WHERE lan_access=1", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            self.hub
+                .store
+                .create_enrolment_token(&workspace, self.now)
+                .unwrap()
+        }
+
+        fn heartbeat(&self, agent: &Agent) {
+            self.hub
+                .handle_v1(&agent.link, protocol::AgentMessage::Heartbeat, self.now)
+                .unwrap();
+        }
+    }
+
+    impl Agent {
+        fn frames(&mut self) -> Vec<Value> {
+            std::iter::from_fn(|| self.outbox.frames.try_recv().ok())
+                .map(|raw| serde_json::from_str(&raw).unwrap())
+                .collect()
+        }
+
+        fn code(&mut self) -> String {
+            let frames = self.frames();
+            let code = frames
+                .iter()
+                .rfind(|frame| frame["type"] == "code")
+                .unwrap();
+            code["code"].as_str().unwrap().to_owned()
+        }
+    }
+
+    fn waiting(outputs: &[&str]) -> protocol::Hello {
+        protocol::Hello {
+            agent_id: Uuid::new_v4().to_string(),
+            hostname: "fixture".into(),
+            outputs: outputs.iter().map(|output| (*output).to_owned()).collect(),
+            screen_tokens: Default::default(),
+            enrolment_token: String::new(),
+        }
+    }
+
+    /// The agent compares this date with its own clock: whatever that clock says, it is past.
+    fn expired(output: &str, code: &str) -> Value {
+        json!({"type":"code","output":output,"code":code,"expires_at":1})
+    }
+
     #[test]
     fn one_ipv6_network_shares_its_waiting_codes() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join(DATABASE_NAME);
-        let now = epoch_seconds();
-        schema::migrate(&path, now).unwrap();
-        let origin = "https://controller.example.test";
-        let settings = Settings::from_environment().unwrap();
-        let store = RemoteStore::new(path, origin.to_owned(), settings);
-        let hub = RemoteHub::new(store, origin.to_owned(), None);
-        let mut agents = Vec::new();
-        let mut join = |ip: &str| {
-            let (link, outbox) = Link::new();
-            agents.push(outbox);
-            let hello = protocol::Hello {
-                agent_id: Uuid::new_v4().to_string(),
-                hostname: "fixture".into(),
-                outputs: vec!["HDMI-1".into()],
-                screen_tokens: Default::default(),
-                enrolment_token: String::new(),
-            };
-            hub.accept_v1(link, ip.to_owned(), hello, now)
-                .map_err(|error| error.code)
-        };
+        let mut queue = Queue::new();
         for host in 1..=5 {
-            assert!(join(&format!("2001:db8:0:1::{host}")).is_ok());
+            assert!(queue.ask(&format!("2001:db8:0:1::{host}")).is_ok());
         }
-        assert_eq!(join("2001:db8:0:1::6").unwrap_err(), "too_many_pending");
-        assert!(join("2001:db8:0:2::1").is_ok());
+        assert_eq!(queue.ask("2001:db8:0:1::6").err(), Some("too_many_pending"));
+        assert!(queue.ask("2001:db8:0:2::1").is_ok());
+    }
+
+    #[test]
+    fn a_full_queue_still_gives_a_code_to_another_network() {
+        let mut queue = Queue::new();
+        let _first: Vec<_> = (1..=4)
+            .flat_map(|site| queue.ask_times(&format!("192.0.2.{site}"), 5))
+            .collect();
+        assert_eq!(queue.waiting(), protocol::MAX_PENDING);
+
+        let code = queue.ask("198.51.100.1").unwrap().code();
+
+        assert!(queue.valid(&code));
+        assert!(queue.hub.code_in_use(&code, queue.now));
+        assert_eq!(queue.waiting(), protocol::MAX_PENDING);
+    }
+
+    #[test]
+    fn the_most_present_network_gives_back_its_oldest_code() {
+        let mut queue = Queue::new();
+        let mut others = queue.ask_times("192.0.2.1", 5);
+        // Two /64 of one /48: each holds less than the neighbours, together they hold more.
+        let mut crowded = queue.ask_times("2001:db8:a:1::1", 4);
+        crowded.extend(queue.ask_times("2001:db8:a:2::1", 4));
+        others.extend(queue.ask_times("198.51.100.1", 5));
+        others.extend(queue.ask_times("203.0.113.1", 2));
+        let codes =
+            |agents: &mut [Agent]| -> Vec<String> { agents.iter_mut().map(Agent::code).collect() };
+        let (others, crowded) = (codes(&mut others), codes(&mut crowded));
+
+        assert!(queue.ask("2001:db8:b::1").is_ok());
+
+        assert!(!queue.valid(&crowded[0]));
+        assert!(crowded[1..].iter().all(|code| queue.valid(code)));
+        assert!(others.iter().all(|code| queue.valid(code)));
+    }
+
+    #[test]
+    fn a_network_keeps_its_only_code() {
+        let mut queue = Queue::new();
+        for site in 1..=20 {
+            assert!(queue.ask(&format!("192.0.2.{site}")).is_ok());
+        }
+        assert_eq!(queue.ask("198.51.100.1").err(), Some("too_many_pending"));
+        assert_eq!(queue.waiting(), protocol::MAX_PENDING);
+    }
+
+    #[test]
+    fn a_replaced_screen_drops_its_code_and_gets_a_new_one() {
+        let mut queue = Queue::new();
+        let mut agents: Vec<_> = (1..=4)
+            .flat_map(|site| queue.ask_times(&format!("192.0.2.{site}"), 5))
+            .collect();
+        let old = agents[0].code();
+
+        assert!(queue.ask("198.51.100.1").is_ok());
+
+        assert_eq!(
+            agents[0].frames(),
+            [
+                expired(OUTPUT, &old),
+                json!({"type":"error","code":"too_many_pending"})
+            ]
+        );
+        assert_eq!(*agents[0].outbox.closing.borrow(), Some("protocol_error"));
+        assert_eq!(queue.ask("192.0.2.1").err(), Some("too_many_pending"));
+
+        queue.hub.disconnected(&agents[19].link);
+        let new = queue.ask("192.0.2.1").unwrap().code();
+        assert_ne!(new, old);
+        assert!(queue.valid(&new));
+        assert!(!queue.valid(&old));
+    }
+
+    #[test]
+    fn a_replaced_screen_never_disconnects_the_other_screens_of_its_agent() {
+        let mut queue = Queue::new();
+        let mut first = waiting(&[OUTPUT]);
+        first.enrolment_token = queue.enrolment_token();
+        let mut agent = queue.hello("192.0.2.1", first, queue.now).unwrap();
+        let enrolled = agent
+            .frames()
+            .into_iter()
+            .find(|frame| frame["type"] == "enrolled")
+            .unwrap();
+        queue.hub.disconnected(&agent.link);
+
+        let mut both = waiting(&[OUTPUT, OTHER_OUTPUT]);
+        both.screen_tokens.insert(
+            OUTPUT.into(),
+            enrolled["screens"][0]["screen_token"]
+                .as_str()
+                .unwrap()
+                .into(),
+        );
+        let mut agent = queue.hello("192.0.2.1", both, queue.now).unwrap();
+        let old = agent.code();
+        let _same = queue.ask_times("192.0.2.1", 4);
+        let others: Vec<_> = (2..=4)
+            .flat_map(|site| queue.ask_times(&format!("192.0.2.{site}"), 5))
+            .collect();
+
+        assert!(queue.ask("198.51.100.1").is_ok());
+        assert_eq!(agent.frames(), [expired(OTHER_OUTPUT, &old)]);
+        queue.heartbeat(&agent);
+        assert_eq!(agent.frames(), [json!({"type":"heartbeat_ack"})]);
+        assert!(agent.link.is_open());
+
+        queue.hub.disconnected(&others[0].link);
+        queue.heartbeat(&agent);
+        let new = agent.code();
+        assert_ne!(new, old);
+        assert!(queue.valid(&new));
+    }
+
+    #[test]
+    fn a_replaced_code_leaves_the_other_code_of_its_agent() {
+        let mut queue = Queue::new();
+        let mut agent = queue
+            .hello("192.0.2.1", waiting(&[OUTPUT, OTHER_OUTPUT]), queue.now)
+            .unwrap();
+        let codes: Vec<String> = agent
+            .frames()
+            .iter()
+            .filter_map(|frame| frame["code"].as_str().map(str::to_owned))
+            .collect();
+        let _same = queue.ask_times("192.0.2.1", 3);
+        let _others: Vec<_> = (2..=4)
+            .flat_map(|site| queue.ask_times(&format!("192.0.2.{site}"), 5))
+            .collect();
+
+        assert!(queue.ask("198.51.100.1").is_ok());
+
+        assert_eq!(codes.iter().filter(|code| queue.valid(code)).count(), 1);
+        assert_eq!(agent.frames().len(), 1);
+        queue.heartbeat(&agent);
+        assert!(agent.link.is_open());
     }
 
     #[test]

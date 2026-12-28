@@ -316,7 +316,9 @@ v1 ou de l’interface actuelle.
 **Implémentation de reprise, 23 octobre 2026.** Sur un hello Docker v2 mixte,
 `too_many_pending` ne ferme pas les sorties déjà authentifiées : la nouvelle
 sortie attend une place et les heartbeats retentent l'ouverture du code. Sans
-sortie authentifiée, le refus global reste une fermeture. Un remplacement
+sortie authentifiée, le refus global reste une fermeture. Une sortie dont le
+code est repris suit la même attente
+([lot 2 §5.3](lot-2-canal-sortant.md#53-garde-fous-du-point-dentrée-public)). Un remplacement
 invalide immédiatement tous les codes et credentials différés de l'ancien lien.
 Avant la première sortie attachée, `code` peut porter `admin_origin` et
 `server_time` optionnels pour le QR et le décompte indépendants de l'horloge de

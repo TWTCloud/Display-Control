@@ -20,10 +20,10 @@ use super::{
 };
 
 /// A place taken by a screen: its address, its request while it waits, and its age.
-struct Place {
-    ip: String,
-    waiting: Option<String>,
-    created_at: i64,
+pub(crate) struct Place {
+    pub ip: String,
+    pub waiting: Option<String>,
+    pub created_at: i64,
 }
 
 struct Candidate {
@@ -502,7 +502,7 @@ fn invalid_enrolment_code() -> ReaderError {
 
 /// The oldest waiting request of the network that holds the most places, if that network keeps
 /// at least as many as the newcomer's: a screen alone on its network never loses its code.
-fn place_to_give_back<'a>(places: &'a [Place], ip: &str) -> Option<&'a str> {
+pub(crate) fn place_to_give_back<'a>(places: &'a [Place], ip: &str) -> Option<&'a str> {
     let mut held = HashMap::<String, usize>::new();
     for place in places {
         *held.entry(site_text(&place.ip)).or_default() += 1;

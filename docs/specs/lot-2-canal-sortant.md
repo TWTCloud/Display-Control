@@ -174,8 +174,14 @@ puis fermeture.
 L'endpoint accepte des inconnus : c'est la surface d'attaque principale du lot.
 
 - Plafond de demandes en attente : **20 au total, 5 par adresse IP** (adresse résolue
-  par la logique `X-Forwarded-*`/`CF-Connecting-IP` du lot 1). Au-delà : `error`
-  `too_many_pending` et fermeture.
+  par la logique `X-Forwarded-*`/`CF-Connecting-IP` du lot 1 ; un `/64` compte pour une
+  adresse en IPv6). Au-delà : `error` `too_many_pending` et fermeture.
+- Réserve pleine : le réseau le plus présent (adresse IPv4, ou `/48` en IPv6) rend sa plus
+  ancienne demande au nouvel écran, s'il en garde au moins autant que le réseau de celui-ci.
+  Un écran seul sur son réseau garde donc toujours son code. L'écran remplacé reçoit son
+  ancien code avec une date passée (`expires_at` à 1), ce qui le retire de l'affichage, puis
+  un nouveau code dès qu'une place se libère. Sa connexion n'est fermée, avec
+  `too_many_pending`, que si elle ne sert plus à rien d'autre.
 - Une connexion qui ne sert rien après le `hello` (aucune sortie rattachée, aucune
   demande en attente) reçoit `error` `nothing_to_serve` et est fermée ; l'agent ne se
   connecte pas tant qu'il n'a aucune sortie à déclarer. Sans frame
