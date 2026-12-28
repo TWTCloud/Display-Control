@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 name: Rust qualification
 on:
+  workflow_call:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 30
     env:
       TWT_CAST_REQUIRE_CONSOLE: '1'
+      QUALIFICATION_LANE: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

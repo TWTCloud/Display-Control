@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-[[ "${GITHUB_WORKFLOW_REF:-}" == "${GITHUB_REPOSITORY:?}/.github/workflows/rust-ci.yml@"* ]]
+[[ "${QUALIFICATION_LANE:-}" == rust ]]
 
 root="$(git rev-parse --show-toplevel)"
 [[ "$(git -C "$root" rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]

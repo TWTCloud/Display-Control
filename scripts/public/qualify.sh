@@ -57,7 +57,7 @@ channel_work=""
 build_args=(--build-arg "APP_BUILD_ID=$GITHUB_SHA")
 if [[ $# == 1 ]]; then
   # The source qualification lane is the only caller that keeps candidate bytes.
-  [[ "${GITHUB_WORKFLOW_REF:-}" == "$GITHUB_REPOSITORY/.github/workflows/public-ci.yml@"* ]]
+  [[ "${QUALIFICATION_LANE:-}" == source ]]
   runner_tmp="$(realpath -e -- "${RUNNER_TEMP:?}")"
   channel_dir="$(realpath -m -- "$1")"
   [[ "$channel_dir" == "$runner_tmp/"* && ! -e "$1" && ! -L "$1" ]]
@@ -97,7 +97,7 @@ docker build --platform linux/amd64 --pull -f Dockerfile -t "$image" \
 tested_image_id="$(docker image inspect "$image" --format '{{.Id}}')"
 [[ "$tested_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
 bash scripts/public/smoke_controller.sh "$image" "$tested_image_id"
-if [[ "${GITHUB_WORKFLOW_REF:-}" == "$GITHUB_REPOSITORY/.github/workflows/public-ci.yml@"* ]]; then
+if [[ "${QUALIFICATION_LANE:-}" == source ]]; then
   bash scripts/public/blackbox.sh "$image"
   bash scripts/public/qualify_keycloak.sh --image "$image"
 fi

@@ -1,0 +1,44 @@
+name: Pull request CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    if: github.event.pull_request.draft != true
+    uses: ./.github/workflows/rust-ci.yml
+
+  qualification:
+    if: github.event.pull_request.draft != true
+    uses: ./.github/workflows/public-ci.yml
+
+  ci-complete:
+    name: ${{ github.event.pull_request.draft && 'CI complete (brouillon)' || 'CI complete' }}
+    if: always() && !github.event.pull_request.draft
+    needs: [rust, qualification]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify the selected workflows
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          needs = json.loads(os.environ["NEEDS"])
+          scopes = {}
+          for name, job in needs.items():
+              expected = "skipped" if scopes.get(name) == "false" else "success"
+              if job["result"] != expected:
+                  raise SystemExit(f"{name}: {job['result']} (expected {expected})")
+          PY
