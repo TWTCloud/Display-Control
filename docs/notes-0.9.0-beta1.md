@@ -1,13 +1,11 @@
 # TWT Cast 0.9.0-beta1
 
-**Version préparée, pas encore publiée.**
-
 Display Control devient TWT Cast. C’est la première version sous ce nom, et la première
 dont le contrôleur et l’agent sont écrits en Rust.
 
 ## Vous utilisez la 0.8.3 : mettez à jour
 
-Faites-le dès la publication de cette version. La 0.8.3 ne recevra plus de correctif.
+La 0.8.3 ne reçoit plus de correctif.
 
 Vos comptes, votre second facteur, vos réglages, vos écrans appairés et leurs pages sont
 conservés. Suivez [passer à TWT Cast](passage-twt-cast.md), et faites la sauvegarde
@@ -61,9 +59,15 @@ retour arrière, elle change la page de l’écran :
 Elle ouvre aussi la console dans Chromium : ajout d’un écran par QR code, page affichée,
 calendrier au format téléphone, ressources, jetons d’API et sessions.
 
+Un essai complet a aussi eu lieu dans une machine virtuelle Debian 13 x86-64 : installation
+neuve, mise à jour depuis la 0.8.3, retour arrière, seconde mise à jour, un créneau à
+l’heure et plus d’une heure de pages en alternance. Il portait sur le commit `bf002c5` ;
+quelques corrections du contrôleur ont suivi, vérifiées par la CI.
+
 Essai réel à faire :
 
 - l’extinction et le rallumage d’un vrai écran, à la main et par le calendrier ;
-- la détection d’un écran sur le réseau local ;
+- la détection d’un écran sur le réseau local, y compris d’un écran installé sur la même
+  machine que le contrôleur ;
 - le rôle Ansible sur une machine physique ;
 - le lecteur web sur iPhone et iPad, et avec une télécommande de téléviseur.

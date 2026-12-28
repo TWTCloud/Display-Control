@@ -10,6 +10,13 @@
       "digest": "sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917",
       "revision": "3481a9e7540c719580bd4fde0f2e7684e5911e64",
       "platform": "linux/amd64"
+    },
+    "v0.9.0-beta1": {
+      "package": "twtcloud/twt-cast",
+      "source_tag": "test-441-3124c3108982d1d4a06ec618192d9e0a76d08eb2",
+      "digest": "sha256:76cb77ef43eb196757ab334f1989c5eb1483ea0066725144ce8b707fe53b1ed0",
+      "revision": "3124c3108982d1d4a06ec618192d9e0a76d08eb2",
+      "platform": "linux/amd64"
     }
   },
   "repository_aliases": [
