@@ -29,7 +29,6 @@ pub(super) struct PairingRequest {
     pub code_hash: String,
     pub code_nonce: String,
     pub code_expires_at: i64,
-    pub refreshed_at: i64,
 }
 
 impl PairingRequest {
@@ -39,7 +38,6 @@ impl PairingRequest {
             code_hash: row.get("code_hash")?,
             code_nonce: row.get("code_nonce")?,
             code_expires_at: row.get("code_expires_at")?,
-            refreshed_at: row.get("refreshed_at")?,
         })
     }
 }
