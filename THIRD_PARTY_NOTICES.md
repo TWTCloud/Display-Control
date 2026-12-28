@@ -1,6 +1,6 @@
 # Notices des composants tiers de TWT Cast
 
-TWT Cast est sous GNU AGPLv3. Voir [LICENSE](LICENSE).
+TWT Cast est sous GNU AGPLv3. Voir [LICENSE](LICENSE) et [LICENSE_ADDITIONAL_TERMS](LICENSE_ADDITIONAL_TERMS).
 
 L’image Rust contient `/app/THIRD_PARTY_DEBIAN_RUNTIME.tsv` avec les versions
 binaires et sources installées. Les notices Debian sont sous `/usr/share/doc`

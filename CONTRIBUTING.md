@@ -1,6 +1,11 @@
 # Contribuer à TWT Cast
 
-Le projet est sous [GNU AGPL version 3](LICENSE).
+Le projet est sous [GNU AGPL version 3](LICENSE), avec une
+[clause d’attribution](LICENSE_ADDITIONAL_TERMS).
+
+Les signalements et les idées sont bienvenus. Nous ne fusionnons pas encore de code
+extérieur : l’accord de contribution est en préparation. Ouvrez une issue avant d’y
+passer du temps.
 
 ## Proposer un changement
 
@@ -35,8 +40,3 @@ de la mémoire et du démarrage avec la référence. [Qualification du kiosque](
 ## Signaler une vulnérabilité
 
 Ne pas ouvrir d’issue publique avec les détails.
-
-## Accord de contribution
-
-Le choix entre CLA et DCO n’est pas arrêté. D’ici là, une contribution externe peut être
-discutée, mais pas fusionnée. Ouvrir une issue avant d’y passer du temps.
