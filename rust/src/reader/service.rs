@@ -21,6 +21,8 @@ mod pairings;
 mod sessions;
 mod store;
 
+pub(crate) use pairings::{Place, place_to_give_back};
+
 #[cfg(test)]
 mod tests;
 

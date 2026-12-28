@@ -508,6 +508,33 @@ mod tests {
     }
 
     #[test]
+    fn a_code_announced_as_expired_leaves_the_screen_until_the_next_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = Arc::new(
+            AgentState::open(
+                directory.path(),
+                &[OUTPUT.to_owned()],
+                AgentAddresses {
+                    remote_url: "https://controller.example.test".to_owned(),
+                    ..AgentAddresses::default()
+                },
+                Arc::new(FakeEffects::default()),
+            )
+            .unwrap(),
+        );
+        let backend = RemoteAgentBackend::new(state.clone(), directory.path()).unwrap();
+        let shown = |code: &str, expires_at, server_time| {
+            backend
+                .show_pairing_code(OUTPUT, code, expires_at, server_time)
+                .unwrap();
+            state.pairing_snapshot(OUTPUT).unwrap().code
+        };
+        assert_eq!(shown("ABCD2345", 1600.0, Some(1000.0)), "ABCD2345");
+        assert_eq!(shown("ABCD2345", 1.0, None), "");
+        assert_eq!(shown("WXYZ6789", 1600.0, Some(1000.0)), "WXYZ6789");
+    }
+
+    #[test]
     fn outbound_backend_shares_pairing_state_and_revalidates_the_revision_before_refresh() {
         let directory = tempfile::tempdir().unwrap();
         let effects = Arc::new(FakeEffects::default());
