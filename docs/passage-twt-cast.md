@@ -3,8 +3,8 @@
 Display Control s’appelle désormais TWT Cast. Vos comptes, vos écrans appairés et leurs
 pages sont conservés.
 
-**Mettez à jour vers la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première version de TWT
-Cast : la 0.8.3 ne reçoit plus de correctif. La CI joue ce passage à chaque
+**Mettez à jour vers la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première version
+de TWT Cast : la 0.8.3 ne reçoit plus de correctif. La CI joue ce passage à chaque
 changement, depuis la vraie 0.8.3.
 
 Faites la mise à jour du contrôleur d’abord, puis celle des agents. Un agent 0.8.3 reste
