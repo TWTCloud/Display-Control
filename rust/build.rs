@@ -19,16 +19,17 @@ fn main() {
     };
     println!("cargo:rustc-env=TWT_CAST_BUILD_VERSION={version}");
     let injected_id = env::var("APP_BUILD_ID").unwrap_or_default();
-    let build_id = if injected_id.len() == 40
+    let commit = injected_id.len() == 40
         && injected_id
             .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    {
-        &injected_id
-    } else {
-        version
-    };
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    let build_id = if commit { &injected_id } else { version };
     println!("cargo:rustc-env=TWT_CAST_BUILD_ID={build_id}");
+    let mut source = env::var("CARGO_PKG_REPOSITORY").expect("Cargo package repository");
+    if commit {
+        source = format!("{source}/tree/{injected_id}");
+    }
+    println!("cargo:rustc-env=TWT_CAST_SOURCE_URL={source}");
 }
 
 /// Embeds the web console built in `console/dist`, when there is one.

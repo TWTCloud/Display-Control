@@ -18,15 +18,33 @@ const ACCOUNT_MAX_FAILURES: usize = 100;
 
 /// The network that counts as one source: a device can use every address of its IPv6 /64.
 pub(crate) fn source(address: IpAddr) -> IpAddr {
+    network(address, 64)
+}
+
+pub(crate) fn source_text(ip: &str) -> String {
+    network_text(ip, 64)
+}
+
+/// The IPv6 network of that prefix length. An IPv4 address always stands for itself.
+fn network(address: IpAddr, prefix: u32) -> IpAddr {
     match address.to_canonical() {
-        IpAddr::V6(address) => Ipv6Addr::from(u128::from(address) & (u128::MAX << 64)).into(),
+        IpAddr::V6(address) => {
+            Ipv6Addr::from(u128::from(address) & (u128::MAX << (128 - prefix))).into()
+        }
         address => address,
     }
 }
 
-pub(crate) fn source_text(ip: &str) -> String {
-    ip.parse()
-        .map_or_else(|_| ip.to_owned(), |address| source(address).to_string())
+/// One IPv6 subscriber commonly holds many /64, up to a whole /48.
+pub(crate) fn site_text(ip: &str) -> String {
+    network_text(ip, 48)
+}
+
+fn network_text(ip: &str, prefix: u32) -> String {
+    ip.parse().map_or_else(
+        |_| ip.to_owned(),
+        |address| network(address, prefix).to_string(),
+    )
 }
 
 #[derive(Eq, Hash, PartialEq)]

@@ -67,8 +67,8 @@ export const completer = (saisie: string): string => {
   return !adresse || /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(adresse) ? adresse : `https://${adresse}`;
 };
 
-/** « mon écran », une fois complété, passerait pour une adresse : le contrôleur ne vérifie que le protocole. */
-export const estAdresse = (adresse: string): boolean => URL.canParse(adresse);
+/** « mon écran », une fois complété, passerait pour une adresse. Chrome l’accepte aussi, en écrivant l’espace « %20 » dans le nom d’hôte. */
+export const estAdresse = (adresse: string): boolean => URL.canParse(adresse) && !new URL(adresse).hostname.includes("%");
 
 /** L’adresse vient parfois de l’agent, qui peut annoncer n’importe quel protocole : seule une page web s’ouvre d’un clic. */
 export const estPageWeb = (adresse: string): boolean => /^https?:\/\//i.test(adresse);

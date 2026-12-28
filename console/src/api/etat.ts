@@ -15,6 +15,8 @@ export interface Etat {
   csrf: string;
   language: Langue;
   version: string;
+  /** Le code source de cette version précise. */
+  source_url: string;
   /** Faux quand le contrôleur n’a qu’un mot de passe partagé. */
   accounts: boolean;
   email: string | null;
@@ -27,7 +29,7 @@ export interface Etat {
     reader_url: string | null;
   };
   features: { reader: boolean; relay: boolean; local_pairing: boolean };
-  /** Laissé par le dernier formulaire d’une page actuelle, rendu une seule fois. */
+  /** Laissé par le dernier formulaire d’une page du contrôleur, rendu une seule fois. */
   message: string | null;
   /** Ce qu’un QR code a apporté, rendu une seule fois. */
   scanned: Scan | null;
@@ -78,10 +80,17 @@ export interface Detecte {
   paired: boolean;
 }
 
-/** Écrit par `Arrival::describe`, dans `rust/src/web/dashboard.rs`. */
+/** Écrit par `Arrival::describe`, dans `rust/src/web/dashboard.rs`, et par `take_pending`, dans `reader_claim.rs`. */
 export type Scan =
   | { kind: "lan"; agent_url: string; agent_fingerprint: string; display_id: string; code: string }
-  | { kind: "remote"; code: string };
+  | { kind: "remote"; code: string }
+  | { kind: "web"; code: string; name: string };
+
+/** Où mène chaque QR code. L’adresse dit seulement quelle page le reçoit : le code n’y est jamais. */
+const ARRIVEES: Record<Scan["kind"], string> = { lan: "/ajouter/adresse/qr", remote: "/ajouter/distant/qr", web: "/ajouter/navigateur/qr" };
+
+/** Le QR code d’un lecteur ouvre `/claim#ABCD2345` : le contrôleur renvoie ici sans avoir vu le code. */
+export const lireAncre = (ancre: string): Scan | null => (/^#[2-9A-HJKMNP-Z]{8}$/i.test(ancre) ? { kind: "web", code: ancre.slice(1).toUpperCase(), name: "" } : null);
 
 let scan: Scan | null = null;
 /** Ce que le QR code a apporté à l’ouverture : les relectures de l’état ne le rendent plus. */
@@ -109,10 +118,10 @@ export async function chargerEtat() {
   try {
     const etat = await lire<Etat>("/app/api/state");
     choisirLangue(etat.language);
-    if (etat.scanned) {
-      scan = etat.scanned;
-      // Le code reste hors de l’adresse : elle dit seulement quelle page le reçoit.
-      remplacer(scan.kind === "lan" ? "/ajouter/adresse/qr" : "/ajouter/distant/qr");
+    const arrivee = etat.scanned ?? lireAncre(window.location.hash);
+    if (arrivee) {
+      scan = arrivee;
+      remplacer(ARRIVEES[arrivee.kind]);
     }
     publier({ phase: "pret", etat, coupure: null });
     if (etat.message) annoncer(etat.message);

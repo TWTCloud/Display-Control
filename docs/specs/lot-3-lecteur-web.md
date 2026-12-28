@@ -737,7 +737,7 @@ Appairage par code et QR (§7.1 à §7.3) :
       |                                  |                                       |
       | POST /v2/reader/pairing          |                                       |
       | Origin exacte, JSON, sans CSRF   |                                       |
-      |--------------------------------->| session d'appairage (15 min glissantes)
+      |--------------------------------->| session d'appairage (15 min)
       |<---------------------------------| cookie __Host-reader-pairing          |
       |  code 8 car., QR, expires_in     | code sous HMAC, 5 min                 |
       |                                  |                                       |
@@ -816,7 +816,7 @@ lecteur et sans aucun droit sur une surface :
 
 - cookie `__Host-reader-pairing` : HttpOnly, Secure, SameSite=Strict, Path=/, sans
   Domain; valeur aléatoire opaque dont seul le hash est conservé; durée de 15
-  minutes glissantes, écrite au plus une fois par minute;
+  minutes, sans prolongation : le lecteur en ouvre ensuite une autre tout seul;
 - elle porte le code courant (sous HMAC, §7.2), l’adresse résolue par `request_ip()`
   et la famille de navigateur, nécessaires à l’écran de confirmation (§7.3); elle est
   supprimée à l’échange contre la session lecteur, qui suit la confirmation par l’admin
@@ -1400,7 +1400,7 @@ pas une décision.
 | Q4 | Support de l’adaptateur v1 (indéfini, date, condition mesurée) et lot 4a (attend v2 ou profil v1 versionné) | 30 jours sans connexion legacy; v1 figé | §13.2 |
 | Q5 | Entité « agent » authentifiée demandée par le lot 4 : l’ajouter au contrat v2 maintenant, ou la laisser au lot 4 | Au lot 4 | §5.3 |
 | Q6 | Web, second onglet : refus `already_open` (reprise immédiate du même onglet) ou remplacement par le plus récent | Refus | §5.5 |
-| Q7 | Réserve d’appairage web : 50 sessions vivantes, 5 par adresse, session d’appairage de 15 minutes glissantes | Valeurs de départ | §7.1 |
+| Q7 | Réserve d’appairage web : 50 sessions vivantes, 5 par adresse, session d’appairage de 15 minutes | Valeurs de départ | §7.1 |
 | Q8 | Révocation hors ligne : pierre tombale de 30 jours (une table) ou issue unique « session invalide » | Pierre tombale | §6.1 |
 | Q9 | Plafond absolu de la session lecteur (aucun, 180 ou 365 jours, configurable) et rotation du secret à chaque renouvellement de 24 h | Configurable, défaut à fixer; rotation oui | §6.1 |
 | Q10 | Backoff de l’agent Docker v2 : 30 s (aligné sur le web, reprise en 90 s au plus) ou 60 s (lot 2) | 30 s | §8 |
@@ -1446,7 +1446,7 @@ marqués **[Proposition]**. Elle ne constitue pas une autorisation d’exploitat
 | Q4 | Retrait de l’adaptateur v1 après 30 jours consécutifs sans connexion `legacy-agent-v1`; v1 figé | Une condition mesurée remplace un calendrier arbitraire; évite de maintenir deux contrats sans borne | **Effet croisé non tranché par T0** : la recommandation Q5 de la spec du lot 4 (4a sur v1 avec messages additifs) contredit « v1 figé ». 4a attend v2, ou le profil v1 est versionné explicitement. À arbitrer avant le démarrage de 4a, dans la validation du lot 4 |
 | Q5 | L’entité « agent » authentifiée est laissée au lot 4 | Le contrat v2 n’en a pas besoin pour le lecteur : l’identité reste le jeton d’écran, vérifié par hash et par sortie (`remote_hub.py:126-131`) | Le lot 4 la proposera comme extension par préfixe (§5.3) |
 | Q6 | Second onglet web : refus `already_open`; le même onglet reprend aussitôt | Évite la boucle de remplacement entre deux onglets ouverts; coût borné à 60 s de silence (§5.5) | Le spike relève si `sessionStorage` survit à une réouverture de Safari et à un redémarrage de l’iPad (sinon l’onglet restauré attend jusqu’à 60 s) |
-| Q7 | Réserve d’appairage web : 50 sessions vivantes, 5 par adresse, 15 minutes glissantes | Réserve distincte de celle du Docker (20 et 5, `remote.py:24-25`), comptée en base, sans éviction | Valeurs de départ. Cinq par adresse plafonne les appairages simultanés derrière une même adresse publique : à réexaminer si un site équipe plus de cinq lecteurs à la fois |
+| Q7 | Réserve d’appairage web : 50 sessions vivantes, 5 par adresse, 15 minutes | Réserve distincte de celle du Docker (20 et 5, `remote.py:24-25`), comptée en base. Pleine, elle reprend la plus ancienne demande en attente du réseau qui en a le plus (IPv6 : par `/48`), jamais celle d’un écran seul sur son réseau | Valeurs de départ. Cinq par adresse plafonne les appairages simultanés derrière une même adresse publique : à réexaminer si un site équipe plus de cinq lecteurs à la fois |
 | Q8 | Pierre tombale de 30 jours (`reader_revocations`) | Distingue « retiré du contrôleur » (403) de « session expirée » (401) pour une table; durée égale à celle d’une session inactive | La pierre tombale doit couvrir les deux secrets valides pendant la grâce de rotation (T3.1) |
 | Q9 | Rotation du secret à chaque renouvellement; plafond absolu configurable (`DISPLAY_READER_MAX_DAYS`) | La rotation avec détection de réutilisation et le plafond limitent un cookie volé et rejoué (§6.1, points 5 à 8) | **La valeur par défaut du plafond reste à fixer avant T3.1** (aucun, 180 ou 365 jours : pas tranchée par la recommandation). Risque résiduel : une réponse de rotation perdue et un lecteur muet plus de 5 minutes laissent l’ancien secret expirer, donc un réappairage |
 | Q10 | Backoff de l’agent Docker v2 : 1 à 30 s | 45 s de détection + 30 s + établissement tiennent en 90 s au plus (L3-A04, avec le minuteur de silence dédié du §5.5); avec 60 s on dépasse 105 s | Changement volontaire : le v1 plafonne à 60 s (`remote_link.py:94`). Porté par T2.3 |

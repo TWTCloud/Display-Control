@@ -128,7 +128,7 @@ impl<'a> UrlParts<'a> {
             let (host, port) = address
                 .split_once(':')
                 .map_or((address, None), |(host, port)| (host, Some(port)));
-            if host.contains(['[', ']']) {
+            if host.contains(|c: char| matches!(c, '[' | ']') || c.is_whitespace()) {
                 return None;
             }
             (host, port)
@@ -664,6 +664,11 @@ mod tests {
             normalize_http_url(" http://screen.example/path?x=1#top ").unwrap(),
             "http://screen.example/path?x=1#top"
         );
+        assert_eq!(
+            normalize_http_url("https://my screen"),
+            Err(AgentHttpError::InvalidUrl)
+        );
+        assert!(normalize_http_url("https://screen.example/a b").is_ok());
     }
 
     #[tokio::test]

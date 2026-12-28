@@ -22,7 +22,7 @@ use thiserror::Error;
 use crate::storage::sessions::{SessionError, SessionStore, token_hash};
 
 use super::federation_config::{CLOUDFLARE_PROXY, FederationConfig, HEADER_PROXY};
-use super::rate_limit::source_text;
+use super::rate_limit::site_text;
 use storage::BoundSession;
 
 pub const OIDC_COOKIE: &str = "__Host-oidc";
@@ -118,7 +118,7 @@ enum Purpose {
 struct Pending {
     login: PendingLogin,
     purpose: Purpose,
-    source: String,
+    site: String,
     created: Instant,
 }
 
@@ -380,13 +380,13 @@ impl Federation {
         }))
     }
 
-    /// Read the owner of a recently confirmed external session inside the mutation transaction.
-    pub fn confirmed_account_in(
+    /// The owner of a recently confirmed external session, whose confirmation is used up.
+    pub fn take_confirmation_in(
         tx: &Transaction<'_>,
         sid: &str,
         now: i64,
     ) -> Result<Option<String>, FederationError> {
-        storage::confirmed_account_in(tx, &token_hash(sid), now)
+        storage::take_confirmation_in(tx, &token_hash(sid), now)
     }
 
     async fn begin(
@@ -450,7 +450,7 @@ impl Federation {
             Pending {
                 login: prepared.login,
                 purpose,
-                source: source_text(ip),
+                site: site_text(ip),
                 created: Instant::now(),
             },
         );
@@ -530,15 +530,15 @@ pub(super) fn timestamp() -> i64 {
         .unwrap_or_default()
 }
 
-/// The source with the most unfinished attempts gives a place back: none can hold them all.
+/// The network with the most unfinished attempts gives a place back: none can hold them all.
 fn drop_oldest_of_busiest(entries: &mut HashMap<String, Pending>) {
     let mut held = HashMap::<&str, usize>::new();
     for entry in entries.values() {
-        *held.entry(&entry.source).or_default() += 1;
+        *held.entry(&entry.site).or_default() += 1;
     }
     let oldest = entries
         .iter()
-        .max_by_key(|(_, entry)| (held[entry.source.as_str()], Reverse(entry.created)))
+        .max_by_key(|(_, entry)| (held[entry.site.as_str()], Reverse(entry.created)))
         .map(|(key, _)| key.clone());
     if let Some(key) = oldest {
         entries.remove(&key);
@@ -616,7 +616,7 @@ mod tests {
         };
         let first = begin("192.0.2.1", "A".repeat(43)).unwrap();
         for host in 1..=MAX_PENDING {
-            begin(&format!("2001:db8:0:1::{host:x}"), format!("{host:043}")).unwrap();
+            begin(&format!("2001:db8:0:{host:x}::1"), format!("{host:043}")).unwrap();
         }
         let last = begin("192.0.2.2", "B".repeat(43)).unwrap();
 
@@ -660,7 +660,7 @@ mod tests {
             Pending {
                 login: login.clone(),
                 purpose: Purpose::SignIn,
-                source: String::new(),
+                site: String::new(),
                 created: started,
             },
         );
@@ -683,7 +683,7 @@ mod tests {
             Pending {
                 login,
                 purpose: Purpose::SignIn,
-                source: String::new(),
+                site: String::new(),
                 created: started,
             },
         );

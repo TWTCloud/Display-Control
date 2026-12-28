@@ -3,9 +3,10 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "engines": {
-    "node": ">=20"
+    "node": ">=26"
   },
   "devDependencies": {
+    "playwright-core": "1.66.1",
     "ws": "8.23.4"
   }
 }

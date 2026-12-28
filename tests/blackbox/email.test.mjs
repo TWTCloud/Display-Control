@@ -148,7 +148,7 @@ test("E-mail TLS, activation, récupération et révocation des sessions", { tim
   const activation = await mailToken(smtp, 0, "join");
   await submit(first, "/join", { token: activation, password: "different-fixture-password" }, 400);
   await submit(first, "/join", { token: activation, password }, 303);
-  assert.equal((await first.request("/")).status, 200);
+  assert.equal((await first.request("/")).headers.location, "/app/");
   await submit(app.client(authority), "/join", { token: activation, password }, 400);
 
   const recovery = app.client(authority);
@@ -161,6 +161,6 @@ test("E-mail TLS, activation, récupération et révocation des sessions", { tim
   assert.equal((await first.request("/")).headers.location, "/login", "La session précédente est révoquée.");
   await submit(recovery, "/recover/confirm", { token: reset, password: replacement, confirmation: replacement }, 400);
   await login(recovery, { email: recipient, password: replacement });
-  assert.equal((await recovery.request("/")).status, 200);
+  assert.equal((await recovery.request("/")).headers.location, "/app/");
   assert.equal(smtp.messages.length, 2);
 });

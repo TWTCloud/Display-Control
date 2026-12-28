@@ -234,8 +234,7 @@ publish() {
   authfile="$workspace/registry-auth.json"
   printf '%s\n' "${GH_TOKEN:?}" | skopeo login --authfile "$authfile" \
     --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-  tags="$(skopeo list-tags --authfile "$authfile" "docker://$image")"
-  jq -e '.Tags | type == "array"' <<< "$tags" >/dev/null
+  tags="$(bash "$(dirname -- "${BASH_SOURCE[0]}")/registry-tags.sh" "$authfile" "$image")"
 
   # Reruns have the same ordinal. Once a test candidate exists, a later
   # attempt can use its tag only if the qualified image and archives match.

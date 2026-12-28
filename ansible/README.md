@@ -18,6 +18,7 @@ machine de test.
   l’ouverture de la session X11. **Ce groupe donne des droits équivalents à ceux de
   `root`.**
 - Contrôleur seul (`server`) : installe un service systemd.
+- Ouvre la console web ; `twt_cast_console: false` garde les anciennes pages.
 - Reprend une installation faite sous l’ancien nom, Display Control : voir plus bas.
 
 Il ne règle ni l’accès depuis Internet, ni les e-mails, ni les écrans hors du réseau

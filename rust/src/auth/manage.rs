@@ -160,8 +160,8 @@ impl<'a> ManageAuth<'a> {
             if changed == 0 {
                 return Ok(PasswordChange::IncorrectPassword);
             }
-            SessionStore::end_other_sessions_in(tx, account_id, sid)?;
-            SessionStore::end_account_challenges_in(tx, account_id)?;
+            end_other_logins(tx, account_id, sid)?;
+            end_recovery_links(tx, account_id)?;
             Ok(PasswordChange::Changed)
         })
     }
@@ -188,8 +188,8 @@ impl<'a> ManageAuth<'a> {
             {
                 return Ok(PasswordChange::Unavailable);
             }
-            SessionStore::end_other_sessions_in(tx, account_id, sid)?;
-            SessionStore::end_account_challenges_in(tx, account_id)?;
+            end_other_logins(tx, account_id, sid)?;
+            end_recovery_links(tx, account_id)?;
             Ok(PasswordChange::Changed)
         })
     }
@@ -199,13 +199,8 @@ impl<'a> ManageAuth<'a> {
         account_id: &str,
         sid: &str,
     ) -> Result<bool, ManageError> {
-        if Federation::confirmed_account_in(tx, sid, timestamp())?.as_deref() != Some(account_id) {
-            return Ok(false);
-        }
-        Ok(tx.execute(
-            "UPDATE auth_external_sessions SET confirmed_at=NULL WHERE id_hash=? AND confirmed_at IS NOT NULL",
-            [token_hash(sid)],
-        )? == 1)
+        let confirmed = Federation::take_confirmation_in(tx, sid, timestamp())?;
+        Ok(confirmed.as_deref() == Some(account_id))
     }
 
     /// Produce the sealed value for the existing `totp_setup` cookie field.
@@ -275,6 +270,10 @@ impl<'a> ManageAuth<'a> {
         let outcome = self
             .sessions
             .with_write_transaction(|tx| -> Result<_, ManageError> {
+                // The session can end between the start of the request and this write.
+                if SessionStore::live_account_in(tx, sid, now)?.as_deref() != Some(account_id) {
+                    return Ok(TotpEnable::Unavailable);
+                }
                 let available: bool = tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND totp_secret IS NULL)",
                     [account_id],
@@ -657,6 +656,14 @@ fn end_other_logins(tx: &Transaction<'_>, account_id: &str, sid: &str) -> Result
     Ok(())
 }
 
+fn end_recovery_links(tx: &Transaction<'_>, account_id: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'recovery'",
+        [account_id],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use tempfile::{TempDir, tempdir};
@@ -784,6 +791,29 @@ mod tests {
             fixture.sessions.challenge_account(&challenge, NOW).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn only_a_live_session_enables_the_second_factor() {
+        let fixture = Fixture::new();
+        let account_id = &fixture.account_id;
+        let setup = String::from_utf8(fixture.secrets.seal(RFC_SECRET.as_bytes())).unwrap();
+        let closed = fixture.session();
+        fixture.sessions.end_session(&closed).unwrap();
+        let expired = fixture
+            .sessions
+            .create_session(account_id, TTL, NOW - TTL)
+            .unwrap();
+        for sid in [closed, expired] {
+            let outcome = fixture
+                .manage()
+                .enable_totp(account_id, &sid, &setup, RFC_CODE, NOW)
+                .unwrap();
+            assert!(matches!(outcome, TotpEnable::Unavailable));
+        }
+        let user = fixture.accounts.user(account_id).unwrap().unwrap();
+        assert!(user.totp_secret.is_none());
+        fixture.enable(&fixture.session());
     }
 
     #[test]

@@ -13,7 +13,9 @@ twt_cast_dashboard_output: ''
 twt_cast_controller_ip: ''
 twt_cast_admin_cidr: ''
 twt_cast_admin_password: ''
-twt_cast_image: ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917
+# `false` garde les anciennes pages à la place de la console.
+twt_cast_console: true
+twt_cast_image: ghcr.io/twtcloud/twt-cast@sha256:76cb77ef43eb196757ab334f1989c5eb1483ea0066725144ce8b707fe53b1ed0
 twt_cast_source: "{{ role_path }}/../../../"
 twt_cast_install_dir: /opt/twt-cast
 twt_cast_data_dir: /var/lib/twt-cast

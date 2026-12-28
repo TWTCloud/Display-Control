@@ -1,6 +1,6 @@
 # Notices des composants tiers de TWT Cast
 
-TWT Cast est sous GNU AGPLv3. Voir [LICENSE](LICENSE).
+TWT Cast est sous GNU AGPLv3. Voir [LICENSE](LICENSE) et [LICENSE_ADDITIONAL_TERMS](LICENSE_ADDITIONAL_TERMS).
 
 L’image Rust contient `/app/THIRD_PARTY_DEBIAN_RUNTIME.tsv` avec les versions
 binaires et sources installées. Les notices Debian sont sous `/usr/share/doc`
@@ -14,6 +14,17 @@ Les profils seccomp et AppArmor du rôle kiosque dérivent des profils Docker
 de Moby v26.1.5 sous Apache-2.0. Ils autorisent les espaces de noms utilisés
 par le sandbox Chromium. [Sources de Moby](https://github.com/moby/moby/tree/v26.1.5/profiles) ·
 [Licence du profil](compose/kiosk/LICENSE-APACHE-2.0)
+
+## Bibliothèques Rust
+
+La construction écrit deux fichiers, livrés dans l’image sous `/app` et dans les paquets
+sous `/usr/share/doc/twt-cast` :
+
+- `THIRD_PARTY_RUST.txt` : chaque bibliothèque liée aux exécutables, sa licence, ses
+  sources exactes et ses avis ;
+- `THIRD_PARTY_RUST_STD.html` : les avis de la bibliothèque standard de Rust.
+
+[Script de collecte](scripts/public/rust_notices.py)
 
 ## Distribution Python historique
 

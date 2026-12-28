@@ -175,10 +175,8 @@ async fn index(
     .into_iter()
     .any(|key| query.contains_key(key))
     {
-        let mut scanned = false;
         if let Some(prefill) = Prefill::from_query(&query) {
             view.session.insert("pair_prefill", json!(prefill));
-            scanned = true;
         }
         if let Some(code) = query
             .get("claim")
@@ -189,19 +187,14 @@ async fn index(
                 .all(|character| remote_protocol::CODE_ALPHABET.contains(character))
         {
             view.session.insert("claim_prefill", json!(code));
-            scanned = true;
-        }
-        // While the console is enabled, a QR code opens it.
-        if scanned && app.console.is_some() {
-            view.session.insert("console_return", json!(true));
         }
         return view.redirect(&app, StatusCode::SEE_OTHER, "/");
     }
     let Some(principal) = view.principal(&app).await? else {
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
-    // Signing in always leads here: send back to the console who was asking for it.
-    if app.console.is_some() && view.session.take("console_return").is_some() {
+    // The session keeps the message and the QR code: the console reads them with its state.
+    if app.console.is_some() {
         return view.redirect(&app, StatusCode::FOUND, "/app/");
     }
     let notice = Notice::take(&mut view.session);
@@ -495,7 +488,6 @@ async fn dashboard(
             DashboardFields {
                 csrf: session.csrf()?,
                 show_account: app.shared_password.is_none(),
-                show_console: app.console.is_some(),
                 controller_url: &app.local_url,
                 fingerprint: &app.local_fingerprint,
                 reader_enabled: app.reader.is_some(),

@@ -197,6 +197,201 @@ fn repeated_rotation_recovers_cookie_and_thereafter_enforces_the_grace_window() 
 }
 
 #[test]
+fn waiting_pairing_keeps_its_original_deadline() {
+    let (_directory, service, _) = fixture(allow_all);
+    let service = service.with_code_lifetime(CODE_SECONDS + 1).unwrap();
+    let started = service.pairing(post("", "", NOW)).unwrap();
+    let cookie = started.pairing_cookie.as_deref().unwrap();
+    let csrf = field(&started, "csrf_token");
+    for _ in 1..MAX_PAIRINGS_PER_IP {
+        service.pairing(post("", "", NOW + 1)).unwrap();
+    }
+
+    let deadline = NOW + PAIRING_SECONDS;
+    for now in ((NOW + REFRESH_SECONDS)..deadline).step_by(REFRESH_SECONDS as usize) {
+        service.pairing(post(cookie, csrf, now)).unwrap();
+    }
+    let last = service.pairing(post(cookie, csrf, deadline - 1)).unwrap();
+    assert!(last.pairing_cookie.as_deref() == Some(cookie));
+    let code = field(&last, "code");
+    assert!(service.claimable(code, deadline - 1).unwrap().is_some());
+
+    assert!(service.pairing(post("", "", deadline)).is_ok());
+    assert!(service.claimable(code, deadline).unwrap().is_none());
+    assert_eq!(last.payload["expires_in"], 1);
+}
+
+#[test]
+fn a_less_busy_source_can_join_a_full_queue() {
+    for addresses in [
+        [
+            "192.0.2.12",
+            "::ffff:192.0.2.12",
+            "192.0.2.12",
+            "::ffff:192.0.2.12",
+            "192.0.2.12",
+        ],
+        [
+            "2001:db8:0:1::1",
+            "2001:db8:0:1::2",
+            "2001:db8:0:1::3",
+            "2001:db8:0:1::4",
+            "2001:db8:0:1::5",
+        ],
+    ] {
+        let (_directory, service, workspace) = fixture(allow_all);
+        let pair = |ip: &str, now| {
+            service
+                .pairing(ReaderPost {
+                    ip,
+                    ..post("", "", now)
+                })
+                .unwrap()
+        };
+        let shared = "198.51.100.12";
+        let first = pair(shared, NOW);
+        let confirmed = pair(addresses[0], NOW + 1);
+        let display = service
+            .claim(&workspace, field(&confirmed, "code"), "Salle", "", NOW + 1)
+            .unwrap();
+        let oldest = pair(addresses[1], NOW + 2);
+        let next = pair(addresses[2], NOW + 3);
+        pair(addresses[3], NOW + 4);
+        pair(addresses[4], NOW + 5);
+        for host in 1..=(MAX_PAIRINGS - MAX_PAIRINGS_PER_IP - 1) {
+            pair(&format!("203.0.113.{host}"), NOW + 6);
+        }
+
+        let now = NOW + 7;
+        let admitted = pair(shared, now);
+        assert!(
+            service
+                .claimable(field(&oldest, "code"), now)
+                .unwrap()
+                .is_none()
+        );
+        for pending in [&first, &next, &admitted] {
+            assert!(
+                service
+                    .claimable(field(pending, "code"), now)
+                    .unwrap()
+                    .is_some()
+            );
+        }
+        let exchanged = service
+            .pairing(post(
+                confirmed.pairing_cookie.as_deref().unwrap(),
+                field(&confirmed, "csrf_token"),
+                now,
+            ))
+            .unwrap();
+        let identity = service
+            .authenticate(exchanged.reader_cookie.as_deref().unwrap(), now)
+            .unwrap();
+        assert_eq!(identity.surface_id, display.id);
+        let places: u32 = service
+            .read()
+            .unwrap()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM reader_pairing_requests)
+                      + (SELECT COUNT(*) FROM reader_pairings)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(places as usize, MAX_PAIRINGS);
+    }
+}
+
+#[test]
+fn a_screen_alone_on_its_network_keeps_its_code_when_the_queue_is_full() {
+    let (_directory, service, _) = fixture(allow_all);
+    let pair = |ip: &str| {
+        service.pairing(ReaderPost {
+            ip,
+            ..post("", "", NOW)
+        })
+    };
+    let waiting = (1..=MAX_PAIRINGS)
+        .map(|host| pair(&format!("203.0.113.{host}")).unwrap())
+        .collect::<Vec<_>>();
+    for ip in ["198.51.100.1", "2001:db8:1::1"] {
+        protocol_error(pair(ip), "too_many_pairings", 429);
+    }
+    for pending in &waiting {
+        assert!(
+            service
+                .claimable(field(pending, "code"), NOW)
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn a_wide_ipv6_network_gives_a_place_back_to_a_screen_from_elsewhere() {
+    let (_directory, service, _) = fixture(allow_all);
+    let pair = |ip: &str, now| {
+        service.pairing(ReaderPost {
+            ip,
+            ..post("", "", now)
+        })
+    };
+    let alone = pair("198.51.100.1", NOW).unwrap();
+    let wide = (1..MAX_PAIRINGS)
+        .map(|network| pair(&format!("2001:db8:0:{network:x}::1"), NOW + 1).unwrap())
+        .collect::<Vec<_>>();
+    protocol_error(
+        pair("2001:db8:0:ffff::1", NOW + 2),
+        "too_many_pairings",
+        429,
+    );
+
+    let newcomer = pair("2001:db8:1::1", NOW + 2).unwrap();
+    let claimable = |pending: &ReaderResult| {
+        service
+            .claimable(field(pending, "code"), NOW + 2)
+            .unwrap()
+            .is_some()
+    };
+    assert!(claimable(&alone));
+    assert!(claimable(&newcomer));
+    assert_eq!(
+        wide.iter().filter(|pending| claimable(pending)).count(),
+        MAX_PAIRINGS - 2
+    );
+}
+
+#[test]
+fn a_shared_source_can_finish_a_pairing_after_code_rotation() {
+    let (_directory, service, workspace) = fixture(allow_all);
+    let started = service.pairing(post("", "", NOW)).unwrap();
+    for _ in 1..MAX_PAIRINGS_PER_IP {
+        service.pairing(post("", "", NOW)).unwrap();
+    }
+    let cookie = started.pairing_cookie.as_deref().unwrap();
+    let csrf = field(&started, "csrf_token");
+    let now = NOW + PAIRING_SECONDS - 1;
+    let refreshed = service.pairing(post(cookie, csrf, now)).unwrap();
+    assert!(refreshed.pairing_cookie.as_deref() == Some(cookie));
+    assert!(
+        service
+            .claimable(field(&started, "code"), now)
+            .unwrap()
+            .is_none()
+    );
+    let display = service
+        .claim(&workspace, field(&refreshed, "code"), "Salle", "", now)
+        .unwrap();
+    let now = now + REFRESH_SECONDS;
+    let exchanged = service.pairing(post(cookie, csrf, now)).unwrap();
+    let identity = service
+        .authenticate(exchanged.reader_cookie.as_deref().unwrap(), now)
+        .unwrap();
+    assert_eq!(identity.surface_id, display.id);
+}
+
+#[test]
 fn one_ipv6_network_shares_its_waiting_pairings() {
     let (_directory, service, _) = fixture(allow_all);
     let pair = |ip: &str| {

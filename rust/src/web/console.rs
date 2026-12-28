@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! The React console, served under `/app/` next to the pages it will replace.
+//! The React console, served under `/app/`. `TWT_CAST_CONSOLE_APP=0` keeps the former pages.
 
 use std::sync::Arc;
 
@@ -15,6 +15,7 @@ use super::access::{View, blocking};
 use super::account;
 use super::account_sessions;
 use super::dashboard::{Arrival, Displays, Notice};
+use super::reader_claim;
 use super::saved_pages;
 use super::schedules;
 use super::session::secure_response;
@@ -34,7 +35,7 @@ static EMBEDDED: Option<Console> = include!(concat!(env!("OUT_DIR"), "/console.r
 
 pub(super) fn embedded() -> Option<&'static Console> {
     if EMBEDDED.is_none() {
-        eprintln!("TWT_CAST_CONSOLE_APP=1 is ignored: this build does not contain the console.");
+        eprintln!("This build does not contain the console: the former pages are served.");
     }
     EMBEDDED.as_ref()
 }
@@ -59,9 +60,8 @@ async fn page(
     app: Arc<App>,
     headers: HeaderMap,
 ) -> Result<Response, WebError> {
-    let mut view = View::new(&app, &headers)?;
+    let view = View::new(&app, &headers)?;
     if view.principal(&app).await?.is_none() {
-        view.session.insert("console_return", json!(true));
         return view.redirect(&app, StatusCode::FOUND, "/login");
     }
     let mut response = (
@@ -157,9 +157,11 @@ async fn state(
     let (message, scanned) = if query.background {
         (None, Value::Null)
     } else {
+        let player = reader_claim::take_pending(&mut view.session);
+        let display = Arrival::take(&mut view.session).describe(displays.lan);
         (
             Notice::take(&mut view.session).map(|notice| notice.text),
-            Arrival::take(&mut view.session).describe(displays.lan),
+            player.unwrap_or(display),
         )
     };
     let (cards, quota) = displays.describe(&app, view.locale());
@@ -167,6 +169,7 @@ async fn state(
         "csrf": view.session.csrf()?,
         "language": view.text("fr", "en"),
         "version": crate::APPLICATION_VERSION,
+        "source_url": crate::APPLICATION_SOURCE_URL,
         "accounts": app.shared_password.is_none(),
         "email": email.filter(|email| !email.is_empty()),
         "account": account,
@@ -578,7 +581,7 @@ mod tests {
             let wrong_method = bench.get("/pair", &[]).await;
             bench
                 .database()
-                .execute_batch("DROP TABLE displays;")
+                .execute_batch("DROP TABLE auth_sessions;")
                 .unwrap();
             let failure = bench.get("/", &[bench.session()]).await;
             for (reply, status, heading) in [
@@ -646,8 +649,33 @@ mod tests {
             bench.get("/app/unknown", &[bench.session()]).await.status,
             404
         );
-        let dashboard = bench.get("/", &[bench.session()]).await;
-        assert!(dashboard.body.contains("href=\"/app/\""));
+    }
+
+    #[tokio::test]
+    async fn the_former_pages_lead_to_the_console() {
+        let bench = Bench::with(true, |app| {
+            with_reader(app);
+            with_account(app)
+        });
+        for (path, place) in [
+            ("/", "/app/"),
+            ("/account", "/app/#/compte"),
+            ("/claim", "/app/"),
+            ("/claim?replace=hall", "/app/"),
+        ] {
+            let reply = bench.get(path, &[bench.session()]).await;
+            assert_eq!(
+                (reply.status, reply.header(header::LOCATION)),
+                (302, place),
+                "{path}"
+            );
+        }
+        for path in ["/", "/account"] {
+            let reply = bench.get(path, &[]).await;
+            assert_eq!(reply.header(header::LOCATION), "/login", "{path}");
+        }
+        // Without a session, the page reads the code of the QR code and keeps it for later.
+        assert_eq!(bench.get("/claim", &[]).await.status, 200);
     }
 
     #[tokio::test]
@@ -735,6 +763,7 @@ mod tests {
                 "csrf": CSRF,
                 "language": "en",
                 "version": crate::APPLICATION_VERSION,
+                "source_url": crate::APPLICATION_SOURCE_URL,
                 "accounts": false,
                 "email": null,
                 "controller": {
@@ -1430,7 +1459,6 @@ mod tests {
             assert_eq!(opened.json()["scanned"], scanned, "{link}");
             let again = browse(&mut bench, "/app/api/state", None).await;
             assert_eq!(again.json()["scanned"], Value::Null);
-            assert_eq!(browse(&mut bench, "/", None).await.status, 200);
         }
 
         let mut disabled = Bench::new(false);
@@ -1440,26 +1468,45 @@ mod tests {
         assert!(dashboard.body.contains("value=\"ABCD2345\""));
     }
 
+    /// The token of the form a visitor is about to send.
+    fn csrf_of(page: &Reply) -> &str {
+        let (_, rest) = page.body.split_once("name=\"csrf\" value=\"").unwrap();
+        rest.split_once('"').unwrap().0
+    }
+
     #[tokio::test]
-    async fn signing_in_leads_back_to_whoever_asked_for_the_console() {
-        for (asked, then) in [("/app/", None), ("/?claim=ABCD2345", Some("/"))] {
-            let mut bench = Bench::new(true);
+    async fn signing_in_opens_the_console_with_what_a_qr_code_carried() {
+        let remote = json!({ "kind": "remote", "code": "ABCD2345" });
+        let player = json!({ "kind": "web", "code": "ABCD2345", "name": "Hall" });
+        for (asked, scanned) in [
+            ("/", Value::Null),
+            ("/app/", Value::Null),
+            ("/?claim=ABCD2345", remote),
+            ("/claim", player),
+        ] {
+            let mut bench = Bench::with(true, with_reader);
             bench.cookie = "__Host-session=".to_owned();
             let mut reply = browse(&mut bench, asked, None).await;
-            if let Some(path) = then {
-                reply = browse(&mut bench, path, None).await;
+            if asked == "/?claim=ABCD2345" {
+                assert_eq!(reply.header(header::LOCATION), "/");
+                reply = browse(&mut bench, "/", None).await;
+            } else if asked == "/claim" {
+                let form = format!("csrf={}&code=ABCD2345&name=Hall", csrf_of(&reply));
+                reply = browse(&mut bench, "/reader/claim", Some(&form)).await;
             }
             assert_eq!(reply.header(header::LOCATION), "/login", "{asked}");
 
             let page = browse(&mut bench, "/login", None).await;
-            let (_, rest) = page.body.split_once("name=\"csrf\" value=\"").unwrap();
-            let (csrf, _) = rest.split_once('"').unwrap();
-            let form = format!("csrf={csrf}&password=fixture-shared-password");
+            let form = format!("csrf={}&password=fixture-shared-password", csrf_of(&page));
             let signed = browse(&mut bench, "/login", Some(&form)).await;
-            assert_eq!((signed.status, signed.header(header::LOCATION)), (302, "/"));
-            let sent = browse(&mut bench, "/", None).await;
+            assert_eq!(signed.status, 302, "{asked}");
+            let place = signed.header(header::LOCATION).to_owned();
+            let sent = browse(&mut bench, &place, None).await;
             assert_eq!(sent.header(header::LOCATION), "/app/", "{asked}");
-            assert_eq!(browse(&mut bench, "/", None).await.status, 200);
+            let state = browse(&mut bench, "/app/api/state", None).await;
+            assert_eq!(state.json()["scanned"], scanned, "{asked}");
+            let again = browse(&mut bench, "/app/api/state", None).await;
+            assert_eq!(again.json()["scanned"], Value::Null, "{asked}");
         }
     }
 
@@ -1682,14 +1729,21 @@ mod tests {
     async fn only_an_open_session_is_told_the_version() {
         let publisher = |version: &str| {
             format!(
-                "TWT Cast{version} · Édité par <a href=\"https://www.twtcloud.com\" \
+                "TWT Cast{version} · Propulsé par <a href=\"https://www.twtcloud.com\" \
                  target=\"_blank\" rel=\"noopener noreferrer\">TWT Cloud</a>"
             )
         };
-        let versioned = publisher(&format!(" {APPLICATION_VERSION}"));
+        let versioned = format!(
+            "{} · <a href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer\">Code source</a>",
+            publisher(&format!(" {APPLICATION_VERSION}")),
+            crate::APPLICATION_SOURCE_URL
+        );
         for enabled in [false, true] {
             let bench = Bench::with(enabled, with_account);
             for path in ["/", "/account"] {
+                if enabled {
+                    break;
+                }
                 let page = bench.get(path, &[bench.session()]).await;
                 assert_eq!(page.status, 200, "{path}");
                 assert!(page.body.contains(&versioned), "{path}");
@@ -1710,6 +1764,7 @@ mod tests {
                 assert!(page.body.contains(&publisher("")), "{path}");
                 assert!(page.body.contains(">BETA<"), "{path}");
                 assert!(!page.body.contains(APPLICATION_VERSION), "{path}");
+                assert!(!page.body.contains("Code source"), "{path}");
             }
             let shown_by_the_display = bench.get("/pairing/success/unknown", &[]).await;
             assert!(shown_by_the_display.body.contains("class=\"device\""));

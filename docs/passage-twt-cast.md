@@ -3,16 +3,23 @@
 Display Control s’appelle désormais TWT Cast. Vos comptes, vos écrans appairés et leurs
 pages sont conservés.
 
-**Mettez à jour dès la publication de la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première
-version de TWT Cast : la 0.8.3 ne recevra plus de correctif. La CI joue ce passage à chaque
+**Mettez à jour vers la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première version
+de TWT Cast : la 0.8.3 ne reçoit plus de correctif. La CI joue ce passage à chaque
 changement, depuis la vraie 0.8.3.
 
 Faites la mise à jour du contrôleur d’abord, puis celle des agents. Un agent 0.8.3 reste
 utilisable avec un contrôleur TWT Cast. Avec un mot de passe partagé, vous vous reconnectez
 une fois.
 
+L’adresse du contrôleur ouvre ensuite la nouvelle console, avec les mêmes comptes. Pour
+garder les anciennes pages, ajoutez `TWT_CAST_CONSOLE_APP=0` à ses réglages.
+
 Un retour arrière rend les données telles qu’elles étaient avant la mise à jour : ce qui a
 changé depuis est perdu, y compris un mot de passe changé ou un accès retiré.
+
+Avant de relancer la 0.8.3, la commande `restore-invalidate` prépare ces données. Sans
+elle, un écran distant ou un lecteur web dont la page a changé depuis serait refusé.
+Lisez ensuite [Après un retour arrière](#après-un-retour-arrière).
 
 ## Contrôleur avec Docker
 
@@ -26,7 +33,7 @@ Dans le nouveau dossier, désignez l’image TWT Cast, puis copiez les données 
 volume avant de démarrer :
 
 ```bash
-export DISPLAY_IMAGE=ghcr.io/twtcloud/twt-cast:VERSION
+export DISPLAY_IMAGE=ghcr.io/twtcloud/twt-cast@sha256:76cb77ef43eb196757ab334f1989c5eb1483ea0066725144ce8b707fe53b1ed0
 ```
 
 ```bash
@@ -43,8 +50,16 @@ docker compose -f compose/controller.yaml up -d
 
 Connectez-vous et vérifiez vos écrans.
 
-**Revenir en arrière.** Arrêtez le nouveau contrôleur et relancez l’ancien : son volume n’a
-pas changé. Ne faites jamais tourner les deux en même temps.
+**Revenir en arrière.** Arrêtez le nouveau contrôleur. L’ancien volume n’a pas changé ; ne
+faites jamais tourner les deux en même temps. Dans l’ancien dossier :
+
+```bash
+docker compose -f compose/controller.yaml run --rm --no-deps display-control python3 -m display_control restore-invalidate
+```
+
+```bash
+docker compose -f compose/controller.yaml up -d
+```
 
 ## Agent ou mode `both` avec Docker
 
@@ -66,8 +81,14 @@ L’affichage de TWT Cast demande deux profils de sécurité : voir
 [Utiliser les artefacts Rust](exploitation.md#utiliser-les-artefacts-rust).
 
 **Revenir en arrière.** La 0.8.3 n’ouvre pas la base d’un contrôleur TWT Cast. Arrêtez-le,
-remettez la sauvegarde complète à la place du dossier `DISPLAY_DATA_PATH`, puis relancez
-l’ancien Compose.
+remettez la sauvegarde complète à la place du dossier `DISPLAY_DATA_PATH`. En mode `both`,
+préparez les données depuis l’ancien dossier :
+
+```bash
+docker compose --env-file .env -f compose/compose.yaml run --rm --no-deps display-control python3 -m display_control restore-invalidate
+```
+
+Relancez ensuite l’ancien Compose.
 
 ## Paquets Debian
 
@@ -122,6 +143,10 @@ sudo tar -C /var/lib/private -xpf display-control-0.8.3.tar
 ```
 
 ```bash
+sudo DISPLAY_DATA_DIR=/var/lib/private/display-control display-control restore-invalidate
+```
+
+```bash
 sudo systemctl enable --now display-control-server.service
 ```
 
@@ -130,8 +155,20 @@ sudo systemctl enable --now display-control-server.service
 Voir [Reprendre une installation Display Control](../ansible/README.md#reprendre-une-installation-display-control).
 
 **Revenir en arrière.** Arrêtez le nouveau conteneur, remettez les sauvegardes de
-`/opt/display-control` et du dossier de données à leur place, puis relancez votre ancien
-déploiement.
+`/opt/display-control` et du dossier de données à leur place. Sur le contrôleur, lancez
+`restore-invalidate` depuis `/opt/display-control`, comme pour le mode `both`. Relancez
+ensuite votre ancien déploiement.
+
+## Après un retour arrière
+
+`restore-invalidate` ferme les sessions, annule les codes de secours et les appairages en
+attente, et désactive les ressources publiées. Sur l’ancien tableau de bord :
+
+- reconnectez-vous et régénérez vos codes de secours ;
+- choisissez de nouveau la page de chaque écran du réseau local, ou rallumez-le : il garde
+  la dernière page reçue, même si le tableau de bord en indique une autre ;
+- réassociez chaque lecteur web avec « Réassocier ce lecteur » ;
+- réactivez vos ressources.
 
 ## Ce qui garde l’ancien nom
 

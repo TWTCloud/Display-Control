@@ -125,6 +125,16 @@ export function createClient({ port, ca, authority = loopback + ":" + port }) {
   return { request, cookieHeader };
 }
 
+/** Les pages rendues par le serveur, à la place de la console. */
+export const formerPages = { TWT_CAST_CONSOLE_APP: "0" };
+
+/** Ce que la console lit à son ouverture. */
+export async function consoleState(client) {
+  const reply = await client.request("/app/api/state");
+  assert.equal(reply.status, 200, "Console state");
+  return JSON.parse(reply.body);
+}
+
 export async function startController(t, { command, cwd, directory, env = {} } = {}) {
   const ownsDirectory = directory === undefined;
   directory ??= await mkdtemp(join(tmpdir(), "twt-cast-blackbox-"));

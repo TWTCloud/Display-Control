@@ -350,8 +350,8 @@ présentée.
 
 - **Domaine dédié** `DISPLAY_RELAY_DOMAIN`, jamais le nom d'hôte du contrôleur ni du
   lecteur. Chaque ressource reçoit une **étiquette d'hôte opaque** (16 caractères aléatoires,
-  stable) : `https://<étiquette>.<domaine-relais>/`. L'étiquette n'est pas un secret. Pour un
-  service multi-locataire, le domaine est à inscrire à la **Public Suffix List** (Q2, §4.7).
+  renouvelée avec la définition) : `https://<étiquette>.<domaine-relais>/`. L'étiquette n'est
+  pas un secret. Pour un service multi-locataire, le domaine est à inscrire à la **Public Suffix List** (Q2, §4.7).
 - **Application WSGI séparée**, sur un port dédié (`DISPLAY_RELAY_PORT`, défaut 8784), avec son
   propre serveur HTTP borné (`relay_http.py`, C15). Elle n'a ni session admin, ni route
   d'administration, ni `after_request` du contrôleur (C8) : un bug du relais ne peut pas
@@ -938,11 +938,11 @@ Résiduel consigné après la revue de sécurité :
   propre écran et lire les ressources activées. L'agent n'accepte **aucun rechargement ni
   aucune modification de `relay.json` venu du lien** ; seul celui qui a la main sur le fichier
   de l'agent (`0600`) change ce qui est partageable *(audit Q1)*.
-- **Stockage navigateur.** Les service workers, `localStorage`, IndexedDB et le cache HTTP
-  d'une origine relais survivent à la révocation D4 : elle coupe l'accès au réseau, elle
-  n'efface pas ce que le navigateur de B a déjà stocké, et un service worker enregistré par une
-  page de cible peut continuer à répondre depuis son cache. Seul l'effacement du profil de
-  l'écran le garantit. Un `Clear-Site-Data` émis par la page de refus est une piste
+- **Stockage navigateur.** `localStorage`, IndexedDB et le cache HTTP d'une origine relais
+  survivent à la révocation D4 : elle coupe l'accès au réseau, elle n'efface pas ce que le
+  navigateur de B a déjà stocké. Une nouvelle définition a sa propre origine et ne le relit
+  pas ; le relais refuse les service workers. Seul l'effacement du profil de l'écran retire
+  ce qui est déjà stocké. Un `Clear-Site-Data` émis par la page de refus est une piste
   **[Non vérifiée]**, non retenue *(audit B7)*.
 - **Frères sans PSL.** Sans inscription à la Public Suffix List, le domaine relais
   reste un seul site : les contrôles du §4.6 limitent l'attaque entre ressources sœurs et le
@@ -1099,7 +1099,7 @@ extérieur. Fichiers de test dans `tests/`, selon la convention existante.
 | R15 | Un limiteur partagé verrouillerait l'admin d'une IP en NAT *(audit M4)* | Limiteur propre au relais, `/64` regroupé, refus d'un cookie révoqué non comptés ; S30 |
 | R16 | Fermeture du lien d'un agent par des annulations en rafale d'une page *(audit M5)* | Pierres tombales de 5 s, comptage des seuls `rid` jamais connus, `rid` lié à son lien ; S27 |
 | R17 | Cookie expirant : un kiosque qui tourne 24 h/24 voit ses sous-requêtes refusées à l'expiration *(audit M3)* | Réémission glissante (Q13) |
-| R18 | Service worker ou stockage navigateur d'une origine relais qui survit à la révocation *(audit B7)* | Consigné au §4.10 ; effacement du profil de l'écran |
+| R18 | Stockage navigateur d'une origine relais qui survit à la révocation *(audit B7)* | Une origine par définition, service workers refusés (§4.10) ; effacement du profil de l'écran |
 
 ## 10. Questions de conception
 

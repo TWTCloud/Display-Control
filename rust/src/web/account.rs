@@ -57,6 +57,9 @@ async fn account(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Resp
     let Some(principal) = view.principal(&app).await? else {
         return view.redirect(&app, StatusCode::FOUND, "/login");
     };
+    if app.console.is_some() {
+        return view.redirect(&app, StatusCode::FOUND, "/app/#/compte");
+    }
     account_page(&app, view, principal.account, StatusCode::OK, None).await
 }
 

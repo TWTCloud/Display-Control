@@ -315,7 +315,7 @@ impl Settings {
             client_ip_header,
             timezone: env_setting("DISPLAY_TIMEZONE", "Europe/Paris")?,
             low_power: env_setting("DISPLAY_LOW_POWER", "")? == "1",
-            console: env_setting("TWT_CAST_CONSOLE_APP", "")? == "1",
+            console: env_setting("TWT_CAST_CONSOLE_APP", "")? != "0",
         })
     }
 

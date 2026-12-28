@@ -9,7 +9,7 @@ import { Badge, Button, ClipboardText, Input, LinkButton, cn } from "@cloudflare
 import { ArrowLeftIcon, BrowserIcon, CheckCircleIcon, CheckIcon, GlobeHemisphereWestIcon, MonitorIcon, NetworkIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { aAppairer, appairer, dernierScan, soumettre, type Detecte, type Etat } from "../api/etat.ts";
-import { LONGUEURS, montrerCode, type FormatCode } from "../code.ts";
+import { LONGUEURS, montrerCode, nettoyerCode, type FormatCode } from "../code.ts";
 import { Choix, Commande, Depliable, Details, Etape, Marque, Mention, Message, SaisieCode } from "../composants.tsx";
 import { adresseCourte, cheminEcran, type Ecran } from "../ecrans.ts";
 import { t } from "../langue.ts";
@@ -113,8 +113,7 @@ function Cadrage({ etat, voie, rang, retour, titre, texte, children, pied }: Pro
         </div>
       </main>
       <footer className="relative flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 bg-kumo-canvas px-4 py-3 text-sm text-kumo-subtle md:px-7">
-        <Mention version={etat.version} />
-        <a href="/" className="cible inline-flex items-center text-kumo-subtle no-underline hover:text-kumo-default hover:underline">{t("Interface actuelle", "Current interface")}</a>
+        <Mention etat={etat} />
       </footer>
     </div>
   );
@@ -311,7 +310,7 @@ function LocalAdresse({ etat, parQr = false }: { etat: Etat; parQr?: boolean }) 
     if (!adresse.trim() || incomplet(code, "chiffres")) return;
     void envoyer(async () => {
       const champs: Record<string, string> = { agent_url: adresse, code, label: nom.trim() };
-      // Comme sur la page actuelle : le certificat annoncé par le QR code reste exigé.
+      // Le certificat annoncé par le QR code reste exigé.
       if (scan) Object.assign(champs, { agent_fingerprint: scan.agent_fingerprint, display_id: scan.display_id });
       const { id } = await appairer("/pair", champs);
       remplacer(cheminTermine(id));
@@ -525,8 +524,12 @@ interface DemandeNavigateur {
 
 /** `ancien` : un lecteur que le contrôleur connaît déjà, et qui garde sa place, son nom et sa page. */
 export function Navigateur({ etat, etape, ancien }: { etat: Etat; etape: string | undefined; ancien?: Ecran }) {
-  const [code, setCode] = useState("");
-  const [nom, setNom] = useState("");
+  const [scan] = useState(() => {
+    const lu = etape === "qr" ? dernierScan() : null;
+    return lu?.kind === "web" ? lu : null;
+  });
+  const [code, setCode] = useState(nettoyerCode(scan?.code ?? "", "lettres"));
+  const [nom, setNom] = useState(scan?.name ?? "");
   const [essaye, setEssaye] = useState(false);
   const [demande, setDemande] = useState<DemandeNavigateur | null>(null);
   const { enCours, refus, envoyer } = useEnvoi();
@@ -578,24 +581,26 @@ export function Navigateur({ etat, etape, ancien }: { etat: Etat; etape: string 
       voie={ancien ? "reassocier" : "web"}
       rang={ancien ? 0 : 1}
       retour={retour}
-      titre={ancien ? t(`Réassocier « ${ancien.label} »`, `Pair “${ancien.label}” again`) : t("Ouvrez le lecteur sur l’appareil", "Open the player on the device")}
+      titre={ancien ? t(`Réassocier « ${ancien.label} »`, `Pair “${ancien.label}” again`) : scan ? t("Donnez un nom à cet écran", "Give this display a name") : t("Ouvrez le lecteur sur l’appareil", "Open the player on the device")}
       texte={
-        ancien
-          ? t("Son nom et sa page sont conservés, sans prendre de place de plus. Ouvrez de nouveau le lecteur sur l’appareil :", "Its name and page are kept, without using another slot. Open the player on the device again:")
-          : t("Dans le navigateur de la tablette ou du téléviseur, allez à cette adresse :", "In the browser of the tablet or TV, go to this address:")
+        scan
+          ? t("Le code vient du QR code. Vérifiez que c’est bien celui de l’écran.", "The code comes from the QR code. Check that it matches the display.")
+          : ancien
+            ? t("Son nom et sa page sont conservés, sans prendre de place de plus. Ouvrez de nouveau le lecteur sur l’appareil :", "Its name and page are kept, without using another slot. Open the player on the device again:")
+            : t("Dans le navigateur de la tablette ou du téléviseur, allez à cette adresse :", "In the browser of the tablet or TV, go to this address:")
       }
       pied={
         connus.length > 0 && (
           <Depliable titre={t("C’est un lecteur que ce contrôleur connaît déjà", "This controller already knows this player")}>
             <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-              {connus.map((e) => <Choix key={e.id} icone={<BrowserIcon size={18} />} titre={e.label} texte={t("Le réassocier : il garde sa page et sa place.", "Pair it again: it keeps its page and its slot.")} vers={cheminReassociation(e)} />)}
+              {connus.map((e) => <Choix key={e.id} icone={<BrowserIcon size={18} />} titre={e.label} texte={t("Le réassocier : il garde sa page et sa place.", "Pair it again: it keeps its page and its slot.")} vers={`${cheminReassociation(e)}${scan ? "/qr" : ""}`} />)}
             </ul>
           </Depliable>
         )
       }
     >
       <Formulaire action={t("Continuer", "Continue")} enCours={enCours} refus={refus} surEnvoi={continuer}>
-        <ClipboardText size="base" text={etat.controller.reader_url ?? ""} className="cible w-full" labels={{ copyAction: t("Copier l’adresse du lecteur", "Copy the player’s address") }} tooltip={{ text: t("Copier", "Copy"), copiedText: t("Copié", "Copied") }} />
+        {!scan && <ClipboardText size="base" text={etat.controller.reader_url ?? ""} className="cible w-full" labels={{ copyAction: t("Copier l’adresse du lecteur", "Copy the player’s address") }} tooltip={{ text: t("Copier", "Copy"), copiedText: t("Copié", "Copied") }} />}
         {!ancien && <Avis etat={etat} />}
         <SaisieCode format="lettres" libelle={t("Code affiché par le lecteur", "Code shown by the player")} valeur={code} surChange={setCode} aide={t("Il change toutes les cinq minutes.", "It changes every five minutes.")} erreur={essaye ? incomplet(code, "lettres") : undefined} />
         {!ancien && (

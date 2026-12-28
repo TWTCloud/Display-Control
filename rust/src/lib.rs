@@ -21,3 +21,5 @@ pub mod web;
 
 pub const APPLICATION_VERSION: &str = env!("TWT_CAST_BUILD_VERSION");
 pub const APPLICATION_BUILD_ID: &str = env!("TWT_CAST_BUILD_ID");
+/// The source of this very build, offered to its users as AGPL section 13 asks.
+pub const APPLICATION_SOURCE_URL: &str = env!("TWT_CAST_SOURCE_URL");

@@ -60,7 +60,7 @@ async function demander<T>(chemin: string, delai: number, options: RequestInit, 
   const { error, message } = corps as { error?: string; message?: string };
   // Le code, pas le statut : un mot de passe refusé répond aussi 401, sans que la session soit finie.
   if (error === "login_required") {
-    // La console renvoie à la connexion, et le contrôleur retient d’où l’on venait.
+    // Le contrôleur renvoie à la connexion, qui ramène ensuite ici.
     quitter("/app/");
     throw new SessionTerminee(t("Votre session est terminée.", "Your session has ended."));
   }
@@ -70,12 +70,12 @@ async function demander<T>(chemin: string, delai: number, options: RequestInit, 
 export const lire = <T,>(chemin: string, avec = navigateur) => demander<T>(chemin, DELAI_LECTURE, {}, avec);
 
 export interface Reponse {
-  /** La phrase que la page actuelle afficherait. */
+  /** La phrase à afficher. */
   message: string;
   /** Ce qu’elle concerne : `display:<identifiant>` pour un écran. */
   place: string;
 }
 
-/** Envoie le formulaire d’une page actuelle. */
+/** Envoie un formulaire du contrôleur. */
 export const envoyer = <T = Reponse,>(chemin: string, champs: Record<string, string>, avec = navigateur) =>
   demander<T>(chemin, DELAI_ENVOI, { method: "POST", body: new URLSearchParams(champs) }, avec);
