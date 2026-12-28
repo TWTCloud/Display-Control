@@ -1,0 +1,40 @@
+TWT Cast: additional term under section 7 of the GNU AGPL, version 3
+====================================================================
+
+Copyright (C) 2026 TWT Cloud
+
+TWT Cast is licensed under the GNU Affero General Public License, version 3
+(see LICENSE), supplemented by the following term, as section 7(b) of that
+License allows.
+
+Author attribution. If you modify or convey TWT Cast, keep this line of text,
+legible, in the interface used to manage the displays:
+
+    Powered by TWT Cloud
+    (in French: Propulsé par TWT Cloud)
+
+This term covers the source files that display this line and refer to this
+file. It requires neither a logo nor a link. You may add your own name beside
+it. It does not apply to what the displays themselves show: no attribution is
+required there.
+
+Everything else is governed by the GNU AGPL alone.
+
+--------------------------------------------------------------------
+Traduction donnée pour information. Le texte anglais fait foi.
+
+TWT Cast est distribué sous GNU AGPL version 3 (voir LICENSE), complétée par
+la clause suivante, que permet l'article 7(b) de cette licence.
+
+Attribution. Si vous modifiez ou transmettez TWT Cast, conservez cette ligne de
+texte, lisible, dans l'interface qui sert à gérer les écrans :
+
+    Propulsé par TWT Cloud
+    (en anglais : Powered by TWT Cloud)
+
+Cette clause couvre les fichiers source qui affichent cette ligne et renvoient à
+ce fichier. Elle n'impose ni logo ni lien. Vous pouvez ajouter votre nom à côté.
+Elle ne s'applique pas à ce que montrent les écrans : aucune mention n'y est
+demandée.
+
+Pour tout le reste, seule la GNU AGPL s'applique.

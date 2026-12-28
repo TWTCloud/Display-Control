@@ -116,7 +116,7 @@ assemble() {
         install -D -m 0755 "$work/binaries/twt-cast" \
           "$stage/usr/lib/twt-cast/twt-cast"
         chmod 0755 "$stage/usr/bin/"{twt-cast,display-control}
-        for doc in LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv; do
+        for doc in LICENSE LICENSE_ADDITIONAL_TERMS THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv; do
           install -D -m 0644 "$source/$doc" "$stage/usr/share/doc/twt-cast/$doc"
         done
         install -m 0644 "$packaging/README.md" "$stage/usr/share/doc/twt-cast/debian-installation.md"
@@ -140,9 +140,10 @@ Upstream-Name: TWT Cast
 Source: https://github.com/TWTCloud/twt-cast
 
 Files: *
-Copyright: 2026 TWT Cast contributors
+Copyright: 2026 TWT Cloud
 License: AGPL-3
- The complete license is provided in /usr/share/doc/twt-cast/LICENSE.
+ The complete license is provided in /usr/share/doc/twt-cast/LICENSE and
+ its additional term in LICENSE_ADDITIONAL_TERMS, in the same directory.
  See THIRD_PARTY_NOTICES.md in the same directory for third-party notices.
 COPYRIGHT
     {

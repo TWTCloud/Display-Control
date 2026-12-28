@@ -31,7 +31,7 @@ L’image et les paquets Debian viennent du commit [`3124c31`](https://github.co
 
 La bêta précédente reste disponible sous [`v0.8.3-beta1`](https://github.com/TWTCloud/twt-cast/releases/tag/v0.8.3-beta1), sans correctif.
 
-TWT Cast est sous [GNU AGPLv3](LICENSE). Voir les [notices et licences tierces](THIRD_PARTY_NOTICES.md).
+`Copyright (C) 2026 TWT Cloud`. TWT Cast est sous [GNU AGPLv3](LICENSE), avec une [clause d’attribution](LICENSE_ADDITIONAL_TERMS). Voir les [notices et licences tierces](THIRD_PARTY_NOTICES.md).
 La console donne le lien vers le code source de la version qui tourne. Pour une version modifiée,
 indiquer l’adresse de son code dans `repository` ([rust/Cargo.toml](rust/Cargo.toml)).
 

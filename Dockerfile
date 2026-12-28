@@ -87,7 +87,7 @@ RUN groupadd --gid "$DISPLAY_GID" display && \
     printf '%s\n' "$APP_VERSION" > /app/twt_cast/build_version.txt
 
 COPY --from=builder /build/target/release/twt-cast /usr/local/bin/twt-cast
-COPY LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv /app/
+COPY LICENSE LICENSE_ADDITIONAL_TERMS THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv /app/
 RUN { printf 'binary\tbinary_version\tsource\tsource_version\n'; \
       dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n'; } \
     > /app/THIRD_PARTY_DEBIAN_RUNTIME.tsv

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// Additional term under section 7(b): see LICENSE_ADDITIONAL_TERMS
 import { Badge, Banner, Button, Collapsible, InlineCopyText, Input, LayerDialog, Loader, Tooltip, cn } from "@cloudflare/kumo";
 import { BrowserIcon, CaretRightIcon, CheckIcon, GlobeHemisphereWestIcon, NetworkIcon, QuestionIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
