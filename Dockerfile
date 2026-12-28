@@ -39,7 +39,7 @@ ARG APP_BUILD_ID
 COPY --from=debian /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/debian.sources
 COPY --from=debian /etc/apt/apt.conf.d/99snapshot /etc/apt/apt.conf.d/99snapshot
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential ca-certificates cmake libgtk-3-dev pkg-config && \
+    build-essential ca-certificates cmake libgtk-3-dev pkg-config python3 && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
@@ -55,6 +55,8 @@ ENV CARGO_TARGET_DIR=/build/target \
     TWT_CAST_REQUIRE_CONSOLE=1
 RUN APP_VERSION="$APP_VERSION" APP_BUILD_ID="$APP_BUILD_ID" \
     cargo build --release --locked --bin twt-cast
+COPY scripts/public/rust_notices.py /src/rust_notices.py
+RUN python3 -B /src/rust_notices.py Cargo.toml /build/notices
 
 FROM debian AS runtime
 ARG APP_VERSION
@@ -88,6 +90,7 @@ RUN groupadd --gid "$DISPLAY_GID" display && \
 
 COPY --from=builder /build/target/release/twt-cast /usr/local/bin/twt-cast
 COPY LICENSE LICENSE_ADDITIONAL_TERMS THIRD_PARTY_NOTICES.md THIRD_PARTY_PACKAGES.tsv /app/
+COPY --from=builder /build/notices/ /app/
 RUN { printf 'binary\tbinary_version\tsource\tsource_version\n'; \
       dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n'; } \
     > /app/THIRD_PARTY_DEBIAN_RUNTIME.tsv

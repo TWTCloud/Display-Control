@@ -30,7 +30,7 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates cmake git jq libgtk-3-dev pkg-config xz-utils \
+      build-essential ca-certificates cmake git jq libgtk-3-dev pkg-config python3 xz-utils \
     && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
 docker build --platform linux/amd64 --file "$work/Builder.Dockerfile" --tag "$builder_image" "$work"
