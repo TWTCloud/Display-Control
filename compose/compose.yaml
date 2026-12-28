@@ -2,7 +2,7 @@ name: twt-cast
 
 services:
   twt-cast:
-    image: ${DISPLAY_IMAGE:-ghcr.io/twtcloud/display-control@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917}
+    image: ${DISPLAY_IMAGE:-ghcr.io/twtcloud/twt-cast@sha256:76cb77ef43eb196757ab334f1989c5eb1483ea0066725144ce8b707fe53b1ed0}
     user: "${DISPLAY_UID:-1000}:${DISPLAY_GID:-1000}"
     network_mode: host
     environment:

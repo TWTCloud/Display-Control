@@ -3,8 +3,8 @@
 Display Control s’appelle désormais TWT Cast. Vos comptes, vos écrans appairés et leurs
 pages sont conservés.
 
-**Mettez à jour dès la publication de la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première
-version de TWT Cast : la 0.8.3 ne recevra plus de correctif. La CI joue ce passage à chaque
+**Mettez à jour vers la [0.9.0-beta1](notes-0.9.0-beta1.md)**, première version de TWT
+Cast : la 0.8.3 ne reçoit plus de correctif. La CI joue ce passage à chaque
 changement, depuis la vraie 0.8.3.
 
 Faites la mise à jour du contrôleur d’abord, puis celle des agents. Un agent 0.8.3 reste
@@ -33,7 +33,7 @@ Dans le nouveau dossier, désignez l’image TWT Cast, puis copiez les données 
 volume avant de démarrer :
 
 ```bash
-export DISPLAY_IMAGE=ghcr.io/twtcloud/twt-cast:VERSION
+export DISPLAY_IMAGE=ghcr.io/twtcloud/twt-cast@sha256:76cb77ef43eb196757ab334f1989c5eb1483ea0066725144ce8b707fe53b1ed0
 ```
 
 ```bash
