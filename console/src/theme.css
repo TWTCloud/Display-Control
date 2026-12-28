@@ -171,8 +171,11 @@
     border-radius: 2px;
     background: var(--repere, var(--color-kumo-interact));
   }
+  /* Le texte passe devant la ligne de l’heure, et son fond la coupe à cet endroit. */
   .creneau > :is(b, span) {
+    z-index: 2;
     max-width: 100%;
+    background: var(--fond-page, var(--color-kumo-tint));
   }
   .creneau > b {
     color: var(--text-color-kumo-default);
@@ -280,6 +283,7 @@
   /* Une semaine : les heures descendent. */
   .colonne {
     position: relative;
+    isolation: isolate;
     height: calc(24 * var(--heure));
     background-image: repeating-linear-gradient(to bottom, transparent 0 calc(2 * var(--heure) - 1px), var(--color-kumo-hairline) calc(2 * var(--heure) - 1px) calc(2 * var(--heure)));
   }
@@ -290,7 +294,7 @@
     height: max(16px, calc((var(--f) - var(--d)) * var(--heure) - 3px));
   }
   .colonne > .repere {
-    z-index: 1;
+    z-index: 3;
     left: auto;
     top: calc(var(--d) * var(--heure) - 10px);
     height: 20px;
