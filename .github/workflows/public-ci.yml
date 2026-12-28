@@ -37,6 +37,7 @@ jobs:
         run: |
           bash scripts/public/test-channel-receipt.sh
           bash scripts/public/test-channel-debian-bundle.sh
+          bash scripts/public/test-registry-tags.sh
       - name: Qualify exact public checkout
         shell: bash
         run: bash scripts/public/qualify.sh "$RUNNER_TEMP/channel-qualification"
