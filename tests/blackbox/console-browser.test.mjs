@@ -265,7 +265,21 @@ const unreadable = (list) => {
   });
 };
 
-test("Console dans Chromium, deux créneaux qui se chevauchent restent lisibles", { timeout }, async (t) => {
+/** Les textes d’un créneau que la ligne de l’heure barre quand elle passe à leur hauteur. */
+const crossedOut = (line) => {
+  line.style.pointerEvents = "auto";
+  const column = line.parentElement;
+  return [...column.querySelectorAll(".creneau > :is(b, span:not(.sr-only))")].filter((text) => {
+    text.scrollIntoView({ block: "center" });
+    const { left, top, width, height } = text.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + height / 2];
+    line.style.top = `${y - column.getBoundingClientRect().top - 1}px`;
+    const [first, ...below] = document.elementsFromPoint(x, y);
+    return first !== text || !below.includes(line) || getComputedStyle(text).backgroundColor === "rgba(0, 0, 0, 0)";
+  }).map((text) => text.textContent);
+};
+
+test("Console dans Chromium, le calendrier reste lisible", { timeout }, async (t) => {
   const controller = await startController(t, { env: { ...credentials, DISPLAY_PUBLIC_URL: adminOrigin } });
   const operator = controller.client(adminHost);
   await login(operator, account);
@@ -306,4 +320,11 @@ test("Console dans Chromium, deux créneaux qui se chevauchent restent lisibles"
     await page.setViewportSize({ width: 390, height: 844 });
     await button(dialog, "Changer les heures").click();
   }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
+  const line = page.locator(".colonne > .trait");
+  await line.waitFor({ state: "attached" });
+  assert.equal(await line.locator("..").locator(".creneau > b").count(), 1);
+  assert.deepEqual(await line.evaluate(crossedOut), []);
 });
