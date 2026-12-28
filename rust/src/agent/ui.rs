@@ -246,7 +246,7 @@ mod tests {
             remote_admin_origin: String::new(),
         };
         let phone = link(screen, &snapshot).ok().unwrap();
-        assert!(phone.contains("TWT Cast · Édité par <a href=\"https://www.twtcloud.com\""));
+        assert!(phone.contains("TWT Cast · Propulsé par <a href=\"https://www.twtcloud.com\""));
         let shown = [
             pairing(screen, &snapshot).ok().unwrap(),
             status(screen, "HDMI-1", true).ok().unwrap(),

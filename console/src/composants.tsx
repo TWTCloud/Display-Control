@@ -2,6 +2,7 @@
 import { Badge, Banner, Button, Collapsible, InlineCopyText, Input, LayerDialog, Loader, Tooltip, cn } from "@cloudflare/kumo";
 import { BrowserIcon, CaretRightIcon, CheckIcon, GlobeHemisphereWestIcon, NetworkIcon, QuestionIcon, WarningCircleIcon, type Icon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
+import type { Etat } from "./api/etat.ts";
 import { montrerCode, nettoyerCode, type FormatCode } from "./code.ts";
 import { tonDe, type Ecran } from "./ecrans.ts";
 import { t } from "./langue.ts";
@@ -16,12 +17,15 @@ export function Marque() {
   );
 }
 
-/** Nom, version et éditeur, au bas de chaque page : format commun aux outils de l’éditeur. */
-export function Mention({ version }: { version: string }) {
+/** Nom, version, auteur et code source, au bas de chaque page. */
+export function Mention({ etat }: { etat: Pick<Etat, "version" | "source_url"> }) {
+  const lienDeMention = "cible inline-flex items-center text-kumo-subtle underline underline-offset-2 hover:text-kumo-default";
   return (
     <span>
-      TWT Cast {version} · {t("Édité par", "Published by")}{" "}
-      <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer" className="cible inline-flex items-center text-kumo-subtle underline underline-offset-2 hover:text-kumo-default">TWT Cloud</a>
+      TWT Cast {etat.version} · {t("Propulsé par", "Powered by")}{" "}
+      <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer" className={lienDeMention}>TWT Cloud</a>
+      {" · "}
+      <a href={etat.source_url} target="_blank" rel="noopener noreferrer" className={lienDeMention}>{t("Code source", "Source code")}</a>
     </span>
   );
 }

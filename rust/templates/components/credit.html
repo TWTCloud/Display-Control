@@ -1,2 +1,2 @@
 {# SPDX-License-Identifier: AGPL-3.0-only #}
-<p class="credit">TWT Cast{% if let Some(version) = screen.version %} {{ version }}{% endif %} · {{ screen.locale.text("Édité par", "Published by") }} <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer">TWT Cloud</a></p>
+<p class="credit">TWT Cast{% if let Some(version) = screen.version %} {{ version }}{% endif %} · {{ screen.locale.text("Propulsé par", "Powered by") }} <a href="https://www.twtcloud.com" target="_blank" rel="noopener noreferrer">TWT Cloud</a>{% if screen.version.is_some() %} · <a href="{{ crate::APPLICATION_SOURCE_URL }}" target="_blank" rel="noopener noreferrer">{{ screen.locale.text("Code source", "Source code") }}</a>{% endif %}</p>
