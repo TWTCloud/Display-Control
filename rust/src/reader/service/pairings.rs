@@ -9,7 +9,7 @@ use qrcode::{EcLevel, QrCode, render::svg};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-use crate::auth::rate_limit::{network_text, source_text};
+use crate::auth::rate_limit::{site_text, source_text};
 use crate::storage::sessions::token_hash;
 
 use super::store::{self, Pairing, PairingBinding, PairingRequest};
@@ -18,9 +18,6 @@ use super::{
     PAIRING_SECONDS, ReaderError, ReaderPost, ReaderResult, ReaderService, SESSION_SECONDS,
     browser_family, equal, identifier, ip_label, keyed_digest, mac, random_bytes, token,
 };
-
-/// One IPv6 subscriber commonly holds many /64, up to a whole /48.
-const SITE_PREFIX: u32 = 48;
 
 /// A place taken by a screen: its address, its request while it waits, and its age.
 struct Place {
@@ -508,16 +505,14 @@ fn invalid_enrolment_code() -> ReaderError {
 fn place_to_give_back<'a>(places: &'a [Place], ip: &str) -> Option<&'a str> {
     let mut held = HashMap::<String, usize>::new();
     for place in places {
-        *held
-            .entry(network_text(&place.ip, SITE_PREFIX))
-            .or_default() += 1;
+        *held.entry(site_text(&place.ip)).or_default() += 1;
     }
-    let own = held.get(&network_text(ip, SITE_PREFIX)).copied();
+    let own = held.get(&site_text(ip)).copied();
     let enough = own.unwrap_or_default() + 1;
     places
         .iter()
         .filter_map(|place| {
-            let held = held[&network_text(&place.ip, SITE_PREFIX)];
+            let held = held[&site_text(&place.ip)];
             let id = place.waiting.as_deref().filter(|_| held > enough)?;
             Some((Reverse(held), place.created_at, id))
         })

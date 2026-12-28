@@ -35,7 +35,12 @@ fn network(address: IpAddr, prefix: u32) -> IpAddr {
     }
 }
 
-pub(crate) fn network_text(ip: &str, prefix: u32) -> String {
+/// One IPv6 subscriber commonly holds many /64, up to a whole /48.
+pub(crate) fn site_text(ip: &str) -> String {
+    network_text(ip, 48)
+}
+
+fn network_text(ip: &str, prefix: u32) -> String {
     ip.parse().map_or_else(
         |_| ip.to_owned(),
         |address| network(address, prefix).to_string(),
