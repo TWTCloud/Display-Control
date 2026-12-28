@@ -8,6 +8,8 @@ For **Linux x86-64 (`linux/amd64`)**. If you already use 0.8.3, published under 
 
 ## Install the Debian 13 packages
 
+> The APT repository opens with the next version. Until then, [download the Debian files](#download-the-debian-files).
+
 On Debian 13 amd64, install the controller from the Stable channel:
 
 ```bash

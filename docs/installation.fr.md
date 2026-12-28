@@ -8,6 +8,8 @@ Pour **Linux x86-64 (`linux/amd64`)**. Vous utilisez déjà la 0.8.3, publiée s
 
 ## Installer les paquets Debian 13
 
+> Le dépôt APT ouvre avec la prochaine version. D’ici là, [téléchargez les fichiers Debian](#télécharger-les-fichiers-debian).
+
 Sur Debian 13 amd64, installez le contrôleur depuis le canal Stable :
 
 ```bash
