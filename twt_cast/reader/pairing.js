@@ -1,5 +1,3 @@
-import { ERROR_MESSAGES } from "./screens.js";
-
 const PAIRING_CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const QR_IMAGE = /^data:image\/(?:png|svg\+xml)(?:;[^,]*)?,/i;
 
@@ -82,8 +80,7 @@ export function createPairing({ api, screens, onClaimed, clock = performance,
       const limited = code === "too_many_pairings" || code === "too_many_attempts";
       const wait = limited ? Math.max(30, error.retryAfter || 0) : 5;
       screens.show("pairing");
-      screens.pairingMessage(ERROR_MESSAGES[code] || "Connexion au contrôleur interrompue. Nouvel essai automatique…",
-        !limited);
+      screens.pairingMessage(code, !limited);
       schedule(wait);
     } finally { busy = false; }
   }

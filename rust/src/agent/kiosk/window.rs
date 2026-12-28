@@ -10,7 +10,7 @@ use tokio::runtime::Handle;
 
 use crate::agent::state::{AgentState, Power};
 use crate::agent::ui::{self, PairingImage};
-use crate::auth::ui::Screen;
+use crate::auth::ui::{Locale, Screen};
 
 use super::chromium::{Chromium, Options};
 use super::monitors::Output;
@@ -101,12 +101,13 @@ fn overlay(display: &gdk::Display) -> gtk::Window {
     window
 }
 
-fn connection_notice(output: &Output, display: &gdk::Display) -> gtk::Window {
+fn connection_notice(output: &Output, display: &gdk::Display, locale: Locale) -> gtk::Window {
     let window = overlay(display);
     let frame = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     frame.set_widget_name("twt-cast-connection");
     frame.set_size_request(-1, NOTICE_HEIGHT);
-    let label = gtk::Label::new(Some("Connexion au contrôleur…"));
+    let (french, english) = ui::CONNECTION_NOTICE;
+    let label = gtk::Label::new(Some(locale.text(french, english)));
     frame.pack_start(&label, true, true, 0);
     window.add(&frame);
     let (x, y, _, height) = output.logical_bounds();
@@ -125,12 +126,12 @@ struct Loading {
 }
 
 impl Loading {
-    fn new(output: &Output, display: &gdk::Display, low_power: bool) -> Rc<Self> {
+    fn new(output: &Output, display: &gdk::Display, screen: Screen<'_>) -> Rc<Self> {
         let window = overlay(display);
         let frame = gtk::Box::new(gtk::Orientation::Vertical, 8);
         frame.set_widget_name("twt-cast-loading");
         frame.set_size_request(260, 72);
-        let label = gtk::Label::new(Some("Chargement en cours…"));
+        let label = gtk::Label::new(Some(screen.locale.text("Chargement en cours…", "Loading…")));
         label.set_halign(gtk::Align::Start);
         let progress = gtk::ProgressBar::new();
         progress.set_size_request(-1, 4);
@@ -148,7 +149,7 @@ impl Loading {
             window,
             progress,
             serial: Cell::new(0),
-            low_power,
+            low_power: screen.low_power,
         })
     }
 
@@ -213,10 +214,18 @@ pub(super) struct KioskWindow {
 }
 
 impl KioskWindow {
-    pub fn new(output: Output, display: &gdk::Display, interactive: bool, low_power: bool) -> Self {
+    pub fn new(
+        output: Output,
+        display: &gdk::Display,
+        interactive: bool,
+        screen: Screen<'_>,
+    ) -> Self {
         let backdrop = gtk::Window::new(gtk::WindowType::Toplevel);
         let title = if interactive {
-            "TWT Cast · Contrôleur".to_owned()
+            screen
+                .locale
+                .text("TWT Cast · Contrôleur", "TWT Cast · Controller")
+                .to_owned()
         } else {
             format!("TWT Cast · {}", output.name)
         };
@@ -226,8 +235,8 @@ impl KioskWindow {
         backdrop.set_focus_on_map(interactive);
 
         Self {
-            loading: Loading::new(&output, display, low_power),
-            notice: connection_notice(&output, display),
+            loading: Loading::new(&output, display, screen),
+            notice: connection_notice(&output, display, screen.locale),
             output,
             display: display.clone(),
             backdrop,

@@ -1,6 +1,8 @@
 ---
 twt_cast_role: client
 twt_cast_timezone: Europe/Paris
+# Langue des messages de l’écran : fr ou en.
+twt_cast_language: fr
 twt_cast_user: ''
 twt_cast_uid: 1000
 twt_cast_gid: 1000

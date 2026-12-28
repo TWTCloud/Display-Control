@@ -7,3 +7,9 @@
 - **Pages partagées par le relais expérimental** : une page modifiée reçoit une nouvelle
   adresse et repart d’un stockage vide. Si vous aviez déjà modifié une page avec la
   0.9.0-beta1, suivez [Approbation et accès écran](relay-operations.md#approbation-et-accès-écran).
+- **Messages de l’écran en anglais** : `DISPLAY_LANGUAGE=en` sur l’agent, avec Docker, le paquet
+  Debian ou Ansible. Sans ce réglage, un écran reste en français. La console l’ajoute aux lignes à
+  copier pour un écran distant. [Régler la langue](installation.fr.md#langue-de-lécran).
+- **Lecteur web** : il suit maintenant la langue du navigateur, français ou anglais. Un lecteur
+  déjà associé dans un navigateur réglé en anglais passe donc en anglais ; la page affichée et
+  l’association ne changent pas.

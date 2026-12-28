@@ -72,6 +72,7 @@ pub(super) struct Kiosk {
     effects: Arc<KioskEffects>,
     events: mpsc::Receiver<Event>,
     timezone: String,
+    locale: Locale,
     low_power: bool,
     pinned_runtime: Option<Handle>,
 }
@@ -115,6 +116,9 @@ impl Kiosk {
             events,
             timezone: std::env::var("DISPLAY_TIMEZONE")
                 .unwrap_or_else(|_| "Europe/Paris".to_owned()),
+            locale: Locale::from_accept_language(
+                &std::env::var("DISPLAY_LANGUAGE").unwrap_or_default(),
+            ),
             low_power: std::env::var("DISPLAY_LOW_POWER").as_deref() == Ok("1"),
             pinned_runtime: None,
         })
@@ -149,14 +153,16 @@ impl Kiosk {
             dashboard: dashboard_output,
             mut events,
             timezone,
+            locale,
             low_power,
             pinned_runtime,
             ..
         } = self;
 
+        let initial_screen = screen(&timezone, locale, low_power);
         let mut dashboard = match (dashboard_output, dashboard) {
             (Some(output), Some(dashboard)) => {
-                let mut window = KioskWindow::new(output, &display, true, low_power);
+                let mut window = KioskWindow::new(output, &display, true, initial_screen);
                 window.show()?;
                 window.dashboard(
                     &dashboard.url,
@@ -175,13 +181,12 @@ impl Kiosk {
         };
 
         let mut windows = BTreeMap::new();
-        let initial_screen = screen(&timezone, low_power);
         for output in monitors {
             let name = output.name.clone();
             let effect = state
                 .startup_effect(&name)
                 .map_err(|error| error.code().to_owned())?;
-            let mut view = KioskWindow::new(output, &display, false, low_power);
+            let mut view = KioskWindow::new(output, &display, false, initial_screen);
             if effect != DisplayEffect::Power(Power::Off) {
                 view.show()?;
             }
@@ -201,7 +206,7 @@ impl Kiosk {
                 gtk::main_quit();
                 return glib::ControlFlow::Break;
             }
-            let screen = screen(&timezone, low_power);
+            let screen = screen(&timezone, locale, low_power);
             for _ in 0..MAX_EFFECTS_PER_TICK {
                 let Ok(event) = events.try_recv() else {
                     break;
@@ -274,9 +279,9 @@ fn apply(
     })
 }
 
-fn screen(timezone: &str, low_power: bool) -> Screen<'_> {
+fn screen(timezone: &str, locale: Locale, low_power: bool) -> Screen<'_> {
     Screen {
-        locale: Locale::French,
+        locale,
         nonce: "",
         timezone,
         version: None,

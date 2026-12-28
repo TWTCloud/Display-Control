@@ -7,6 +7,7 @@ services:
     network_mode: host
     environment:
       DISPLAY_ROLE: ${DISPLAY_ROLE:-client}
+      DISPLAY_LANGUAGE: ${DISPLAY_LANGUAGE:-fr}
       DISPLAY_TIMEZONE: ${DISPLAY_TIMEZONE:-Europe/Paris}
       DISPLAY_PUBLIC_HOST: ${DISPLAY_PUBLIC_HOST:-127.0.0.1}
       DISPLAY_PUBLIC_URL: ${DISPLAY_PUBLIC_URL:-}

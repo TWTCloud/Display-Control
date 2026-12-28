@@ -27,6 +27,8 @@ static CONNECT_FR: AccessCopy = copy("Connexion au contrôleur", "Connexion au c
 static CONNECT_EN: AccessCopy = copy("Connecting to controller", "Connecting to controller");
 static OFFLINE_FR: AccessCopy = copy("Contrôleur indisponible", "Contrôleur indisponible");
 static OFFLINE_EN: AccessCopy = copy("Controller unavailable", "Controller unavailable");
+pub(super) const CONNECTION_NOTICE: (&str, &str) =
+    ("Connexion au contrôleur…", "Connecting to the controller…");
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -245,20 +247,48 @@ mod tests {
             },
             remote_admin_origin: String::new(),
         };
-        let phone = link(screen, &snapshot).ok().unwrap();
-        assert!(phone.contains("TWT Cast · Propulsé par <a href=\"https://www.twtcloud.com\""));
-        let shown = [
-            pairing(screen, &snapshot).ok().unwrap(),
-            status(screen, "HDMI-1", true).ok().unwrap(),
-            status(screen, "HDMI-1", false).ok().unwrap(),
-        ];
-        for page in &shown {
-            assert!(page.contains("class=\"device\""));
-            assert!(!page.contains("TWT Cloud"));
-        }
-        for page in shown.iter().chain([&phone]) {
-            assert!(page.contains("src:url(data:font/woff2;base64,d09GMg"));
-            assert!(!page.contains(crate::APPLICATION_VERSION));
+        for (language, pairing_title, connecting, offline, notice, powered_by) in [
+            (
+                "fr",
+                "Appairer cet écran",
+                "Connexion en cours.",
+                "On se reconnecte.",
+                "Connexion au contrôleur…",
+                "Propulsé par",
+            ),
+            (
+                "en",
+                "Pair this display",
+                "Connecting.",
+                "Reconnecting.",
+                "Connecting to the controller…",
+                "Powered by",
+            ),
+        ] {
+            let locale = Locale::from_accept_language(language);
+            let screen = Screen { locale, ..screen };
+            let phone = link(screen, &snapshot).ok().unwrap();
+            assert!(phone.contains(&format!(
+                "TWT Cast · {powered_by} <a href=\"https://www.twtcloud.com\""
+            )));
+            let shown = [
+                pairing(screen, &snapshot).ok().unwrap(),
+                status(screen, "HDMI-1", true).ok().unwrap(),
+                status(screen, "HDMI-1", false).ok().unwrap(),
+            ];
+            for (page, message) in shown.iter().zip([pairing_title, connecting, offline]) {
+                assert!(page.contains(message));
+                assert!(page.contains(&format!("lang=\"{language}\" class=\"device\"")));
+                assert!(!page.contains("TWT Cloud"));
+            }
+            for page in shown.iter().chain([&phone]) {
+                assert!(page.contains("src:url(data:font/woff2;base64,d09GMg"));
+                assert!(!page.contains(crate::APPLICATION_VERSION));
+            }
+            assert_eq!(
+                locale.text(CONNECTION_NOTICE.0, CONNECTION_NOTICE.1),
+                notice
+            );
         }
     }
 }

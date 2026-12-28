@@ -149,6 +149,7 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
   win = typeof window === "undefined" ? null : window, makeNonce = randomNonce,
   frameTimeoutMs = FRAME_TIMEOUT_MS, revisionStorage = browserRevisionStorage() }) {
   const stage = doc.getElementById("frame-stage");
+  const english = screens.language === "en";
   let currentFrame = null;
   let currentUrl = null;
   let appliedRevision = 0;
@@ -243,7 +244,7 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
   function makeFrame(url) {
     const frame = doc.createElement("iframe");
     frame.className = "reader-frame next";
-    frame.setAttribute("title", "Contenu de l’écran");
+    frame.setAttribute("title", english ? "Display content" : "Contenu de l’écran");
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
     frame.setAttribute("referrerpolicy", "no-referrer");
     frame.setAttribute("allow", "autoplay; fullscreen");
@@ -399,21 +400,21 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
       try {
         if (!stage.requestFullscreen) throw new Error("unavailable");
         await stage.requestFullscreen();
-        screens.actionMessage("Plein écran activé.");
-      } catch { screens.actionMessage("Le plein écran n’est pas disponible dans ce navigateur."); }
+        screens.actionMessage(english ? "Full screen enabled." : "Plein écran activé.");
+      } catch { screens.actionMessage(english ? "Full screen is unavailable in this browser." : "Le plein écran n’est pas disponible dans ce navigateur."); }
     });
     doc.getElementById("wake-button").addEventListener("click", async () => {
       try {
         if (!navigator.wakeLock?.request) throw new Error("unavailable");
         wakeLock = await navigator.wakeLock.request("screen");
-        screens.actionMessage("Maintien de l’écran actif demandé.");
-      } catch { screens.actionMessage("Le maintien de l’écran actif n’est pas disponible ici."); }
+        screens.actionMessage(english ? "Asked the browser to keep the display awake." : "Maintien de l’écran actif demandé.");
+      } catch { screens.actionMessage(english ? "This browser cannot keep the display awake." : "Le maintien de l’écran actif n’est pas disponible ici."); }
     });
     doc.addEventListener("visibilitychange", async () => {
       if (doc.visibilityState !== "visible" || !wakeLock || !wakeLock.released) return;
       try { wakeLock = await navigator.wakeLock.request("screen"); }
       catch {
-        screens.actionMessage("Le maintien de l’écran actif s’est arrêté.");
+        screens.actionMessage(english ? "The display may now go to sleep." : "Le maintien de l’écran actif s’est arrêté.");
         wakeControls();
       }
     });

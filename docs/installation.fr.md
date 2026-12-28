@@ -88,6 +88,15 @@ twt-cast-client
 
 Ce sont des fichiers à télécharger, pas un dépôt APT : `apt upgrade` ne les mettra pas à jour.
 
+## Langue de l’écran
+
+La 0.9.0-beta1 affiche ses messages en français seulement. À partir de la version suivante, `DISPLAY_LANGUAGE` choisit la langue des messages de l’agent, dont le code d’appairage : `fr`, par défaut, ou `en`.
+
+- **Docker** : ajoutez `DISPLAY_LANGUAGE=en` au fichier `.env`, puis relancez la commande `up -d`.
+- **Paquet Debian** : lancez `DISPLAY_LANGUAGE=en twt-cast-client`, ou définissez la variable dans l’environnement de la session graphique.
+
+Le lecteur web suit la langue du navigateur : français ou anglais, et français pour toute autre langue.
+
 ## Et ensuite
 
 Le [guide d’exploitation](exploitation.md) décrit l’appairage, les écrans hors du réseau local, les comptes, l’accès depuis Internet, MQTT, la restauration et les commandes.
