@@ -125,16 +125,23 @@ Les agents v1 continuent leur contrôle habituel, sans devenir fournisseurs.
 
 L'administrateur vérifie la cible, les réseaux et méthodes dans « Ressources
 partagées », puis active le condensat affiché. Toute modification impose une
-nouvelle approbation. « Afficher sur… » crée un accès propre à un écran distant
-et lui envoie le bootstrap ; un écran v2 exige `content.navigate`. Le lien
-contient une capacité dans son fragment : ne pas le copier dans une issue,
-une capture ou les logs. Le tableau de bord masque ce lien.
+nouvelle approbation et donne une nouvelle adresse à la page : son stockage dans le
+navigateur repart de zéro, et il faut l'afficher de nouveau. « Afficher sur… » crée
+un accès propre à un écran distant et lui envoie le bootstrap ; un écran v2 exige
+`content.navigate`. Le lien contient une capacité dans son fragment : ne pas le copier
+dans une issue, une capture ou les logs. Le tableau de bord masque ce lien.
 
 La navigation bootstrap échange la capacité par POST contre un cookie hôte
 `__Host-relay` ; chaque requête revalide l'approbation et le fournisseur courant.
 Désactiver la ressource ou retirer l'accès invalide aussi les flux en cours.
 Le contrôleur ne contacte jamais lui-même la cible LAN. Une navigation envoyée
 ou un accusé d'application ne prouve pas le rendu à l'écran.
+
+Une page relayée peut lancer des workers ordinaires, pas de service worker.
+
+Avec la 0.9.0-beta1, une page modifiée gardait son adresse. Pour la faire repartir de
+zéro après la mise à jour, changer son `id` dans `relay.json`, redémarrer l'agent, puis
+l'approuver et l'afficher de nouveau.
 
 ## Public Suffix List et service ouvert
 
