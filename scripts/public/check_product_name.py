@@ -64,6 +64,7 @@ ABOUT_THE_FORMER_NAME = (
     "tests/upgrade/",
 )
 README_NOTICE = "TWT Cast s’appelait Display Control."
+APT_MIGRATION_SCRIPTS = {"packaging/install.sh", "packaging/public-debian/test-apt.sh"}
 
 
 def problems(path: str, text: str) -> list[str]:
@@ -73,6 +74,8 @@ def problems(path: str, text: str) -> list[str]:
             rest = KEPT.sub("", line)
             if path == "README.md":
                 rest = rest.replace(README_NOTICE, "")
+            if path in APT_MIGRATION_SCRIPTS:
+                rest = re.sub(r"\bdisplay-control(?:-server|-client)?\b", "", rest)
             if FORMER_NAME.search(rest):
                 found.append(f"{path}:{number}: ancien nom du produit : {line.strip()[:160]}")
         if not path.endswith("check_product_name.py"):

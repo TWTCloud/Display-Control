@@ -209,6 +209,7 @@ verify_registry_debian() {
   "${bundle_tool[@]}" extract "$workspace/published-debian" "$image_digest" "$destination"
   cmp -s -- "$receipt" "$destination/receipt.json" ||
     fail 'The published Debian receipt differs from the qualified receipt.'
+  printf 'image_digest=%s\nbundle_digest=%s\n' "$image_digest" "$manifest_digest" >> "${GITHUB_OUTPUT:?}"
 }
 
 publish() {

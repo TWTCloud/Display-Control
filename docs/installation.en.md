@@ -1,10 +1,51 @@
-# Install TWT Cast 0.9.0-beta1
+# Install TWT Cast
 
 [Français](installation.fr.md) · English
 
 [Pre-release v0.9.0-beta1](https://github.com/TWTCloud/twt-cast/releases/tag/v0.9.0-beta1) · [What’s new and what was tested (in French)](notes-0.9.0-beta1.md) · [GHCR package](https://github.com/orgs/TWTCloud/packages/container/package/twt-cast)
 
 For **Linux x86-64 (`linux/amd64`)**. If you already use 0.8.3, published under the name Display Control, follow [moving to TWT Cast (in French)](passage-twt-cast.md) instead.
+
+## Install the Debian 13 packages
+
+On Debian 13 amd64, install the controller from the Stable channel:
+
+```bash
+curl -fsSL https://www.twtcast.com/install.sh | sudo bash
+```
+
+On the display host, install the client, then run `twt-cast-client` in your X11 session:
+
+```bash
+curl -fsSL https://www.twtcast.com/install.sh | sudo bash -s -- --client
+```
+
+Add `--test` after `sudo bash -s --` to use the Test channel, with `--client` for a display host. The command requires the [selected channel to be published](update-channels.md#update-with-apt).
+
+### Download the Debian files
+
+Download the `.deb` archives and `SHA256SUMS` from the [v0.9.0-beta1 pre-release](https://github.com/TWTCloud/twt-cast/releases/tag/v0.9.0-beta1) into the same folder:
+
+```bash
+sha256sum --check SHA256SUMS
+sudo apt install ./twt-cast_*_amd64.deb ./twt-cast-server_*_all.deb
+```
+
+For a display host, use `sudo apt install ./twt-cast_*_amd64.deb ./twt-cast-client_*_amd64.deb` and run `twt-cast-client` in your X11 session. If you install from downloaded files, add the TWT Cast source to receive new versions through APT.
+
+### Activate the controller
+
+```bash
+sudo systemctl enable --now twt-cast-server.service
+```
+
+Open `https://ADDRESS:8780/setup`. Check the self-signed certificate fingerprint in the logs before trusting it. The service listens on every interface of the machine. Configure its firewall and read the first-account code on the controller:
+
+```bash
+sudo cat /var/lib/twt-cast/setup.code
+```
+
+With the APT source, run `sudo apt update` followed by `sudo apt upgrade`. After a controller upgrade, restart the service if you use it with `sudo systemctl restart twt-cast-server.service`. The package scripts stop it during upgrades. Relaunch the client in its X11 session.
 
 ## Start the controller with Docker
 
@@ -39,7 +80,7 @@ The Compose file uses the immutable reference directly:
 ghcr.io/twtcloud/twt-cast@sha256:76cb77ef43eb196757ab334f1989c5eb1483ea0066725144ce8b707fe53b1ed0
 ```
 
-The `v0.9.0-beta1` tag points to this same `linux/amd64` manifest. The image and the Debian packages come from commit [`3124c31`](https://github.com/TWTCloud/twt-cast/commit/3124c3108982d1d4a06ec618192d9e0a76d08eb2); the application code is identical under the Git tag `v0.9.0-beta1`.
+The `v0.9.0-beta1` tag points to this same `linux/amd64` manifest. The image and the pre-release Debian archives come from commit [`3124c31`](https://github.com/TWTCloud/twt-cast/commit/3124c3108982d1d4a06ec618192d9e0a76d08eb2); the application code is identical under the Git tag `v0.9.0-beta1`.
 
 ## Install a display agent with Docker
 
@@ -55,38 +96,6 @@ docker compose --env-file .env -f compose/compose.yaml -f compose/kiosk-rust.yam
 ```
 
 The controller alone does not show anything on a display: [pair the display first](operations.en.md#discovery-and-pairing-on-the-local-network).
-
-## Install the Debian 13 packages
-
-From the [pre-release](https://github.com/TWTCloud/twt-cast/releases/tag/v0.9.0-beta1), download the three `.deb` files and `SHA256SUMS` into the same folder, then check them:
-
-```bash
-sha256sum --check SHA256SUMS
-```
-
-For the controller:
-
-```bash
-sudo apt install ./twt-cast_*_amd64.deb ./twt-cast-server_*_all.deb
-sudo systemctl enable --now twt-cast-server.service
-```
-
-Then open `https://ADDRESS:8780/setup`. To read the code for the first account:
-
-```bash
-sudo cat /var/lib/twt-cast/setup.code
-```
-
-The service listens on every interface of the machine: set up its firewall.
-
-For the agent, in the user’s X11 session:
-
-```bash
-sudo apt install ./twt-cast_*_amd64.deb ./twt-cast-client_*_amd64.deb
-twt-cast-client
-```
-
-These are files to download, not an APT repository: `apt upgrade` will not update them.
 
 ## Display language
 

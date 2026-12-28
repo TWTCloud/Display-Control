@@ -1,10 +1,20 @@
 # Paquets Debian de TWT Cast public
 
+## Installer sur Debian 13 amd64
+
+Une fois Stable publié, installez le contrôleur depuis le dépôt signé :
+
+```bash
+curl -fsSL https://www.twtcast.com/install.sh | sudo bash
+```
+
+Ajoutez `-s -- --client` à `sudo bash` pour le poste d’affichage ou `-s -- --test` pour Test. Vous pouvez combiner `--client` et `--test`. Les fichiers `.deb` des [préversions](https://github.com/TWTCloud/twt-cast/releases) restent téléchargeables séparément.
+
+Avec la source APT, lancez `sudo apt update` puis `sudo apt upgrade`. Après une mise à niveau du contrôleur en service, utilisez `sudo systemctl restart twt-cast-server.service`. Les scripts du paquet arrêtent le service pendant la mise à niveau. Relancez le client depuis sa session X11. Si vous purgez le trousseau, retirez aussi `/etc/apt/sources.list.d/twt-cast.sources`.
+
 ## État et provenance
 
-Cette recette prépare des fichiers `.deb` locaux. Elle n'installe rien, ne démarre
-aucun service, ne signe rien et ne publie aucun dépôt. Un fichier `.deb` et ses
-sommes de contrôle ne prouvent pas qu'un canal APT existe ou est authentifié.
+`build.sh` assemble les trois archives Debian locales. La publication APT reprend ces archives depuis le bundle OCI de qualification, avec le reçu qui les relie au digest de l’image.
 
 Les exécutables sont construits avec `cargo build --release --locked` à partir
 des sources Rust et des ressources web de `git archive HEAD`. Le manifeste
@@ -71,8 +81,7 @@ fixés. Le manifeste contient les empreintes de ces exécutables et des archives
 ## Qualification à réaliser hors du Mac
 
 Utiliser un environnement Debian 13 amd64 natif jetable, autorisé, sans donnée ni
-identifiant réel. Le dépôt public possède sa CI standard ; aucun nouveau workflow
-de packaging ni droit de publication n'est activé par ce lot.
+identifiant réel. Passez par la qualification du dépôt public.
 
 Le script `packaging/public-debian/qualify.sh` est prêt pour ce runner public.
 Il refuse un lancement hors GitHub Actions et toute architecture autre qu'amd64.
@@ -81,8 +90,7 @@ puis installe les archives dans des conteneurs Debian 13 natifs. Les smokes du
 serveur non privilégié et du lanceur client tournent sans réseau ni port publié.
 Les images de qualification sont locales au job et supprimées ; rien ne part
 dans un registre. Le manifeste et les empreintes exactes figurent dans les logs.
-Le script est raccordé à l'appel déjà présent dans `scripts/public/qualify.sh`,
-après réception du lot Docker distinct, sans changement du YAML ni permission.
+`scripts/public/qualify.sh` appelle également l’essai du dépôt local signé. Il affiche la durée ajoutée dans les logs et le résumé du job.
 
 1. Assembler deux fois et comparer les SHA-256, puis exécuter Lintian et examiner
    les contrôles, chemins, permissions et `md5sums`. Aucune dérogation ne doit
@@ -145,12 +153,11 @@ Le client se lance explicitement dans la session X11 de l'utilisateur avec
 autologin, autostart, écran, pare-feu, serveur graphique ou autre service n'est
 configuré. Les données ne sont pas supprimées par ce packaging.
 
-## Étape distincte : vrai canal APT signé
+## Dépôt APT signé
 
-Il faut une destination publique et son propriétaire, la suite et le composant,
-la clé publique et son empreinte approuvée, et une voie autorisée de signature
-et publication. Cette recette ne choisit pas un hôte APT et ne réutilise aucune
-clé ou permission privée de préproduction.
+Le Worker `packages-twtcast-com` sert `https://packages.twtcast.com/apt`, suites `stable` et `test`, composant `main`. L’index amd64 contient aussi les paquets `all`. Le paquet `twt-cast-archive-keyring` installe les certificats publics dans `/usr/share/keyrings/twt-cast-{stable,test}-archive-keyring.gpg`.
+
+Le workflow `Public distribution channels` publie Test après l’image du candidat qualifié, puis Stable après une promotion. Stable reprend dans Test les mêmes fichiers et le même reçu. Le reçu de chaque version est signé par l’intermédiaire du fichier `Release` de sa suite et accessible sous `dists/<suite>/receipts/`. Chaque suite conserve jusqu’à cinq versions et utilise sa propre sous-clé de signature. Lors d’un retour arrière de Stable, les versions plus récentes sont retirées de cette suite afin que les nouvelles installations reçoivent la version promue. Le candidat doit toujours être disponible dans Test.
 
 Avant toute annonce d'un canal, vérifier sur une machine jetable :
 
@@ -163,5 +170,4 @@ Avant toute annonce d'un canal, vérifier sur une machine jetable :
 - installation par nom des deux rôles, mise à niveau depuis la bêta, rejet d'un
   index altéré et absence de sélection d'une édition privée ou de préproduction.
 
-Tant que ces preuves n'existent pas, annoncer seulement des **archives `.deb`
-préparées**, et leur niveau réel de qualification.
+Avant la première publication validée, annoncez les archives disponibles et leur niveau de qualification. Vérifiez Test avant la première promotion Stable.
