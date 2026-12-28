@@ -15,6 +15,17 @@ de Moby v26.1.5 sous Apache-2.0. Ils autorisent les espaces de noms utilisés
 par le sandbox Chromium. [Sources de Moby](https://github.com/moby/moby/tree/v26.1.5/profiles) ·
 [Licence du profil](compose/kiosk/LICENSE-APACHE-2.0)
 
+## Bibliothèques Rust
+
+La construction écrit deux fichiers, livrés dans l’image sous `/app` et dans les paquets
+sous `/usr/share/doc/twt-cast` :
+
+- `THIRD_PARTY_RUST.txt` : chaque bibliothèque liée aux exécutables, sa licence, ses
+  sources exactes et ses avis ;
+- `THIRD_PARTY_RUST_STD.html` : les avis de la bibliothèque standard de Rust.
+
+[Script de collecte](scripts/public/rust_notices.py)
+
 ## Distribution Python historique
 
 L’image historique est `ghcr.io/twtcloud/display-control-preview@sha256:4dde7cdd37cc76518b577ab37caf56d677bd9575e6ddf8496b60ae1a63b4c917` (`linux/amd64`).
