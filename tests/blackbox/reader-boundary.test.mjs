@@ -53,6 +53,7 @@ test("Lecteur web, ressources HTTP et séparation des origines", { timeout: 35_0
   assert.ok(!shell.headers["set-cookie"], "La coque ne délivre pas de cookie.");
   const policy = shell.headers["content-security-policy"]?.split(";").map(value => value.trim()) ?? [];
   assert.ok(policy.includes("script-src 'self'"));
+  assert.ok(policy.includes("font-src 'self'"));
   assert.ok(policy.includes("connect-src 'self' wss://" + readerHost));
   assert.ok(policy.includes("frame-src https:"));
   assert.ok(policy.includes("frame-ancestors 'none'"));
@@ -77,6 +78,10 @@ test("Lecteur web, ressources HTTP et séparation des origines", { timeout: 35_0
     assert.equal(unchanged.headers.etag, etag, path);
     assert.equal(unchanged.headers["cache-control"], "no-cache", path);
   }
+
+  const font = await reader.request("/reader/hanken-grotesk.woff2");
+  assert.equal(font.status, 200, "Le lecteur sert sa police.");
+  assert.equal(font.headers["content-type"], "font/woff2");
 
   for (const [client, path] of [
     [reader, "/login"], [reader, "/account"], [reader, "/reader/index.html"],

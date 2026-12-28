@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use qrcode::{EcLevel, QrCode, render::svg};
 
-const FONT: &[u8] = include_bytes!(concat!(
+pub(crate) const FONT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../twt_cast/fonts/hanken-grotesk-latin-wght-normal.woff2"
 ));

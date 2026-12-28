@@ -109,6 +109,8 @@ must differ. The values are X11 output names, as listed by `xrandr --query`, or 
 selector: `internal` (`LVDS`, `eDP`) or `vga` (`VGA-0`, `VGA1`). The X11 session
 must be open before the agent starts.
 The Rust agent shows its pages with Chromium, provided by Debian.
+Keep a window manager running in this session: without one, Chromium leaves a black
+border one pixel wide on the right and bottom of the screen.
 
 The agent of the same machine can also be added through `127.0.0.1`, on its
 `DISPLAY_AGENT_PORT` port (8781 by default). If you use another port, give this value to
