@@ -1,5 +1,7 @@
 # Installer TWT Cast 0.9.0-beta1
 
+Français · [English](installation.en.md)
+
 [Préversion v0.9.0-beta1](https://github.com/TWTCloud/twt-cast/releases/tag/v0.9.0-beta1) · [Nouveautés et essais](notes-0.9.0-beta1.md) · [Paquet GHCR](https://github.com/orgs/TWTCloud/packages/container/package/twt-cast)
 
 Pour **Linux x86-64 (`linux/amd64`)**. Vous utilisez déjà la 0.8.3, publiée sous le nom Display Control : suivez plutôt [passer à TWT Cast](passage-twt-cast.md).

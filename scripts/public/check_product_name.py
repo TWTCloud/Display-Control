@@ -42,6 +42,7 @@ ABOUT_THE_FORMER_NAME = (
     "ansible/README.md",
     "ansible/roles/twt_cast/tasks/takeover.yml",
     "docs/audit-ui-2026-12.md",
+    "docs/installation.en.md",
     "docs/installation.fr.md",
     "docs/notes-0.9.0-beta1.md",
     "docs/passage-twt-cast.md",
