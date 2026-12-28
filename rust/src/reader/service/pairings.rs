@@ -1,21 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use data_encoding::HEXLOWER;
 use qrcode::{EcLevel, QrCode, render::svg};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-use crate::auth::rate_limit::source_text;
+use crate::auth::rate_limit::{network_text, source_text};
 use crate::storage::sessions::token_hash;
 
 use super::store::{self, Pairing, PairingBinding, PairingRequest};
 use super::{
     CODE_ALPHABET, Claimable, ClaimedDisplay, EXCHANGE_SECONDS, MAX_PAIRINGS, MAX_PAIRINGS_PER_IP,
-    PAIRING_SECONDS, REFRESH_SECONDS, ReaderError, ReaderPost, ReaderResult, ReaderService,
-    SESSION_SECONDS, browser_family, equal, identifier, ip_label, keyed_digest, mac, random_bytes,
-    token,
+    PAIRING_SECONDS, ReaderError, ReaderPost, ReaderResult, ReaderService, SESSION_SECONDS,
+    browser_family, equal, identifier, ip_label, keyed_digest, mac, random_bytes, token,
 };
+
+/// One IPv6 subscriber commonly holds many /64, up to a whole /48.
+const SITE_PREFIX: u32 = 48;
+
+/// A place taken by a screen: its address, its request while it waits, and its age.
+struct Place {
+    ip: String,
+    waiting: Option<String>,
+    created_at: i64,
+}
 
 struct Candidate {
     code: String,
@@ -109,35 +121,31 @@ impl ReaderService {
         let displayed = self.pairing_code(cookie, &pending.code_nonce);
         let fresh =
             pending.code_expires_at > now && equal(&self.code_hash(&displayed), &pending.code_hash);
-        let (code, remaining) = if fresh {
-            (displayed, pending.code_expires_at.saturating_sub(now))
+        let (code, expires_at) = if fresh {
+            (displayed, pending.code_expires_at)
         } else {
             if code_exists(db, &candidate.hash)? {
                 return Ok(PairingStep::Retry);
             }
+            let expires_at = now
+                .saturating_add(self.code_seconds)
+                .min(pending.data.expires_at);
             db.execute(
                 "UPDATE reader_pairing_requests SET code_hash=?, code_nonce=?, code_expires_at=?
                  WHERE id_hash=?",
                 params![
                     candidate.hash,
                     candidate.nonce,
-                    now.saturating_add(self.code_seconds),
+                    expires_at,
                     pending.data.id_hash,
                 ],
             )?;
-            (candidate.code, self.code_seconds)
+            (candidate.code, expires_at)
         };
-        if now.saturating_sub(pending.refreshed_at) >= REFRESH_SECONDS {
-            db.execute(
-                "UPDATE reader_pairing_requests SET refreshed_at=?, expires_at=? WHERE id_hash=?",
-                params![
-                    now,
-                    now.saturating_add(PAIRING_SECONDS),
-                    pending.data.id_hash
-                ],
-            )?;
-        }
-        Ok(PairingStep::Waiting { code, remaining })
+        Ok(PairingStep::Waiting {
+            code,
+            remaining: expires_at.saturating_sub(now),
+        })
     }
 
     fn create_pairing(
@@ -148,19 +156,36 @@ impl ReaderService {
         candidate: Candidate,
     ) -> Result<PairingStep, ReaderError> {
         let ip = ip_label(request.ip);
-        let sources = db
+        let places = db
             .prepare(
-                "SELECT ip FROM reader_pairing_requests UNION ALL SELECT ip FROM reader_pairings",
+                "SELECT ip, id_hash, created_at FROM reader_pairing_requests
+                 UNION ALL SELECT ip, NULL, created_at FROM reader_pairings",
             )?
-            .query_map([], |row| Ok(source_text(&row.get::<_, String>(0)?)))?
+            .query_map([], |row| {
+                Ok(Place {
+                    ip: row.get(0)?,
+                    waiting: row.get(1)?,
+                    created_at: row.get(2)?,
+                })
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let source = source_text(&ip);
-        let count = sources.iter().filter(|other| **other == source).count();
-        if sources.len() >= MAX_PAIRINGS || count >= MAX_PAIRINGS_PER_IP {
+        let count = places
+            .iter()
+            .filter(|place| source_text(&place.ip) == source)
+            .count();
+        if count >= MAX_PAIRINGS_PER_IP {
             return Err(too_many_pairings());
         }
         if code_exists(db, &candidate.hash)? {
             return Ok(PairingStep::Retry);
+        }
+        if places.len() >= MAX_PAIRINGS {
+            let leaving = place_to_give_back(&places, &ip).ok_or_else(too_many_pairings)?;
+            db.execute(
+                "DELETE FROM reader_pairing_requests WHERE id_hash=?",
+                [leaving],
+            )?;
         }
         let now = request.now;
         db.execute(
@@ -272,7 +297,7 @@ impl ReaderService {
                     id,
                     workspace,
                     row.created_at,
-                    row.expires_at,
+                    row.expires_at.max(now.saturating_add(EXCHANGE_SECONDS)),
                     row.ip,
                     row.browser_family
                 ],
@@ -476,6 +501,28 @@ fn normal_code(code: &str) -> Option<String> {
 
 fn invalid_enrolment_code() -> ReaderError {
     ReaderError::protocol("invalid_enrolment_code", 403)
+}
+
+/// The oldest waiting request of the network that holds the most places, if that network keeps
+/// at least as many as the newcomer's: a screen alone on its network never loses its code.
+fn place_to_give_back<'a>(places: &'a [Place], ip: &str) -> Option<&'a str> {
+    let mut held = HashMap::<String, usize>::new();
+    for place in places {
+        *held
+            .entry(network_text(&place.ip, SITE_PREFIX))
+            .or_default() += 1;
+    }
+    let own = held.get(&network_text(ip, SITE_PREFIX)).copied();
+    let enough = own.unwrap_or_default() + 1;
+    places
+        .iter()
+        .filter_map(|place| {
+            let held = held[&network_text(&place.ip, SITE_PREFIX)];
+            let id = place.waiting.as_deref().filter(|_| held > enough)?;
+            Some((Reverse(held), place.created_at, id))
+        })
+        .min()
+        .map(|(_, _, id)| id)
 }
 
 fn too_many_pairings() -> ReaderError {
