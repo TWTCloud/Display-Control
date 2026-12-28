@@ -6,12 +6,12 @@ set -euo pipefail
 
 options=(--env 'TWT_CAST_COMMAND=["twt-cast"]')
 arguments=()
-case "${GITHUB_WORKFLOW_REF:-}" in
-  "${GITHUB_REPOSITORY:?}/.github/workflows/public-ci.yml@"*)
+case "${QUALIFICATION_LANE:-}" in
+  source)
     [[ $# == 1 ]]
     options+=(--env TWT_CAST_EXPECTED_SCHEMA=14 --env "TWT_CAST_EXPECTED_COMMIT=${GITHUB_SHA:?}")
     ;;
-  "$GITHUB_REPOSITORY/.github/workflows/rust-ci.yml@"*)
+  rust)
     if [[ $# == 3 && "$2" == --controller ]]; then
       [[ -x "$3" ]]
       controller_path="/usr/local/bin/twt-cast"

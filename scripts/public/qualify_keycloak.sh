@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-case "${GITHUB_WORKFLOW_REF:-}" in
-  "${GITHUB_REPOSITORY:?}/.github/workflows/rust-ci.yml@"*) ;;
-  "$GITHUB_REPOSITORY/.github/workflows/public-ci.yml@"*) [[ "${1:-}" == --image ]] ;;
+case "${QUALIFICATION_LANE:-}" in
+  rust) ;;
+  source) [[ "${1:-}" == --image ]] ;;
   *) exit 2 ;;
 esac
 
