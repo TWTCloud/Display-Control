@@ -13,7 +13,7 @@
 {% if controller.is_empty() %}{{ locale.text("Demandez son adresse à votre administrateur.", "Ask your administrator for its address.") }}
 {% else %}<span class="controller-address">{{ controller }}</span>{% endif %}</div></li>
 <li><div><strong>{{ locale.text("Entrez le code affiché ici", "Enter the code shown here") }}</strong>
-{% if remote %}{{ locale.text("Saisissez-le dans « Ajouter un écran distant », sur le tableau de bord.", "Enter it under ‘Add a remote display’ in the dashboard.") }}
+{% if remote %}{{ locale.text("Sur le tableau de bord, choisissez « Ajouter un écran », puis « Ailleurs, relié par Internet ».", "In the dashboard, choose ‘Add a display’, then ‘Elsewhere, connected over the internet’.") }}
 {% else %}{{ locale.text("Choisissez", "Select") }} {{ page.identity }} {{ locale.text("dans les écrans détectés, puis saisissez le code.", "in the discovered displays and enter the code.") }}{% endif %}</div></li>
 </ol>
 {% if !remote %}
