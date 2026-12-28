@@ -186,15 +186,15 @@ installation prepare 8780 "$work/ansible"
 play "$root" twt_cast
 data=/var/lib/twt-cast
 ready 8780 "$work/ansible" from_disk
-# The role installs the published image by default, which still shows the former name.
-installation verify 8780 "$work/ansible" 'Display Control'
+# The role installs the published image by default.
+installation verify 8780 "$work/ansible" 'TWT Cast'
 [[ ! -e /var/lib/display-control && ! -e /opt/display-control/.env ]]
 [[ ! -e /etc/systemd/system/display-control.service ]]
 systemctl is-enabled twt-cast.service
-# With the image of this checkout, the settings written by the role open the console.
+# Then the image of this checkout, with the settings written by the role.
 sudo sed -i "s|^DISPLAY_IMAGE=.*|DISPLAY_IMAGE=$image|" /opt/twt-cast/.env
 sudo systemctl restart twt-cast.service
 ready 8780 "$work/ansible" from_disk
 installation verify 8780 "$work/ansible" 'TWT Cast'
 echo '::endgroup::'
-echo 'Ansible: former installation taken over, account and display kept, console opened by the new image.'
+echo 'Ansible: former installation taken over, account and display kept, with the published image then this one.'
