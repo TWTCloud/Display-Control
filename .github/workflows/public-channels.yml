@@ -219,7 +219,7 @@ jobs:
           node-version: '26.15.0'
           package-manager-cache: false
       - name: Install Wrangler
-        run: npm install --prefix "$RUNNER_TEMP/apt-deploy" --no-audit --no-fund wrangler@4.161.0
+        run: npm ci --prefix packaging/cloudflare --no-audit --no-fund
       - name: Deploy and check the Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PACKAGES_TWTCAST_COM }}
@@ -231,7 +231,7 @@ jobs:
             echo 'An APT asset exceeds the Cloudflare limit of 25 MiB.' >&2
             exit 1
           fi
-          "$RUNNER_TEMP/apt-deploy/node_modules/.bin/wrangler" deploy \
+          packaging/cloudflare/node_modules/.bin/wrangler deploy \
             --config packaging/cloudflare/wrangler.jsonc --assets "$RUNNER_TEMP/site"
           for ((attempt = 0; attempt < 30; attempt++)); do
             if curl -q --fail --silent --show-error --max-time 10 "$URL/dists/$CHANNEL/InRelease" |
