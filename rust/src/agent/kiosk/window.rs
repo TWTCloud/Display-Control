@@ -27,17 +27,17 @@ const VIEW_ERROR: &str = "Impossible d’afficher la page du kiosque.";
 pub(super) fn configure_style(display: &gdk::Display) -> Result<(), String> {
     let css = gtk::CssProvider::new();
     css.load_from_data(
-        b"#twt-cast-kiosk { background-color: #0b1018; }
-        #twt-cast-loading { background: #141f31; border: 1px solid #30405a;
-            border-radius: 12px; padding: 12px 18px; }
-        #twt-cast-loading label { color: #e4edff; font-size: 14px; }
-        #twt-cast-loading trough { background: #283448; min-height: 4px;
+        b"#twt-cast-kiosk { background-color: #030303; }
+        #twt-cast-loading { background: #0f0f0f; border: 1px solid #333333;
+            border-radius: 8px; padding: 12px 18px; }
+        #twt-cast-loading label { color: #f5f5f5; font-size: 14px; }
+        #twt-cast-loading trough { background: #262626; min-height: 4px;
             border-radius: 2px; border: 0; }
-        #twt-cast-loading progress { background: #91b6ff; min-height: 4px;
+        #twt-cast-loading progress { background: #51a2ff; min-height: 4px;
             border-radius: 2px; border: 0; }
-        #twt-cast-connection { background: #141f31; border: 1px solid #30405a;
+        #twt-cast-connection { background: #0f0f0f; border: 1px solid #333333;
             border-radius: 8px; padding: 6px 12px; }
-        #twt-cast-connection label { color: #e4edff; font-size: 14px; }",
+        #twt-cast-connection label { color: #f5f5f5; font-size: 14px; }",
     )
     .map_err(|_| VIEW_ERROR.to_owned())?;
     gtk::StyleContext::add_provider_for_screen(

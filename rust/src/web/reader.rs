@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
 
+use crate::auth::ui::FONT;
 use crate::entitlements;
 use crate::reader::hub::{ReaderHub, SyncBatch};
 use crate::reader::protocol::{MAX_FRAME_BYTES, WS_PATH};
@@ -169,7 +170,7 @@ impl ReaderSettings {
             build_id.update(data);
         }
         let policy = format!(
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' wss://{}; frame-src https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' wss://{}; frame-src https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
             reader.strip_prefix("https://").ok_or(READER_ORIGIN_ERROR)?,
         );
         Ok(ReaderSite {
@@ -308,6 +309,9 @@ impl ReaderSite {
 }
 
 fn named_asset(name: &str) -> Option<&'static [u8]> {
+    if name == "hanken-grotesk.woff2" {
+        return Some(FONT);
+    }
     ASSETS
         .iter()
         .find(|(key, _)| key == &name && *key != "index.html")
@@ -585,6 +589,8 @@ async fn reader_asset(
     let etag = format!("\"{}\"", HEXLOWER.encode(&Sha256::digest(data)));
     let content_type = if name.ends_with(".css") {
         "text/css; charset=utf-8"
+    } else if name.ends_with(".woff2") {
+        "font/woff2"
     } else {
         "text/javascript; charset=utf-8"
     };
