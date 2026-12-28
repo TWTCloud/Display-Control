@@ -1,6 +1,8 @@
 # Security policy
 
-Report vulnerabilities in this repository, its container image, its Debian packages, or its release process through [GitHub private vulnerability reporting](https://github.com/TWTCloud/twt-cast/security/advisories/new). Include the affected image tag or digest, or the package version, the component (controller, agent, web reader, or relay), and the impact. Redact credentials, pairing codes, enrolment tokens, screen addresses, and customer data. Keep vulnerability details out of public issues while they are investigated.
+English · [Français](#politique-de-sécurité)
+
+Report vulnerabilities in this repository, its container image, its Debian packages, or its release process through [GitHub private vulnerability reporting](https://github.com/TWTCloud/twt-cast/security/advisories/new). Include the affected image tag or digest, or the package version, the component (controller, agent, web player, or relay), and the impact. Redact credentials, pairing codes, enrolment tokens, screen addresses, and customer data. Keep vulnerability details out of public issues while they are investigated.
 
 For a vulnerability in Debian or in an upstream dependency, follow the upstream project's security channel. If the published image is affected, a private report here helps the maintainers track the affected builds.
 
