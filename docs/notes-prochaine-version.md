@@ -12,4 +12,4 @@
   copier pour un écran distant. [Régler la langue](installation.fr.md#langue-de-lécran).
 - **Lecteur web** : il suit maintenant la langue du navigateur, français ou anglais. Un lecteur
   déjà associé dans un navigateur réglé en anglais passe donc en anglais ; la page affichée et
-  l’association ne changent pas.
+  l’association ne changent pas. Il a aussi le fond noir et la police des écrans.
