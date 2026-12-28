@@ -1,0 +1,6 @@
+{
+  "name": "packages-twtcast-com",
+  "compatibility_date": "2026-11-12",
+  "workers_dev": false,
+  "routes": [{ "pattern": "packages.twtcast.com", "custom_domain": true }]
+}

@@ -16,3 +16,5 @@ __pycache__/
 *.pem
 *.key
 /twt_cast/build_version.txt
+node_modules/
+.wrangler/

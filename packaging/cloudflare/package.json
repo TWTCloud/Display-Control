@@ -1,0 +1,8 @@
+{
+  "name": "packages-twtcast-com",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

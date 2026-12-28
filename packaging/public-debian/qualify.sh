@@ -98,6 +98,14 @@ docker build --platform linux/amd64 --target client --file "$work/a/Qualificatio
 smoke root "$client_image" client
 smoke dc-qa "$client_image" client-launcher
 
+apt_start=$SECONDS
+docker run --rm --platform linux/amd64 \
+  --mount "type=bind,source=$root,target=/checkout,readonly" \
+  --mount "type=bind,source=$work/a,target=/debs,readonly" \
+  "$client_image" /bin/bash /checkout/packaging/public-debian/test-apt.sh /debs
+apt_seconds=$((SECONDS - apt_start))
+printf 'APT qualification added %s seconds.\n' "$apt_seconds"
+
 if [[ $# == 1 ]]; then
   # Export the exact archives installed by the smoke containers, with their
   # original build manifest and checksums.
@@ -115,6 +123,7 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
     printf '\n### Debian package qualification\n\n'
     printf 'Native Debian 13 amd64 Rust archives, headless HTTPS, Chromium package and launcher checks passed.\n\n'
+    printf 'Signed APT repository and installer checks passed in %s seconds.\n\n' "$apt_seconds"
     printf '```text\n'
     cat "$work/a/SHA256SUMS"
     printf '```\n'
