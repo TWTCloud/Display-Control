@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 name: Rust qualification
 on:
+  workflow_call:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
