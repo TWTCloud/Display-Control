@@ -4,7 +4,9 @@
 
 ## À savoir avant de mettre à jour
 
-- **Pages partagées par le relais expérimental** : une page modifiée reçoit une nouvelle
+- **Pages partagées par le relais expérimental** : elles s’affichent maintenant sur l’écran. Avec la
+  0.9.0-beta1, il montrait « Accès refusé ». Une fois le contrôleur à jour, affichez-les de nouveau.
+- **Page partagée modifiée** : une page modifiée reçoit une nouvelle
   adresse et repart d’un stockage vide. Si vous aviez déjà modifié une page avec la
   0.9.0-beta1, suivez [Approbation et accès écran](relay-operations.md#approbation-et-accès-écran).
 - **Messages de l’écran en anglais** : `DISPLAY_LANGUAGE=en` sur l’agent, avec Docker, le paquet
