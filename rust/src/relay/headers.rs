@@ -220,7 +220,9 @@ pub fn request_headers(
         received.get("sec-fetch-dest").copied(),
         Some("document" | "iframe" | "frame")
     );
-    if origin_refused || (other_site && !navigation) {
+    // A service worker would outlive the page it came with. Ordinary workers are untouched.
+    let service_worker = received.contains_key("service-worker");
+    if origin_refused || (other_site && !navigation) || service_worker {
         return Err(HeaderPolicyError::new(403, "forbidden"));
     }
 
@@ -422,6 +424,27 @@ mod tests {
                 .iter()
                 .any(|(name, _)| name == "Content-Length")
         );
+    }
+
+    #[test]
+    fn a_page_can_start_a_worker_but_not_a_service_worker() {
+        let script = |fields: &[(&str, &str)]| {
+            request_headers(&headers(fields), "GET", RELAY_ORIGIN, TARGET_ORIGIN)
+        };
+        let site = ("Sec-Fetch-Site", "same-origin");
+        assert!(script(&[site, ("Sec-Fetch-Dest", "worker")]).is_ok());
+        for fields in [
+            [site, ("Service-Worker", "script")],
+            [
+                ("Connection", "Service-Worker"),
+                ("Service-Worker", "script"),
+            ],
+        ] {
+            assert_eq!(
+                script(&fields).err(),
+                Some(HeaderPolicyError::new(403, "forbidden"))
+            );
+        }
     }
 
     #[test]

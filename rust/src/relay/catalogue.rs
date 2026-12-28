@@ -472,6 +472,7 @@ fn insert(
     workspace: &str,
     owner: &str,
     entry: &ResourceAnnouncement,
+    approved_digest: &str,
     now: i64,
 ) -> Result<(), CatalogueError> {
     let ident = Uuid::new_v4().to_string();
@@ -480,9 +481,9 @@ fn insert(
         let label = BASE32_NOPAD.encode(&random::<10>()?).to_ascii_lowercase();
         let inserted = tx.execute(
             "INSERT INTO relay_resources
-             (id,workspace_id,owner_id,resource_id,definition,announced_digest,host_label,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(host_label) DO NOTHING",
-            params![ident, workspace, owner, entry.id, definition, entry.digest, label, now, now],
+             (id,workspace_id,owner_id,resource_id,definition,announced_digest,approved_digest,host_label,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(host_label) DO NOTHING",
+            params![ident, workspace, owner, entry.id, definition, entry.digest, approved_digest, label, now, now],
         )?;
         if inserted != 0 {
             return Ok(());
@@ -538,22 +539,13 @@ pub fn reconcile(
         .collect();
     for entry in entries {
         let Some(row) = previous.remove(&entry.id) else {
-            insert(tx, workspace, owner, entry, now)?;
+            insert(tx, workspace, owner, entry, "", now)?;
             continue;
         };
-        let different = row.announced_digest != entry.digest;
-        let generation = if different {
-            next_generation(row.generation)?
-        } else {
-            row.generation
-        };
-        tx.execute(
-            "UPDATE relay_resources SET definition=?,announced_digest=?,enabled=?,generation=?,updated_at=?
-             WHERE id=? AND workspace_id=? AND owner_id=?",
-            params![serialized_announcement(entry)?, entry.digest, !different && row.enabled,
-                generation, now, row.id, workspace, owner],
-        )?;
-        if different {
+        if row.announced_digest != entry.digest {
+            // A browser keeps what a page stored at its address: a new definition gets a new one.
+            delete_resource(tx, workspace, &row.id)?;
+            insert(tx, workspace, owner, entry, &row.approved_digest, now)?;
             changed.push(row.id);
         }
     }
@@ -899,20 +891,66 @@ mod tests {
             reconcile(&tx, "origin", "fixture-owner", &changed, 5).unwrap(),
             [row.id.as_str()]
         );
-        let current = resource(&tx, "origin", &row.id).unwrap();
+        let current = resources(&tx, "origin").unwrap().pop().unwrap();
         assert!(!current.enabled);
-        assert_eq!(current.generation, row.generation + 1);
-        assert_eq!(current.host_label, row.host_label);
+        assert_eq!(current.approved_digest, entries[0].digest());
+        assert!(current.host_label != row.host_label);
         assert_eq!(
-            enable(&tx, "origin", &row.id, entries[0].digest(), 6)
+            enable(&tx, "origin", &current.id, entries[0].digest(), 6)
                 .unwrap_err()
                 .code,
             "relay_definition_changed"
         );
-        assert!(
-            verify_assignment(&tx, &secret, &row.host_label, &renewed)
-                .unwrap()
-                .is_none()
+        assert_eq!(
+            enable(&tx, "origin", &row.id, entries[0].digest(), 6)
+                .unwrap_err()
+                .code,
+            "relay_resource_unknown"
         );
+        enable(&tx, "origin", &current.id, changed[0].digest(), 6).unwrap();
+        for host in [&row.host_label, &current.host_label] {
+            assert!(
+                verify_assignment(&tx, &secret, host, &renewed)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let assigned = assign(&tx, &secret, "origin", &current.id, "fixture-screen", 7).unwrap();
+        assert!(
+            verify_assignment(&tx, &secret, &current.host_label, &assigned)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn each_new_definition_gets_an_address_never_used_before() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE workspaces(id TEXT PRIMARY KEY);
+             CREATE TABLE displays(id TEXT PRIMARY KEY, workspace_id TEXT, transport TEXT, ticket TEXT);
+             INSERT INTO workspaces VALUES ('origin');
+             INSERT INTO displays VALUES ('fixture-owner','origin','remote','owner-ticket');",
+        )
+        .unwrap();
+        db.execute_batch(include_str!("../storage/relay_schema.sql"))
+            .unwrap();
+        let ports = ControlPorts::new();
+        let tx = db.transaction().unwrap();
+        let hosts = ["/one", "/two", "/one", "/one"].map(|start| {
+            let definition = parse_resource(
+                &json!({
+                    "id": "page", "label": "Page", "url": format!("https://example.test{start}"),
+                }),
+                &ports,
+            )
+            .unwrap();
+            let wire = announce_catalogue(&[definition], &ports).unwrap();
+            let entries = parse_catalogue(&wire, &ports).unwrap();
+            reconcile(&tx, "origin", "fixture-owner", &entries, 1).unwrap();
+            resources(&tx, "origin").unwrap().pop().unwrap().host_label
+        });
+        assert_eq!(BTreeSet::from([&hosts[0], &hosts[1], &hosts[2]]).len(), 3);
+        assert_eq!(hosts[2], hosts[3]);
     }
 }
