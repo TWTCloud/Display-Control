@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { startBrowser } from "./browser.mjs";
 import { announcement, resource } from "./relay-catalogue.mjs";
 import { createClient, csrfToken, formerPages, login, startController } from "./support.mjs";
 import { connectWire } from "./wire.mjs";
@@ -9,6 +10,8 @@ import { connectWire } from "./wire.mjs";
 const adminHost = "controller.example.test";
 const relayDomain = "relay.example.test";
 const fixtureBody = "Ressource de qualification.\n";
+const fixturePage = `<!doctype html><title>Page relayée</title><h1></h1><script type="module" src="/dashboard/page.js"></script>`;
+const fixtureScript = `document.querySelector("h1").textContent = "Panneau affiché";`;
 
 async function dashboard(admin) {
   const reply = await admin.request("/");
@@ -38,15 +41,13 @@ function bootstrapLocation(content) {
   return url;
 }
 
-async function serveFixture(wire, method) {
+async function answer(wire, method, path, type, content) {
   const request = await wire.read("relay.request");
   assert.ok(request.resource === resource.id, "Le fournisseur reçoit l’identifiant déclaré.");
   assert.equal(request.method, method);
-  assert.ok(request.path === resource.start, "Le chemin et la requête sont transmis.");
+  assert.ok(request.path === path, "Le chemin et la requête sont transmis.");
   assert.equal(request.body, false);
   const headers = new Map(request.headers.map(([name, value]) => [name.toLowerCase(), value]));
-  assert.ok(headers.get("accept") === "text/plain", "Le fournisseur reçoit le type de réponse demandé.");
-  assert.ok(headers.get("origin") === "http://192.0.2.33:18080", "L’origine est adaptée à la cible déclarée.");
   assert.ok(!headers.has("cookie"), "Le cookie du relais reste sur la façade.");
   const hasBody = method === "GET";
   wire.send({
@@ -54,7 +55,7 @@ async function serveFixture(wire, method) {
     type: "relay.response",
     rid: request.rid,
     status: 200,
-    headers: [["Content-Type", "text/plain; charset=utf-8"], ["Content-Length", String(Buffer.byteLength(fixtureBody))]],
+    headers: [["Content-Type", `${type}; charset=utf-8`], ["Content-Length", String(Buffer.byteLength(content))]],
     body: hasBody,
   });
   if (hasBody) {
@@ -63,13 +64,14 @@ async function serveFixture(wire, method) {
       type: "relay.data",
       rid: request.rid,
       seq: 0,
-      data: Buffer.from(fixtureBody).toString("base64"),
+      data: Buffer.from(content).toString("base64"),
       last: true,
     });
   }
+  return headers;
 }
 
-test("Relais HTTP v2, approbation, bootstrap, GET/HEAD et révocation", { timeout: 45_000 }, async (t) => {
+test("Relais HTTP v2, approbation, bootstrap, GET/HEAD et révocation", { timeout: 90_000 }, async (t) => {
   const account = { email: "relay-owner@example.test", password: "synthetic-relay-password" };
   const app = await startController(t, {
     env: {
@@ -129,11 +131,12 @@ test("Relais HTTP v2, approbation, bootstrap, GET/HEAD et révocation", { timeou
   assert.ok(enter.body.includes("/_relay/session") && !enter.body.includes(capability),
     "La page échange la capacité côté navigateur.");
 
-  const session = await browser.request("/_relay/session", {
-    method: "POST",
-    headers: { Origin: bootstrap.origin },
-    form: { capability },
-  });
+  const openSession = (headers) =>
+    browser.request("/_relay/session", { method: "POST", headers, form: { capability } });
+  for (const headers of [{}, { Origin: "null" }, { Origin: "https://" + adminHost }]) {
+    assert.equal((await openSession(headers)).status, 403, "Seul l’hôte de la ressource ouvre la session.");
+  }
+  const session = await openSession({ Origin: bootstrap.origin });
   assert.equal(session.status, 303);
   assert.ok(session.headers.location === resource.start, "La session redirige vers la page déclarée.");
   assert.ok(session.headers["cache-control"] === "private, no-store");
@@ -147,14 +150,26 @@ test("Relais HTTP v2, approbation, bootstrap, GET/HEAD et révocation", { timeou
 
   // The fixture uses a documentation address and the provider answers on the control socket.
   for (const method of ["GET", "HEAD"]) {
-    const [reply] = await Promise.all([
+    const [reply, headers] = await Promise.all([
       browser.request(resource.start, { method, headers: { Accept: "text/plain", Origin: bootstrap.origin } }),
-      serveFixture(wire, method),
+      answer(wire, method, resource.start, "text/plain", fixtureBody),
     ]);
+    assert.ok(headers.get("accept") === "text/plain", "Le fournisseur reçoit le type de réponse demandé.");
+    assert.ok(headers.get("origin") === "http://192.0.2.33:18080", "L’origine est adaptée à la cible déclarée.");
     assert.equal(reply.status, 200, method);
     assert.ok(reply.body === (method === "GET" ? fixtureBody : ""), "Le navigateur reçoit la réponse de la cible.");
     assert.ok(reply.headers["cache-control"] === "private, no-store");
   }
+
+  // The client above writes its own Origin header; only a browser shows which one it really sends.
+  const screen = await (await startBrowser(t, app.relayPort))();
+  await Promise.all([
+    screen.goto(bootstrap.href, { waitUntil: "commit" }),
+    answer(wire, "GET", resource.start, "text/html", fixturePage)
+      .then(() => answer(wire, "GET", "/dashboard/page.js", "text/javascript", fixtureScript)),
+  ]);
+  await screen.getByRole("heading", { name: "Panneau affiché" }).waitFor();
+  assert.equal(screen.url(), bootstrap.origin + resource.start);
 
   await submit(admin, await dashboard(admin), action + "/disable", {});
   const revoked = await browser.request(resource.start);

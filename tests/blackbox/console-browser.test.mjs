@@ -4,12 +4,10 @@
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium } from "playwright-core";
+import { startBrowser } from "./browser.mjs";
 import { startAgent } from "./lan-agent.mjs";
 import { announcement, resource } from "./relay-catalogue.mjs";
 import { consoleState, login, startController } from "./support.mjs";
@@ -22,25 +20,6 @@ const contentUrl = "https://content.example.invalid/panneau";
 const account = { email: "console-browser@example.invalid", password: "synthetic-console-browser" };
 const credentials = { DISPLAY_ADMIN_EMAIL: account.email, DISPLAY_ADMIN_PASSWORD: account.password };
 const timeout = 90_000;
-
-/** Rend de quoi ouvrir un navigateur neuf, sans session : un par appareil. */
-async function startBrowser(t, controller) {
-  const home = await mkdtemp(join(tmpdir(), "twt-cast-browser-"));
-  const browser = await chromium.launch({
-    executablePath: "/usr/bin/chromium",
-    args: [`--host-resolver-rules=MAP *.example.test 127.0.0.1:${controller.port}`],
-    env: { ...process.env, HOME: home },
-  });
-  t.after(async () => {
-    await browser.close();
-    await rm(home, { recursive: true, force: true });
-  });
-  return async (viewport = { width: 1280, height: 800 }, locale = "fr-FR") => {
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, locale, viewport });
-    context.setDefaultTimeout(15_000);
-    return context.newPage();
-  };
-}
 
 async function signIn(page) {
   await page.locator("#admin-email").fill(account.email);
@@ -77,7 +56,7 @@ async function waitingAgent(t, controller) {
 test("Console dans Chromium, QR code d’un écran local, page et remise à zéro", { timeout }, async (t) => {
   const controller = await startController(t, { env: credentials });
   const agent = await startAgent(t, controller);
-  const page = await (await startBrowser(t, controller))();
+  const page = await (await startBrowser(t, controller.port))();
   const sent = [];
   page.on("request", (request) => {
     if (request.method() === "POST") sent.push(new URL(request.url()).pathname);
@@ -140,7 +119,7 @@ test("Console dans Chromium, QR codes d’un écran distant et d’un lecteur we
   const controller = await startController(t, { env: {
     ...credentials, DISPLAY_PUBLIC_URL: adminOrigin, DISPLAY_READER_URL: readerOrigin,
   } });
-  const openPage = await startBrowser(t, controller);
+  const openPage = await startBrowser(t, controller.port);
   const page = await openPage();
   await page.goto(adminOrigin + "/app/");
   await signIn(page);
@@ -183,7 +162,7 @@ test("Console dans Chromium, réseaux élargis d’une ressource partagée", { t
   const controller = await startController(t, { env: {
     ...credentials, DISPLAY_PUBLIC_URL: adminOrigin, DISPLAY_RELAY_DOMAIN: "relay.example.test",
   } });
-  const page = await (await startBrowser(t, controller))();
+  const page = await (await startBrowser(t, controller.port))();
   await page.goto(adminOrigin + "/app/");
   await signIn(page);
   await arriveAt(page, "");
@@ -212,7 +191,7 @@ test("Console dans Chromium, réseaux élargis d’une ressource partagée", { t
 
 test("Console dans Chromium, jetons d’API, sessions ouvertes et page d’erreur", { timeout }, async (t) => {
   const controller = await startController(t, { env: credentials });
-  const openPage = await startBrowser(t, controller);
+  const openPage = await startBrowser(t, controller.port);
   const [page, other] = [await openPage(), await openPage()];
   for (const each of [other, page]) {
     await each.goto(controller.origin + "/app/");
@@ -305,7 +284,7 @@ test("Console dans Chromium, le calendrier reste lisible", { timeout }, async (t
     page: lunch, weekdays: "1,2,3,4,5,6,7", first: now.slice(0, 10), last: "", start: "11:30", end: "14:30",
   });
 
-  const page = await (await startBrowser(t, controller))({ width: 390, height: 844 });
+  const page = await (await startBrowser(t, controller.port))({ width: 390, height: 844 });
   await page.goto(adminOrigin + "/app/");
   await signIn(page);
   await arriveAt(page, "");

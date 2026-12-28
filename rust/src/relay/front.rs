@@ -559,9 +559,12 @@ fn enter() -> Response {
         return error_response(StatusCode::INTERNAL_SERVER_ERROR, None, None);
     }
     let nonce = URL_SAFE_NO_PAD.encode(nonce);
+    // Under the listener's no-referrer policy, browsers submit this form with "Origin: null".
+    // The page may name its origin to its own host, which is what the session check requires.
     let body = format!(
         concat!(
             "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\">",
+            "<meta name=\"referrer\" content=\"same-origin\">",
             "<title>Ouverture de la ressource</title><body><p>Ouverture de la ressource…</p>",
             "<script nonce=\"{}\">",
             "const capability = location.hash.slice(1);",
