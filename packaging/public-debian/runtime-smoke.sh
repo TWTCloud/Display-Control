@@ -113,6 +113,8 @@ fi
 [[ "$role" == server ]]
 [[ "$EUID" != 0 ]]
 [[ ! -e /etc/systemd/system/multi-user.target.wants/twt-cast-server.service ]]
+grep -Fqx 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' \
+  /usr/lib/systemd/system/twt-cast-server.service
 state="$scratch/state"
 mkdir -m 0700 "$state"
 endpoint=https://127.0.0.1:8780/v1/health
