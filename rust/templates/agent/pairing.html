@@ -25,7 +25,7 @@
 </section><section class="pair-card" aria-label="{{ locale.text("Informations d’appairage", "Pairing details") }}">
 <p class="card-label">{{ locale.text("Votre code d’appairage", "Your pairing code") }}</p>
 <strong class="code" id="pair-code"><span id="pair-code-first">{{ first }}</span><span id="pair-code-last">{{ last }}</span></strong>
-<p class="expiry">{{ locale.text("Expire dans", "Expires in") }} <span id="remaining" data-expires-at="{{ image.expires_at }}">—</span></p>
+<p class="expiry">{{ locale.text("Expire dans", "Expires in") }} <span id="remaining" data-expires-at="{{ image.expires_at }}">{{ locale.text("quelques minutes", "a few minutes") }}</span></p>
 <div class="qr-block"><img class="qr" id="pair-qr" src="{{ image.qr_src }}" alt="{{ locale.text("Scanner pour ouvrir l'appairage de", "Scan to pair") }} {{ page.identity }}">
 <p class="qr-label"><strong>{{ locale.text("SCANNEZ POUR APPAIRER", "SCAN TO PAIR") }}</strong>
 {{ locale.text("Avec votre téléphone, connectez-vous au contrôleur et confirmez.", "Connect to the controller on your phone and confirm.") }}</p></div>
