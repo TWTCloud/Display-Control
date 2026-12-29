@@ -200,15 +200,23 @@ jobs:
           bash scripts/public/channel-debian-bundle.sh extract "$RUNNER_TEMP/apt-bundle" \
             "$IMAGE_DIGEST" "$RUNNER_TEMP/apt-candidate"
           bash packaging/apt-repo.sh fetch "$RUNNER_TEMP/site/apt" packaging/keys "$URL" "$CHANNEL"
-      - name: Sign the selected APT suite
+      - name: Sign the Test APT suite
+        if: env.CHANNEL == 'test'
         env:
-          APT_SIGNING_KEY: ${{ secrets[format('APT_{0}SIGNING_KEY', github.event_name == 'workflow_run' && 'TEST_' || '')] }}
-          APT_SIGNING_PASSPHRASE: ${{ secrets[format('APT_{0}SIGNING_PASSPHRASE', github.event_name == 'workflow_run' && 'TEST_' || '')] }}
+          APT_SIGNING_KEY: ${{ secrets.APT_TEST_SIGNING_KEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_TEST_SIGNING_PASSPHRASE }}
+        shell: bash
+        run: bash packaging/apt-repo.sh add "$RUNNER_TEMP/site/apt" packaging/keys "$RUNNER_TEMP/apt-candidate"
+      - name: Sign the Stable APT suite
+        if: env.CHANNEL == 'stable'
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+        shell: bash
+        run: bash packaging/apt-repo.sh promote "$RUNNER_TEMP/site/apt" packaging/keys "$RUNNER_TEMP/apt-candidate"
+      - name: Add public keyrings and cache policy
         shell: bash
         run: |
-          operation=promote
-          if [[ "$CHANNEL" == test ]]; then operation=add; fi
-          bash packaging/apt-repo.sh "$operation" "$RUNNER_TEMP/site/apt" packaging/keys "$RUNNER_TEMP/apt-candidate"
           for suite in stable test; do
             install -m 0644 "packaging/keys/$suite/archive-keyring.gpg" \
               "$RUNNER_TEMP/site/apt/twt-cast-$suite-archive-keyring.gpg"
