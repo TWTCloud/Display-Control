@@ -230,6 +230,13 @@ s’éteint pas à l’heure prévue. Si cela gêne, l’étape d’après serai
 Essais réels avant publication : un agent du réseau local, un agent distant et un lecteur web, avec une vraie
 coupure du réseau.
 
+Le 31 décembre 2026, le lecteur web a été essayé avec les images Test du contrôleur `f1b36abf` sur le Mac mini
+ARM64 et sous Hyper-V AMD64. Après une coupure de la liaison TCP vers le contrôleur, Chromium a affiché le signe
+de reconnexion puis d’indisponibilité. La page est restée à l’écran pendant que le créneau suivant devenait
+actif. Le retour de la liaison a fait disparaître le signe et afficher la page prévue. Une seconde coupure,
+pendant ce même créneau, a laissé la page en place sans la recharger. Les pages témoins restaient accessibles
+par une liaison distincte pendant les deux coupures.
+
 ## Ordre des travaux
 
 Les travaux commencent une fois le renommage de l’outil fusionné. Une PR à la fois, chacune relisible seule.
@@ -303,7 +310,11 @@ faire.
   Si une nuit est coupée en morceaux par un autre créneau, le morceau d’après minuit compte pour le lendemain :
   une copie qui commence ce jour-là le remplace. L’aperçu de la copie le montre.
 
-## À établir
+## Restauration
 
-- L’ordre envoyé à un écran dont la base vient d’être restaurée (`restore_pending`, `rust/src/surfaces.rs`) : il
-  suit le chemin des autres ordres, sans essai propre au calendrier.
+Le 31 décembre 2026 sur ARM64, une sauvegarde à froid du contrôleur Test `f1b36abf` a été prise pendant
+qu’un créneau était actif. Le lecteur a ensuite affiché une autre page. Après restauration en volume neuf et
+`restore-invalidate`, l’ancienne session du lecteur a été refusée. La réassociation a gardé le même écran et
+rétabli la page prévue à une révision supérieure à celle de la page affichée après la sauvegarde.
+
+Le même essai reste à faire avec un agent distant v2.

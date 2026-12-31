@@ -152,6 +152,27 @@ test("Console dans Chromium, QR codes d’un écran distant et d’un lecteur we
   await visible(heading(page, /Télévision du hall.*est ajouté/));
   await visible(reader.getByRole("heading", { name: "En attente d’un contenu." }));
 
+  const operator = controller.client(adminHost);
+  await login(operator, account);
+  const { csrf, displays } = await consoleState(operator);
+  const display = displays.find((screen) => screen.transport === "web" && screen.label === "Télévision du hall");
+  assert.ok(display);
+  const secondContentUrl = `${contentUrl}-suivant`;
+  const loaded = [];
+  for (const [url, title] of [[contentUrl, "Page A"], [secondContentUrl, "Page B"]]) {
+    await reader.route(url, (route) => {
+      loaded.push(url);
+      return route.fulfill({ contentType: "text/html", body: `<h1>${title}</h1>` });
+    });
+    const reply = await operator.request(`/displays/${display.id}/url`, {
+      method: "POST", headers: { accept: "application/json" }, form: { csrf, value: url },
+    });
+    assert.equal(reply.status, 200);
+    await visible(heading(reader.frameLocator("iframe.reader-frame.current"), title));
+  }
+  assert.deepEqual(loaded, [contentUrl, secondContentUrl], "Chaque page est chargée une fois.");
+  assert.equal(await reader.locator("iframe.reader-frame").count(), 1);
+
   const englishReader = await openPage(undefined, "en-GB");
   await englishReader.goto(readerOrigin);
   await visible(heading(englishReader, "Connect this display."));
