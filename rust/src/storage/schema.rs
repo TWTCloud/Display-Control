@@ -3,6 +3,9 @@
 //! Each numbered migration commits its DDL and user_version in one transaction.
 
 use std::collections::HashSet;
+use std::fs::OpenOptions;
+use std::io;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
@@ -47,17 +50,28 @@ pub enum SchemaError {
     ConcurrentMigration,
     #[error("{0}")]
     Backup(String),
+    #[error("could not create the controller database: {0}")]
+    CreateDatabase(#[source] io::Error),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
 }
 
 /// Open or migrate the controller database and return the verified pre-migration copy, if taken.
 pub fn migrate(path: &Path, now: i64) -> Result<Option<PathBuf>, SchemaError> {
+    // Let SQLite initialize a private file. Existing databases retain their permissions.
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(SchemaError::CreateDatabase(error)),
+    }
     let mut db = connect(
         path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let current = version(&db)?;
     if current > LATEST {
@@ -331,6 +345,10 @@ mod tests {
         let path = directory.path().join("controller.sqlite3");
 
         assert_eq!(migrate(&path, NOW).unwrap(), None);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         let db = open(&path);
         assert_eq!(version(&db).unwrap(), LATEST);
         assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM workspaces"), 1);
@@ -379,7 +397,12 @@ mod tests {
             }
             drop(db);
 
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
             let backup_path = migrate(&path, NOW).unwrap().unwrap();
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
             assert_eq!(
                 backup_path.file_name().unwrap(),
                 "controller.sqlite3.v0-19700102T000000Z.bak"
