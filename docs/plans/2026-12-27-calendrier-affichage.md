@@ -237,6 +237,12 @@ actif. Le retour de la liaison a fait disparaître le signe et afficher la page 
 pendant ce même créneau, a laissé la page en place sans la recharger. Les pages témoins restaient accessibles
 par une liaison distincte pendant les deux coupures.
 
+Le même jour, un agent du réseau local a été essayé sous Hyper-V AMD64, avec l’image Test du contrôleur
+`f1b36abf` et une sortie X11 virtuelle. Après la coupure du pont réseau dans les deux sens, l’agent a gardé
+le document affiché et les pages témoins sont restées accessibles par une liaison distincte. L’envoi de
+la page suivante a échoué alors que son créneau était devenu actif. Au rétablissement du pont, le calendrier
+a réessayé et l’agent a affiché et acquitté la page du nouveau créneau, sans intervention ni réassociation.
+
 ## Ordre des travaux
 
 Les travaux commencent une fois le renommage de l’outil fusionné. Une PR à la fois, chacune relisible seule.
