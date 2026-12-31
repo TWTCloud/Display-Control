@@ -12,6 +12,17 @@ William choisit le candidat **stable** avec les identifiants du run, de la tenta
 
 La qualification assemble et vérifie les artefacts en mode essai. Les écritures dans GHCR nécessitent `TWT_CAST_PUBLIC_CHANNELS=true`. Laissez `publish` décoché pour vérifier une promotion Stable en mode essai. Après la publication de l’image, le même workflow publie aussi les paquets si `PACKAGES_TWTCAST_COM_DEPLOY_ENABLED=true`. Un échec APT est signalé dans le workflow. L’image déjà publiée reste disponible.
 
+### Image Test ARM64
+
+Le workflow `Publish ARM64 Test image` construit et teste le contrôleur sur Linux ARM64 natif. Après une qualification de `main`, il publie `ghcr.io/twtcloud/twt-cast:test-arm64-<commit>` si `TWT_CAST_PUBLIC_CHANNELS=true`. Sur un hôte ARM64, utilisez le fichier `compose/controller.yaml` depuis le commit qualifié et remplacez `<empreinte>` par la valeur du résumé du workflow.
+
+```bash
+DISPLAY_PLATFORM=linux/arm64 DISPLAY_IMAGE='ghcr.io/twtcloud/twt-cast@sha256:<empreinte>' \
+  docker compose -f compose/controller.yaml up -d
+```
+
+Les archives Debian et les promotions des canaux `test` et `stable` utilisent leur qualification AMD64.
+
 ### Canal d’un écran
 
 Dans la fiche d’un écran appairé, choisir **Stable** ou **Test**. Stable est le réglage initial. Choisir Test sur l’écran de recette et vérifier sa version avant d’approuver stable. Le contrôleur transmet le choix sur la liaison d’agent appairée. Si plusieurs sorties partagent un même agent, elles doivent toutes confirmer le même canal avant qu’une mise à jour puisse s’appliquer à leur installation commune. Un ancien contrôleur qui ignore le choix, ou une confirmation périmée, suspend la mise à jour.
@@ -58,6 +69,17 @@ Every successful qualification of `main` feeds the **test** channel. CI builds a
 William selects the **stable** candidate in the `Public distribution channels` workflow using the exact run, attempt, SHA, number and artifact ID. Promotion verifies the matching test tag and archives, then points `stable` at the same image digest. Both channels use the same archives for that digest. The separate `allow_rollback` input explicitly allows the stable channel to move to an earlier qualification number.
 
 Qualification assembles and verifies the artifacts in rehearsal mode. Writes to GHCR require `TWT_CAST_PUBLIC_CHANNELS=true`. Leave `publish` unchecked to rehearse a Stable promotion. After publishing the image, the same workflow publishes the packages if `PACKAGES_TWTCAST_COM_DEPLOY_ENABLED=true`. The workflow shows APT failures. The published image remains available.
+
+### ARM64 Test image
+
+The `Publish ARM64 Test image` workflow builds and tests the controller on native Linux ARM64. After qualifying `main`, it publishes `ghcr.io/twtcloud/twt-cast:test-arm64-<commit>` when `TWT_CAST_PUBLIC_CHANNELS=true`. On an ARM64 host, use `compose/controller.yaml` from the qualified commit and replace `<digest>` with the value from the workflow summary.
+
+```bash
+DISPLAY_PLATFORM=linux/arm64 DISPLAY_IMAGE='ghcr.io/twtcloud/twt-cast@sha256:<digest>' \
+  docker compose -f compose/controller.yaml up -d
+```
+
+Debian archives and promotions to the `test` and `stable` channels use their AMD64 qualification.
 
 ### Display channel
 
