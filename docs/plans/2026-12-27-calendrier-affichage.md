@@ -322,3 +322,5 @@ X11 virtuelle. Chromium a gardé la dernière page pendant l’arrêt du contrô
 calendrier dans un volume neuf, l’agent s’est reconnecté par HTTPS, a gardé son association et a affiché
 la page du créneau restauré. Le contrôleur a reçu l’acquittement d’une révision supérieure à celle de la
 page envoyée après la sauvegarde.
+Le même parcours a réussi sous Debian 13 AMD64 sur Hyper-V, avec l’image Test du même commit et les profils
+AppArmor et seccomp du kiosque.
