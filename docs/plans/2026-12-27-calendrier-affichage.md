@@ -317,4 +317,8 @@ qu’un créneau était actif. Le lecteur a ensuite affiché une autre page. Apr
 `restore-invalidate`, l’ancienne session du lecteur a été refusée. La réassociation a gardé le même écran et
 rétabli la page prévue à une révision supérieure à celle de la page affichée après la sauvegarde.
 
-Le même essai reste à faire avec un agent distant v2.
+Le même jour, un agent distant v2 a aussi été essayé avec l’image Test `f1b36abf` sur ARM64 et une sortie
+X11 virtuelle. Chromium a gardé la dernière page pendant l’arrêt du contrôleur. Après restauration du
+calendrier dans un volume neuf, l’agent s’est reconnecté par HTTPS, a gardé son association et a affiché
+la page du créneau restauré. Le contrôleur a reçu l’acquittement d’une révision supérieure à celle de la
+page envoyée après la sauvegarde.
