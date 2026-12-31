@@ -243,6 +243,13 @@ le document affiché et les pages témoins sont restées accessibles par une lia
 la page suivante a échoué alors que son créneau était devenu actif. Au rétablissement du pont, le calendrier
 a réessayé et l’agent a affiché et acquitté la page du nouveau créneau, sans intervention ni réassociation.
 
+Un agent distant v2 a aussi été essayé sous Hyper-V AMD64, avec l’image Test du contrôleur `f1b36abf` et une
+sortie X11 virtuelle. Pendant 96 secondes de coupure du canal dans les deux sens, le contrôleur est resté
+actif et les pages témoins sont restées accessibles par une liaison distincte. L’agent a gardé le document
+affiché avec le bandeau GTK, tandis que le contrôleur mettait en attente la page du nouveau créneau.
+À la reconnexion, le bandeau a disparu. Le même agent a affiché et acquitté la page prévue sans intervention
+ni réassociation.
+
 ## Ordre des travaux
 
 Les travaux commencent une fois le renommage de l’outil fusionné. Une PR à la fois, chacune relisible seule.
