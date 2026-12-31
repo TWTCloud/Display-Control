@@ -152,6 +152,20 @@ test("Console dans Chromium, QR codes d’un écran distant et d’un lecteur we
   await visible(heading(page, /Télévision du hall.*est ajouté/));
   await visible(reader.getByRole("heading", { name: "En attente d’un contenu." }));
 
+  const secondContentUrl = `${contentUrl}-suivant`;
+  const loaded = [];
+  for (const [url, title] of [[contentUrl, "Page A"], [secondContentUrl, "Page B"]]) {
+    await reader.route(url, (route) => {
+      loaded.push(url);
+      return route.fulfill({ contentType: "text/html", body: `<h1>${title}</h1>` });
+    });
+    await page.getByLabel("Adresse de la page").fill(url);
+    await button(page, "Afficher la page").click();
+    await visible(heading(reader.frameLocator("iframe.reader-frame.current"), title));
+  }
+  assert.deepEqual(loaded, [contentUrl, secondContentUrl], "Chaque page est chargée une fois.");
+  assert.equal(await reader.locator("iframe.reader-frame").count(), 1);
+
   const englishReader = await openPage(undefined, "en-GB");
   await englishReader.goto(readerOrigin);
   await visible(heading(englishReader, "Connect this display."));

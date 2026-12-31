@@ -286,8 +286,9 @@ export function createPlayer({ screens, doc = document, readerOrigin = location.
       frame.remove();
       return false;
     }
+    // Keep the loaded iframe attached so the browser does not reload its document.
+    currentFrame?.remove();
     frame.className = "reader-frame current";
-    stage.replaceChildren(frame);
     currentFrame = frame;
     currentUrl = url;
     currentGeneration = generation;
