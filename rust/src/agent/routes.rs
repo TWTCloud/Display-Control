@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -59,11 +60,21 @@ pub(super) fn lan(state: Arc<AgentState>, timezone: String, low_power: bool) -> 
         .route("/v1/pairings", post(pair))
         .route("/v1/pairings/{output}", delete(revoke))
         .route("/v1/commands/{id}", get(command))
+        .layer(middleware::from_fn(prevent_caching))
         .with_state(AgentHttp {
             state,
             timezone: timezone.into(),
             low_power,
         })
+}
+
+// Pairing receipts contain a credential and display status contains the current URL.
+async fn prevent_caching(request: Request<Body>, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 pub(super) fn metrics(state: Arc<AgentState>) -> Router {
@@ -280,10 +291,7 @@ async fn preview(
     })
     .await
     {
-        Ok(snapshot) => Ok(private_html(
-            ui::pairing(app.screen(&headers), &snapshot)?,
-            false,
-        )),
+        Ok(snapshot) => Ok(Html(ui::pairing(app.screen(&headers), &snapshot)?).into_response()),
         Err(error) if error.code() == "display_required" => Ok((
             StatusCode::BAD_REQUEST,
             "Précisez la sortie à prévisualiser avec ?display=…",
@@ -304,10 +312,14 @@ async fn pairing_link(
 ) -> Result<Response, AgentError> {
     let state = Arc::clone(&app.state);
     match blocking(move || state.qr_pairing(&query.display, &query.pair, peer.ip())).await {
-        Ok(snapshot) => Ok(private_html(
-            ui::link(app.screen(&headers), &snapshot)?,
-            true,
-        )),
+        Ok(snapshot) => {
+            let mut response = Html(ui::link(app.screen(&headers), &snapshot)?).into_response();
+            response.headers_mut().insert(
+                header::REFERRER_POLICY,
+                HeaderValue::from_static("no-referrer"),
+            );
+            Ok(response)
+        }
         Err(error) if error.status() == 404 => {
             Ok((StatusCode::NOT_FOUND, "Écran introuvable ou déjà appairé.").into_response())
         }
@@ -323,20 +335,6 @@ async fn pairing_link(
             .into_response()),
         Err(error) => Err(error),
     }
-}
-
-fn private_html(content: String, qr: bool) -> Response {
-    let mut response = Html(content).into_response();
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if qr {
-        response.headers_mut().insert(
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("no-referrer"),
-        );
-    }
-    response
 }
 
 async fn metrics_page(State(state): State<Arc<AgentState>>) -> Result<Response, AgentError> {
@@ -359,4 +357,66 @@ async fn metrics_page(State(state): State<Arc<AgentState>>) -> Result<Response, 
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .body(Body::from(body))
         .map_err(|_| AgentError::new("agent_unavailable", 503))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::to_bytes;
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::agent::state::{AgentAddresses, DisplayEffect, DisplayEffects, EffectError};
+
+    struct NoEffects;
+
+    impl DisplayEffects for NoEffects {
+        fn apply(&self, _output: &str, _effect: DisplayEffect) -> Result<(), EffectError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn pairing_and_display_responses_are_not_stored() {
+        const OUTPUT: &str = "HDMI-1";
+        let directory = tempfile::tempdir().unwrap();
+        let state = Arc::new(
+            AgentState::open(
+                directory.path(),
+                &[OUTPUT.to_owned()],
+                AgentAddresses::default(),
+                Arc::new(NoEffects),
+            )
+            .unwrap(),
+        );
+        let code = state.pairing_snapshot(OUTPUT).unwrap().code;
+        let app = lan(state, "UTC".to_owned(), false);
+        let pair = Request::post("/v1/pairings")
+            .extension(ConnectInfo("127.0.0.1:8080".parse::<SocketAddr>().unwrap()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "display_id": OUTPUT,
+                    "code": code,
+                    "server_url": "https://controller.example.invalid",
+                    "server_fingerprint": "b".repeat(64),
+                    "success_url": "https://controller.example.invalid/pairing/success/synthetic",
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let receipt = app.clone().oneshot(pair).await.unwrap();
+        assert_eq!(receipt.status(), StatusCode::CREATED);
+        assert_eq!(receipt.headers()[header::CACHE_CONTROL], "no-store");
+        let body = to_bytes(receipt.into_body(), 1024).await.unwrap();
+        let receipt: Value = serde_json::from_slice(&body).unwrap();
+        let token = receipt["token"].as_str().unwrap();
+
+        let display = Request::get(format!("/v1/displays/{OUTPUT}"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let status = app.oneshot(display).await.unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+        assert_eq!(status.headers()[header::CACHE_CONTROL], "no-store");
+    }
 }
