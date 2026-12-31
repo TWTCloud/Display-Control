@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-[[ "$(uname -m)" == x86_64 ]]
+case "$(uname -m):${QUALIFICATION_LANE:-}" in
+  x86_64:*) platform=linux/amd64 ;;
+  aarch64:source) platform=linux/arm64 ;;
+  *) exit 2 ;;
+esac
 
 options=(--env 'TWT_CAST_COMMAND=["twt-cast"]')
 arguments=()
@@ -81,8 +85,8 @@ git -C "$root" archive "$legacy_agent_fixture_sha" tests/blackbox/fixtures/lan_a
   | tar -xOf - tests/blackbox/fixtures/lan_agent.py > "$context/fixtures/lan_agent.py"
 printf '%s\n' '0.8.3-beta.1' > "$context/fixtures/legacy/display_control/build_version.txt"
 printf 'Historical Python fixture: %s\n' "$legacy_sha"
-docker image inspect "$application" >/dev/null
-docker build --platform linux/amd64 --pull=false --build-arg "APPLICATION_IMAGE=$application" \
+[[ "$(docker image inspect "$application" --format '{{.Os}}/{{.Architecture}}')" == "$platform" ]]
+docker build --platform "$platform" --pull=false --build-arg "APPLICATION_IMAGE=$application" \
   --file "$root/tests/blackbox/Dockerfile" --tag "$image" "$context"
 docker run --pull never --rm --init --name "$name" --network none --read-only \
   --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=128m \

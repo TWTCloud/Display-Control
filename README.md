@@ -21,6 +21,8 @@ docker compose -f compose/controller.yaml up -d
 
 Ouvrez **https://127.0.0.1:8780/setup** sur l’hôte Linux. Le [guide d’installation](docs/installation.fr.md) explique le certificat auto-signé, le code privé du premier compte, les données persistantes, l’agent d’affichage et les paquets Debian 13. Le [guide d’exploitation](docs/exploitation.md) couvre ensuite l’appairage, l’accès distant, les comptes, MQTT, la restauration et les commandes. L’exemple démarre uniquement le contrôleur, accessible sur la boucle locale.
 
+Pour qualifier un contrôleur sur Linux ARM64, utilisez l’[image Test ARM64](docs/update-channels.md#image-test-arm64) issue de `main`.
+
 ## Version et provenance
 
 Le Compose désigne l’image par son empreinte, qui est aussi celle du tag `v0.9.0-beta1` :

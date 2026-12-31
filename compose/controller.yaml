@@ -3,7 +3,7 @@ name: twt-cast-controller
 services:
   twt-cast:
     image: ${DISPLAY_IMAGE:-ghcr.io/twtcloud/twt-cast@sha256:76cb77ef43eb196757ab334f1989c5eb1483ea0066725144ce8b707fe53b1ed0}
-    platform: linux/amd64
+    platform: ${DISPLAY_PLATFORM:-linux/amd64}
     ports:
       - "127.0.0.1:8780:8780"
     environment:

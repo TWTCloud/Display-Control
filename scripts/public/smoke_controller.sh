@@ -2,15 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Exercise the local image built from this checkout.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux ]]
-[[ "$(uname -m)" == x86_64 ]]
 [[ $# == 1 || $# == 2 ]]
-project="display-release-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+case "$(uname -m):$(docker info --format '{{.Architecture}}')" in
+  x86_64:x86_64) platform=linux/amd64 ;;
+  arm64:aarch64|aarch64:aarch64) platform=linux/arm64 ;;
+  *) printf 'Expected a native Linux Docker engine for this host.\n' >&2; exit 1 ;;
+esac
 candidate="$1"
 tested_image_id="${2:-$(docker image inspect "$candidate" --format '{{.Id}}')}"
 [[ "$tested_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
-[[ "$(docker image inspect "$candidate" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]]
-receipt_dir="$(mktemp -d "${RUNNER_TEMP:?}/twt-cast-controller.XXXXXX")"
+[[ "$(docker image inspect "$candidate" --format '{{.Os}}/{{.Architecture}}')" == "$platform" ]]
+receipt_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/twt-cast-controller.XXXXXX")"
+project="$(basename -- "$receipt_dir" | tr '[:upper:].' '[:lower:]-')"
+export DISPLAY_IMAGE="$candidate" DISPLAY_PLATFORM="$platform"
 dc=(docker compose --env-file /dev/null --project-name "$project"
     -f compose/controller.yaml -f "$receipt_dir/qualification.yaml")
 cleanup() {
@@ -22,7 +26,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 {
   printf 'services:\n  twt-cast:\n    ports: !override\n      - "127.0.0.1::8780"\n'
-  printf '    image: "%s"\n    pull_policy: never\n' "$candidate"
+  printf '    pull_policy: never\n'
 } > "$receipt_dir/qualification.yaml"
 "${dc[@]}" config --quiet
 "${dc[@]}" up -d --pull never
@@ -88,4 +92,4 @@ docker exec "$cid" /bin/sh -eu -c '
   test "$(stat -c "%a" "$setup")" = 600
   printf "%s\n" "Private setup file present"
 '
-printf 'Controller Compose: %s, amd64 and UID 1000 verified\n' "$candidate"
+printf 'Controller Compose: %s, %s and UID 1000 verified\n' "$candidate" "$platform"
