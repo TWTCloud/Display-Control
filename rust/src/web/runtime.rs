@@ -744,7 +744,7 @@ pub(crate) async fn wait_for_kiosk_shutdown(mut shutdown: watch::Receiver<bool>)
 fn migration_error(error: schema::SchemaError) -> String {
     match error {
         schema::SchemaError::Backup(_) => "cannot write the copy taken before migrating".to_owned(),
-        schema::SchemaError::Sqlite(_) => {
+        schema::SchemaError::CreateDatabase(_) | schema::SchemaError::Sqlite(_) => {
             "La base du contrôleur est absente, inaccessible ou incompatible avec cette version."
                 .to_owned()
         }
